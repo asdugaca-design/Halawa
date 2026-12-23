@@ -1,6 +1,7 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary } from '../ui';
+import type { AccountStatementDocument } from '../../contracts/aiTypes';
 import { CURRENCY_MAP, SUPPORTED_CURRENCIES, type CurrencyCode } from '../../contracts/constants';
 import type { Order } from '../../contracts/types';
 import { db, writeWithOutbox } from '../../db/dexie';
@@ -39,6 +40,17 @@ import {
   syncHostOpsToLan,
 } from '../../services/localLanBridge';
 import { CommandPaletteModal } from './CommandPaletteModal';
+
+const AiAssistantModal = lazy(() =>
+  import('../../features/ai-assistant/AiAssistantModal').then((m) => ({
+    default: m.AiAssistantModal,
+  }))
+);
+const AccountStatementModal = lazy(() =>
+  import('../../features/ai-assistant/AccountStatementModal').then((m) => ({
+    default: m.AccountStatementModal,
+  }))
+);
 
 interface NavDef {
   to: string;
@@ -99,6 +111,9 @@ export function AppLayout() {
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [aiAssistantMounted, setAiAssistantMounted] = useState(false);
+  const [activeStatement, setActiveStatement] = useState<AccountStatementDocument | null>(null);
   const [walletStudioOpen, setWalletStudioOpen] = useState(false);
   const [menuDesignerOpen, setMenuDesignerOpen] = useState(false);
   const [globalReceiptOrder, setGlobalReceiptOrder] = useState<Order | null>(null);
@@ -114,6 +129,9 @@ export function AppLayout() {
     setPrefsOpen(false);
     setStaffModalOpen(false);
     setCommandOpen(false);
+    setAiAssistantOpen(false);
+    setAiAssistantMounted(false);
+    setActiveStatement(null);
     setWalletStudioOpen(false);
     setMenuDesignerOpen(false);
     setGlobalReceiptOrder(null);
@@ -303,6 +321,8 @@ export function AppLayout() {
       if (e.key === 'F10' && activeTenant) {
         e.preventDefault();
         setCommandOpen(false);
+        setAiAssistantOpen(false);
+        setActiveStatement(null);
         setWalletStudioOpen(false);
         setMenuDesignerOpen(false);
         setStaffModalOpen(false);
@@ -753,6 +773,22 @@ export function AppLayout() {
               {activeTenant && (
                 <button
                   type="button"
+                  onClick={() => {
+                    setAiAssistantMounted(true);
+                    setAiAssistantOpen(true);
+                  }}
+                  aria-label="المساعد الذكي حلويات AI"
+                  title="المساعد الذكي (Cloudflare AI)"
+                  className="btn h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs font-extrabold bg-forest-soft text-forest border border-forest/25 hover:bg-forest hover:text-white shrink-0 transition-colors"
+                >
+                  <span>✨</span>
+                  <span className="hidden md:inline text-[11px]">مساعد AI</span>
+                </button>
+              )}
+
+              {activeTenant && (
+                <button
+                  type="button"
                   onClick={() => setCommandOpen(true)}
                   aria-label="البحث السريع ولوحة الأوامر"
                   title="البحث السريع ولوحة الأوامر (Ctrl+K)"
@@ -1041,6 +1077,25 @@ export function AppLayout() {
           />
           <WalletPassStudioModal open={walletStudioOpen} onClose={() => setWalletStudioOpen(false)} />
           <MenuDesignerModal open={menuDesignerOpen} onClose={() => setMenuDesignerOpen(false)} />
+          {aiAssistantMounted && (
+            <Suspense fallback={null}>
+              <AiAssistantModal
+                open={aiAssistantOpen}
+                onClose={() => setAiAssistantOpen(false)}
+                onOpenReceipt={(order) => setGlobalReceiptOrder(order)}
+                onOpenStatement={(stmt) => setActiveStatement(stmt)}
+              />
+            </Suspense>
+          )}
+          {activeStatement && (
+            <Suspense fallback={null}>
+              <AccountStatementModal
+                open={Boolean(activeStatement)}
+                onClose={() => setActiveStatement(null)}
+                statement={activeStatement}
+              />
+            </Suspense>
+          )}
           {activeTenant && (
             <ReceiptModal
               open={Boolean(globalReceiptOrder)}

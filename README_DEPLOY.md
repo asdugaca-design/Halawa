@@ -41,6 +41,18 @@
 
 ---
 
+## 2.5) تفعيل المساعد الذكي (Cloudflare Workers AI)
+
+يتضمن المشروع دالة Pages Function جاهزة على المسار `/api/ai` (`functions/api/ai.ts`) مرتبطة بالمساعد الذكي داخل لوحة التحكم (**✨ مساعد AI**):
+
+1. من **Cloudflare Dashboard → Workers & Pages → مشروع halawa → Settings → Bindings**.
+2. اضغط **Add** واختر **Workers AI**.
+3. اجعل اسم المتغير (**Variable name**) هو `AI` بالضبط ثم احفظ.
+4. *(اختياري)* لتغيير النموذج الافتراضي (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) يمكنك إضافة متغير `AI_MODEL` في **Variables and Secrets**.
+5. أعد النشر من تبويب **Deployments** لتفعيل الربط فوراً.
+
+---
+
 ## 3) منع توقف Supabase المجاني (Keep-Alive Cron Worker)
 
 يوقف Supabase المشاريع المجانية تلقائياً بعد **7 أيام من الخمول**. لمنع ذلك تلقائياً:
