@@ -215,7 +215,7 @@ export function CloseShiftModal({
                 {denoms.map((d) => (
                   <label key={d} className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between gap-2">
                     <span className="font-extrabold text-gray-700">{d}</span>
-                    <input
+                    <input name="close_shift_modal_number_1"
                       type="number"
                       min="0"
                       step="1"
@@ -291,7 +291,7 @@ export function CloseShiftModal({
               {openTableTabs.length > 8 ? ` (+${openTableTabs.length - 8})` : ''}
             </p>
             <label className="flex items-center gap-2 pt-1 text-[11px] font-extrabold text-amber-950 cursor-pointer select-none">
-              <input
+              <input name="close_shift_modal_checkbox_2"
                 type="checkbox"
                 checked={ackOpenTabs}
                 onChange={(e) => setAckOpenTabs(e.target.checked)}

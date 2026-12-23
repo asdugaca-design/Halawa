@@ -1575,7 +1575,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                     ))}
                   </div>
                 </div>
-                <input
+                <input name="public_menu_page_text_1"
                   type="text"
                   value={ratingNote}
                   onChange={(e) => setRatingNote(e.target.value)}
@@ -1594,7 +1594,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
               <span className="absolute inset-y-0 right-3.5 flex items-center text-gray-400 pointer-events-none">
                 🔍
               </span>
-              <input
+              <input name="public_menu_page_text_2"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -1993,7 +1993,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                           className="flex items-center justify-between p-2.5 rounded-xl bg-stoneBg border border-gray-200 cursor-pointer"
                         >
                           <div className="flex items-center gap-2">
-                            <input
+                            <input name="public_menu_page_checkbox_3"
                               type="checkbox"
                               checked={checked}
                               onChange={() =>
@@ -2039,7 +2039,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   </div>
                 </div>
 
-                <input
+                <input name="public_menu_page_text_4"
                   type="text"
                   value={detailNote}
                   onChange={(e) => setDetailNote(e.target.value)}
@@ -2301,7 +2301,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <input
+            <input name="public_menu_page_text_5"
               type="text"
               aria-label="الاسم (اختياري)"
               value={custName}
@@ -2309,7 +2309,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
               placeholder="الاسم (اختياري)"
               className="h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
             />
-            <input
+            <input name="public_menu_page_text_6"
               type="text"
               aria-label={md.disableTables ? 'ملاحظة للتحضير والتغليف' : 'ملاحظة للمطبخ'}
               value={orderNotes}
@@ -2321,7 +2321,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
 
           {coupons.length > 0 && (
             <div className="flex items-center gap-1.5">
-              <input
+              <input name="public_menu_page_text_7"
                 type="text"
                 aria-label="كود الخصم"
                 dir="ltr"

@@ -128,7 +128,7 @@ export function CouponsManagerModal({
         >
           <p className="font-extrabold text-gray-800">+ إنشاء كود خصم جديد:</p>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <input
+            <input name="coupons_manager_modal_text_1"
               type="text"
               aria-label="كود الخصم"
               required
@@ -139,7 +139,7 @@ export function CouponsManagerModal({
               placeholder="الكود (SAVE15)"
               className="h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-mono font-extrabold uppercase focus:outline-none focus:border-forest"
             />
-            <select
+            <select name="coupons_manager_modal_select_2"
               aria-label="نوع الخصم"
               value={type}
               onChange={(e) => setType(e.target.value as 'percent' | 'fixed')}
@@ -148,7 +148,7 @@ export function CouponsManagerModal({
               <option value="percent">نسبة مئوية (%)</option>
               <option value="fixed">مبلغ ثابت ({tenant.currency_symbol})</option>
             </select>
-            <input
+            <input name="coupons_manager_modal_number_3"
               type="number"
               aria-label="قيمة الخصم"
               required
@@ -161,7 +161,7 @@ export function CouponsManagerModal({
               placeholder={type === 'percent' ? 'القيمة (15%)' : `القيمة (${tenant.currency_symbol})`}
               className="h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-extrabold text-forest focus:outline-none focus:border-forest"
             />
-            <input
+            <input name="coupons_manager_modal_number_4"
               type="number"
               aria-label="الحد الأدنى للطلب"
               min="0"
@@ -173,7 +173,7 @@ export function CouponsManagerModal({
               placeholder="الحد الأدنى"
               className="h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-bold focus:outline-none focus:border-forest"
             />
-            <input
+            <input name="coupons_manager_modal_date_5"
               type="date"
               aria-label="تاريخ الانتهاء (اختياري)"
               value={expiresAt}

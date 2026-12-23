@@ -1838,7 +1838,7 @@ export function PosPage() {
               <span className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none">
                 🔍
               </span>
-              <input
+              <input name="pos_page_text_1"
                 ref={searchInputRef}
                 type="text"
                 value={searchInput}
@@ -1969,7 +1969,7 @@ export function PosPage() {
                     {w} كجم
                   </button>
                 ))}
-                <input
+                <input name="pos_page_number_2"
                   type="number"
                   step="0.05"
                   min="0"
@@ -2104,7 +2104,10 @@ export function PosPage() {
         </div>
 
         {/* RIGHT/END: Sticky Checkout Cart Panel */}
-        <div className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-gray-200 p-3.5 space-y-3 lg:sticky lg:top-20">
+        <div
+          id="pos-cart-panel"
+          className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-gray-200 p-3.5 space-y-3 lg:sticky lg:top-20 scroll-mt-20"
+        >
           {/* Order Type & Table Picker Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
             {tablesDisabled && !activeTableTab ? (
@@ -2401,7 +2404,7 @@ export function PosPage() {
                         >
                           −
                         </button>
-                        <input
+                        <input name="pos_page_number_3"
                           type="number"
                           min={0.05}
                           max={9999}
@@ -2522,7 +2525,7 @@ export function PosPage() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <input
+                <input name="pos_page_text_4"
                   type="text"
                   list="pos-customer-names"
                   value={customerName}
@@ -2539,7 +2542,7 @@ export function PosPage() {
                   placeholder="اسم العميل (اختياري)"
                   className="h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-bold focus:outline-none focus:border-forest"
                 />
-                <input
+                <input name="pos_page_tel_5"
                   type="tel"
                   dir="ltr"
                   list="pos-customer-phones"
@@ -2623,7 +2626,7 @@ export function PosPage() {
                 </div>
               )}
 
-              <input
+              <input name="pos_page_text_6"
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -2674,7 +2677,7 @@ export function PosPage() {
                       %
                     </button>
                   </div>
-                  <input
+                  <input name="pos_page_number_7"
                     type="number"
                     min="0"
                     step="any"
@@ -2740,7 +2743,7 @@ export function PosPage() {
               <div className="space-y-1">
                 <span className="font-extrabold text-gray-700 block">🎟️ كود خصم (كوبون):</span>
                 <div className="flex items-center gap-1.5">
-                  <input
+                  <input name="pos_page_text_8"
                     type="text"
                     dir="ltr"
                     value={couponInput}
@@ -2831,7 +2834,7 @@ export function PosPage() {
                     إدارة العملاء ↗
                   </Link>
                 </div>
-                <select
+                <select name="pos_page_select_9"
                   aria-label="اختيار عميل الآجل"
                   value={selectedCreditCustomer?.id || ''}
                   onChange={(e) => {
@@ -2904,7 +2907,7 @@ export function PosPage() {
                             placeholder="0"
                             className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-extrabold text-forest"
                           />
-                          <select
+                          <select name="pos_page_select_10"
                             aria-label="طريقة الدفعة المقدمة"
                             value={creditDownMethod}
                             onChange={(e) =>
@@ -2944,7 +2947,7 @@ export function PosPage() {
               <div className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-gray-600 shrink-0">المستلم نقداً:</span>
-                  <input
+                  <input name="pos_page_number_11"
                     type="number"
                     min="0"
                     step="any"
@@ -2988,7 +2991,7 @@ export function PosPage() {
                   <label className="text-[11px] font-bold text-gray-600 block mb-0.5">
                     💵 نقدي
                   </label>
-                  <input
+                  <input name="pos_page_number_12"
                     type="number"
                     min="0"
                     step="any"
@@ -3002,7 +3005,7 @@ export function PosPage() {
                   <label className="text-[11px] font-bold text-gray-600 block mb-0.5">
                     💳 شبكة
                   </label>
-                  <input
+                  <input name="pos_page_number_13"
                     type="number"
                     min="0"
                     step="any"
@@ -3085,6 +3088,34 @@ export function PosPage() {
           </button>
         </div>
       </div>
+
+      {/* Mobile Floating Sticky Jump-to-Cart Bar */}
+      {cart.length > 0 && (
+        <div className="lg:hidden fixed bottom-3 inset-x-3 z-30 print:hidden">
+          <button
+            type="button"
+            onClick={() =>
+              document
+                .getElementById('pos-cart-panel')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="w-full h-12 px-4 rounded-2xl bg-forest text-white shadow-xl border border-white/15 flex items-center justify-between gap-2 text-xs font-extrabold active:scale-[0.99] transition-transform"
+          >
+            <span className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[11px]">
+                {roundMoney(
+                  cart.reduce((s, i) => s + (Number(i.qty) || 0), 0),
+                  2
+                )}
+              </span>
+              <span>🛒 عرض السلة والدفع</span>
+            </span>
+            <span dir="ltr" className="inline-block text-sm font-black">
+              {fmt(totals.grandTotal)}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* POS Modals */}
       <ProductCustomizationModal

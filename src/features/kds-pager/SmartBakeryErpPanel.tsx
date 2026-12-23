@@ -371,7 +371,7 @@ export function SmartBakeryErpPanel({
 
           <div className="flex flex-wrap items-center gap-2">
             {suppliers.length > 0 && (
-              <select
+              <select name="smart_bakery_erp_panel_select_1"
                 aria-label="اختيار المورد لإرسال طلب الشراء"
                 value={selectedSupplierId}
                 onChange={(e) => setSelectedSupplierId(e.target.value)}

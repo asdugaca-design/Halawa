@@ -470,7 +470,7 @@ ${fontLinksHtml}
             <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
               <label className="flex items-center justify-between cursor-pointer">
                 <span className="font-extrabold text-gray-800">🖌️ تفعيل ألوان مخصصة للمنيو</span>
-                <input
+                <input name="menu_designer_modal_checkbox_1"
                   type="checkbox"
                   checked={draft.useCustomColors}
                   onChange={(e) => {
@@ -487,7 +487,7 @@ ${fontLinksHtml}
                 <div className="grid grid-cols-3 gap-2">
                   <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span>الرئيسي</span>
-                    <input
+                    <input name="menu_designer_modal_color_2"
                       type="color"
                       value={safeCssColor(draft.customPrimary, activeTenant.primary_color || '#1E4D3B')}
                       onChange={(e) => updateField('customPrimary', e.target.value)}
@@ -495,7 +495,7 @@ ${fontLinksHtml}
                   </label>
                   <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span>التمييز</span>
-                    <input
+                    <input name="menu_designer_modal_color_3"
                       type="color"
                       value={safeCssColor(draft.customAccent, activeTenant.accent_color || '#D97706')}
                       onChange={(e) => updateField('customAccent', e.target.value)}
@@ -503,7 +503,7 @@ ${fontLinksHtml}
                   </label>
                   <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span>الخلفية</span>
-                    <input
+                    <input name="menu_designer_modal_color_4"
                       type="color"
                       value={safeCssColor(draft.customBgColor, '#F6F7F4')}
                       onChange={(e) => updateField('customBgColor', e.target.value)}
@@ -518,7 +518,7 @@ ${fontLinksHtml}
               <div className="flex items-center gap-2">
                 <label className={`btn btn-secondary btn-sm ${uploadingCover ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
                   <span>{uploadingCover ? '⏳ جاري الضغط...' : '🖼️ رفع غلاف'}</span>
-                  <input
+                  <input name="menu_designer_modal_file_5"
                     type="file"
                     accept="image/*"
                     disabled={uploadingCover}
@@ -661,7 +661,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">نمط شريط الأقسام:</label>
-                <select
+                <select name="menu_designer_modal_select_6"
                   value={draft.categoryStyle}
                   onChange={(e) => updateField('categoryStyle', e.target.value as MenuDesignConfig['categoryStyle'])}
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -673,7 +673,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">شكل بطاقة الصنف:</label>
-                <select
+                <select name="menu_designer_modal_select_7"
                   value={draft.cardStyle}
                   onChange={(e) => updateField('cardStyle', e.target.value as MenuDesignConfig['cardStyle'])}
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -685,7 +685,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">زوايا البطاقات:</label>
-                <select
+                <select name="menu_designer_modal_select_8"
                   value={draft.cornerStyle}
                   onChange={(e) => updateField('cornerStyle', e.target.value as MenuDesignConfig['cornerStyle'])}
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -697,7 +697,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">شارة السعر:</label>
-                <select
+                <select name="menu_designer_modal_select_9"
                   value={draft.priceStyle}
                   onChange={(e) => updateField('priceStyle', e.target.value as MenuDesignConfig['priceStyle'])}
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -727,7 +727,7 @@ ${fontLinksHtml}
               ).map(([k, lbl]) => (
                 <label key={k} className="flex items-center justify-between py-1 cursor-pointer">
                   <span className="font-bold text-gray-700">{lbl}</span>
-                  <input
+                  <input name="menu_designer_modal_checkbox_10"
                     type="checkbox"
                     checked={Boolean(draft[k])}
                     onChange={(e) => updateField(k, e.target.checked)}
@@ -742,7 +742,7 @@ ${fontLinksHtml}
           <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
             <div>
               <label className="font-bold text-gray-700 block mb-1">العبارة التعريفية (Tagline):</label>
-              <input
+              <input name="menu_designer_modal_text_11"
                 type="text"
                 value={draft.tagline}
                 onChange={(e) => updateField('tagline', e.target.value)}
@@ -753,7 +753,7 @@ ${fontLinksHtml}
             <div className="grid grid-cols-12 gap-2">
               <div className="col-span-8">
                 <label className="font-bold text-gray-700 block mb-1">شريط الإعلان الترويجي:</label>
-                <input
+                <input name="menu_designer_modal_text_12"
                   type="text"
                   value={draft.promoText}
                   onChange={(e) => updateField('promoText', e.target.value)}
@@ -763,7 +763,7 @@ ${fontLinksHtml}
               </div>
               <div className="col-span-4">
                 <label className="font-bold text-gray-700 block mb-1">لون الشريط:</label>
-                <select
+                <select name="menu_designer_modal_select_13"
                   value={draft.promoStyle}
                   onChange={(e) => updateField('promoStyle', e.target.value as MenuDesignConfig['promoStyle'])}
                   className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -776,7 +776,7 @@ ${fontLinksHtml}
             </div>
             <div>
               <label className="font-bold text-gray-700 block mb-1">عنوان قسم الأصناف المميزة:</label>
-              <input
+              <input name="menu_designer_modal_text_14"
                 type="text"
                 value={draft.featuredTitle}
                 onChange={(e) => updateField('featuredTitle', e.target.value)}
@@ -787,7 +787,7 @@ ${fontLinksHtml}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="font-bold text-gray-700 block mb-1">شبكة Wi-Fi للزبائن:</label>
-                <input
+                <input name="menu_designer_modal_text_15"
                   type="text"
                   value={draft.wifiInfo}
                   onChange={(e) => updateField('wifiInfo', e.target.value)}
@@ -797,7 +797,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">ساعات العمل:</label>
-                <input
+                <input name="menu_designer_modal_text_16"
                   type="text"
                   value={draft.workingHours}
                   onChange={(e) => updateField('workingHours', e.target.value)}
@@ -809,7 +809,7 @@ ${fontLinksHtml}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="font-bold text-gray-700 block mb-1">حساب انستقرام:</label>
-                <input
+                <input name="menu_designer_modal_text_17"
                   type="text"
                   dir="ltr"
                   value={draft.instagramHandle}
@@ -820,7 +820,7 @@ ${fontLinksHtml}
               </div>
               <div>
                 <label className="font-bold text-gray-700 block mb-1">رقم واتساب الطلبات:</label>
-                <input
+                <input name="menu_designer_modal_tel_18"
                   type="tel"
                   dir="ltr"
                   value={draft.whatsappNumber}
@@ -832,7 +832,7 @@ ${fontLinksHtml}
             </div>
             <div>
               <label className="font-bold text-gray-700 block mb-1">رابط خرائط جوجل (Google Maps):</label>
-              <input
+              <input name="menu_designer_modal_url_19"
                 type="url"
                 dir="ltr"
                 value={draft.mapsUrl}
@@ -848,7 +848,7 @@ ${fontLinksHtml}
                   <p className="font-extrabold text-gray-800">
                     🌟 اختيارات الشيف ({draft.featuredProductIds.length} محدد):
                   </p>
-                  <input
+                  <input name="menu_designer_modal_text_20"
                     type="text"
                     value={featuredSearch}
                     onChange={(e) => setFeaturedSearch(e.target.value)}
@@ -926,7 +926,7 @@ ${fontLinksHtml}
             <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pr-1">
               <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 space-y-2">
                 <label className="flex items-center gap-2 cursor-pointer font-extrabold text-emerald-950">
-                  <input
+                  <input name="menu_designer_modal_checkbox_21"
                     type="checkbox"
                     checked={dCfg.enabled}
                     onChange={(e) => updateDelivery({ enabled: e.target.checked })}
@@ -1019,14 +1019,14 @@ ${fontLinksHtml}
                       className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-2"
                     >
                       <div className="flex items-center gap-2">
-                        <input
+                        <input name="menu_designer_modal_checkbox_22"
                           type="checkbox"
                           checked={z.active}
                           onChange={(e) => updateZone(z.id, { active: e.target.checked })}
                           className="w-4 h-4 accent-forest rounded"
                           aria-label={`تفعيل ${z.name_ar}`}
                         />
-                        <input
+                        <input name="menu_designer_modal_text_23"
                           type="text"
                           value={z.name_ar}
                           onChange={(e) => updateZone(z.id, { name_ar: e.target.value })}
@@ -1047,7 +1047,7 @@ ${fontLinksHtml}
                       <div className="grid grid-cols-3 gap-2">
                         <div>
                           <span className="block text-[10px] font-bold text-gray-500 mb-0.5">رسوم التوصيل</span>
-                          <input
+                          <input name="menu_designer_modal_number_24"
                             type="number"
                             min="0"
                             step="any"
@@ -1061,7 +1061,7 @@ ${fontLinksHtml}
                         </div>
                         <div>
                           <span className="block text-[10px] font-bold text-gray-500 mb-0.5">الحد الأدنى</span>
-                          <input
+                          <input name="menu_designer_modal_number_25"
                             type="number"
                             min="0"
                             step="any"
@@ -1075,7 +1075,7 @@ ${fontLinksHtml}
                         </div>
                         <div>
                           <span className="block text-[10px] font-bold text-gray-500 mb-0.5">الوقت (دقيقة)</span>
-                          <input
+                          <input name="menu_designer_modal_number_26"
                             type="number"
                             min="5"
                             dir="ltr"

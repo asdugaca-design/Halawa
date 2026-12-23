@@ -173,7 +173,7 @@ export function ReturnModal({
                     السعر: {fmt(row.unit_price)} • المتاح للمرتجع: <strong>{row.max_qty}</strong>
                   </p>
                 </div>
-                <input
+                <input name="return_modal_number_1"
                   type="number"
                   min={0}
                   max={row.max_qty}
@@ -226,7 +226,7 @@ export function ReturnModal({
 
         {hasBomFeature && (
           <label className="flex items-center gap-2 bg-stoneBg p-2.5 rounded-xl border border-gray-200 cursor-pointer text-xs">
-            <input
+            <input name="return_modal_checkbox_2"
               type="checkbox"
               checked={restockBom}
               onChange={(e) => setRestockBom(e.target.checked)}

@@ -242,7 +242,7 @@ export function LoginPage() {
 
             <div className="flex items-center justify-between text-xs px-0.5 gap-2">
               <label className="inline-flex items-center gap-2 cursor-pointer text-[#4A5550] font-medium">
-                <input
+                <input name="login_page_checkbox_1"
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}

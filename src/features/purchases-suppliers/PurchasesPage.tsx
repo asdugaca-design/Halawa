@@ -727,7 +727,7 @@ export function PurchasesPage() {
                   🤝 المورد: {suppliers.find((s) => s.id === supplierIdFilter)?.name || 'محدد'} ✕
                 </button>
               )}
-              <select
+              <select name="purchases_page_select_1"
                 aria-label="تصفية المشتريات حسب حالة السداد"
                 value={statusFilter}
                 onChange={(e) => {
@@ -742,7 +742,7 @@ export function PurchasesPage() {
                 <option value="partial">⏳ جزئي</option>
                 <option value="unpaid">📌 آجل</option>
               </select>
-              <select
+              <select name="purchases_page_select_2"
                 aria-label="تصفية المشتريات حسب التصنيف"
                 value={catFilter}
                 onChange={(e) => {
@@ -1037,7 +1037,7 @@ export function PurchasesPage() {
                   <option value="none">بدون ضريبة</option>
                 </select>
                 {pVatMode !== 'none' && (
-                  <input
+                  <input name="purchases_page_number_3"
                     type="number"
                     min="0"
                     max="30"
@@ -1110,7 +1110,7 @@ export function PurchasesPage() {
                 }`}
               >
                 <div className="grid grid-cols-12 gap-1.5 items-center">
-                  <input
+                  <input name="purchases_page_text_4"
                     type="text"
                     required
                     value={it.name}
@@ -1122,7 +1122,7 @@ export function PurchasesPage() {
                     placeholder="اسم الصنف المورّد"
                     className="col-span-5 h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg font-bold"
                   />
-                  <input
+                  <input name="purchases_page_number_5"
                     type="number"
                     required
                     min="0.001"
@@ -1148,7 +1148,7 @@ export function PurchasesPage() {
                     placeholder="الكمية"
                     className="col-span-2 h-8 px-1.5 bg-stoneBg border border-gray-200 rounded-lg text-center font-bold"
                   />
-                  <input
+                  <input name="purchases_page_number_6"
                     type="number"
                     required
                     min="0"
@@ -1186,7 +1186,7 @@ export function PurchasesPage() {
                 {(hasBomFeature || canManageCatalog) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {hasBomFeature && (
-                      <select
+                      <select name="purchases_page_select_7"
                         aria-label="ربط البند بمادة خام لزيادة المخزون"
                         value={it.linked_material_id || ''}
                         onChange={(e) => {
@@ -1217,7 +1217,7 @@ export function PurchasesPage() {
                     )}
 
                     {canManageCatalog && (
-                      <select
+                      <select name="purchases_page_select_8"
                         aria-label="تحديث تكلفة صنف بيع (اختياري)"
                         value={it.linked_product_id || ''}
                         onChange={(e) => {
@@ -1355,7 +1355,7 @@ export function PurchasesPage() {
         <form onSubmit={handleSaveSup} className="space-y-3 text-xs">
           <div>
             <label className="font-bold text-gray-700 block mb-1">اسم المورد *</label>
-            <input
+            <input name="purchases_page_text_9"
               type="text"
               required
               value={supName}
@@ -1365,7 +1365,7 @@ export function PurchasesPage() {
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">رقم الجوال</label>
-            <input
+            <input name="purchases_page_tel_10"
               type="tel"
               dir="ltr"
               value={supPhone}
@@ -1375,7 +1375,7 @@ export function PurchasesPage() {
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">الرقم الضريبي</label>
-            <input
+            <input name="purchases_page_text_11"
               type="text"
               dir="ltr"
               value={supVat}
@@ -1383,7 +1383,7 @@ export function PurchasesPage() {
               className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
             />
           </div>
-          <input
+          <input name="purchases_page_text_12"
             type="text"
             value={supNotes}
             onChange={(e) => setSupNotes(e.target.value)}
@@ -1441,7 +1441,7 @@ export function PurchasesPage() {
               المورد: <strong>{payingPurchase.supplier_name}</strong> • المتبقي:{' '}
               <strong className="text-amber-700">{fmt(payingPurchase.remaining_amount)}</strong>
             </p>
-            <input
+            <input name="purchases_page_number_13"
               type="number"
               required
               min={minCurrencyStep}
@@ -1452,7 +1452,7 @@ export function PurchasesPage() {
               onChange={(e) => setInstallmentAmt(e.target.value)}
               className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-base font-extrabold text-forest"
             />
-            <select
+            <select name="purchases_page_select_14"
               value={installmentMethod}
               onChange={(e) => setInstallmentMethod(e.target.value as 'cash' | 'transfer' | 'card')}
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
@@ -1461,7 +1461,7 @@ export function PurchasesPage() {
               <option value="cash">نقدي</option>
               <option value="card">بطاقة</option>
             </select>
-            <input
+            <input name="purchases_page_text_15"
               type="text"
               value={installmentNote}
               onChange={(e) => setInstallmentNote(e.target.value)}

@@ -639,7 +639,7 @@ export function SignupPage() {
                 </div>
 
                 <label className="flex items-center gap-2.5 pt-1 cursor-pointer font-semibold text-[#131E19]">
-                  <input
+                  <input name="signup_page_checkbox_1"
                     type="checkbox"
                     checked={seedStarterMenu}
                     onChange={(e) => setSeedStarterMenu(e.target.checked)}

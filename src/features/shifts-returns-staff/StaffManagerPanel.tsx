@@ -790,7 +790,7 @@ export function StaffManagerPanel() {
               </select>
             </div>
             <label className="flex items-center gap-2 cursor-pointer pt-4">
-              <input
+              <input name="staff_manager_panel_checkbox_1"
                 type="checkbox"
                 checked={active}
                 onChange={(e) => setActive(e.target.checked)}
@@ -835,7 +835,7 @@ export function StaffManagerPanel() {
                   actorLacksPerm;
                 return (
                   <label key={key} className="flex items-center gap-2 cursor-pointer">
-                    <input
+                    <input name="staff_manager_panel_checkbox_2"
                       type="checkbox"
                       disabled={disabled}
                       checked={role === 'owner' ? true : Boolean(permissions[key])}

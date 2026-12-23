@@ -525,7 +525,7 @@ export function CreateTenantModal({
         </div>
 
         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700">
-          <input
+          <input name="tenant_modals_checkbox_1"
             type="checkbox"
             checked={applyDefaultVat}
             onChange={(e) => setApplyDefaultVat(e.target.checked)}
@@ -535,7 +535,7 @@ export function CreateTenantModal({
         </label>
 
         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-gray-700">
-          <input
+          <input name="tenant_modals_checkbox_2"
             type="checkbox"
             checked={seedDemo}
             onChange={(e) => setSeedDemo(e.target.checked)}
@@ -839,7 +839,7 @@ export function SubscriptionEditorModal({
                 <span className="font-bold text-gray-800 truncate">
                   {f.icon} {f.name}
                 </span>
-                <input
+                <input name="tenant_modals_checkbox_3"
                   type="checkbox"
                   checked={Boolean(features[f.key])}
                   onChange={(e) =>
@@ -1087,7 +1087,7 @@ export function BranchesManagerModal({
         <form onSubmit={handleAdd} className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-2.5">
           <p className="text-xs font-extrabold text-gray-800">+ إضافة فرع جديد:</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
+            <input name="tenant_modals_text_4"
               type="text"
               required
               value={name}
@@ -1095,14 +1095,14 @@ export function BranchesManagerModal({
               placeholder="اسم الفرع"
               className="h-9 px-3 bg-white border border-gray-200 rounded-xl text-xs font-bold"
             />
-            <input
+            <input name="tenant_modals_text_5"
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="المدينة / الحي"
               className="h-9 px-3 bg-white border border-gray-200 rounded-xl text-xs"
             />
-            <input
+            <input name="tenant_modals_tel_6"
               type="tel"
               dir="ltr"
               value={phone}

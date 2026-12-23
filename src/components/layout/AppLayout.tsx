@@ -648,7 +648,7 @@ export function AppLayout() {
                 </div>
                 <div className="flex items-center gap-1 mt-0.5">
                   {isSuperAdmin && tenants.length > 0 && (
-                    <select
+                    <select name="app_layout_select_1"
                       aria-label="التبديل بين المنشآت"
                       value={activeTenant?.id || ''}
                       onChange={(e) => void enterTenantAsSuperAdmin(e.target.value)}
@@ -662,7 +662,7 @@ export function AppLayout() {
                     </select>
                   )}
                   {activeBranches.length > 1 && (
-                    <select
+                    <select name="app_layout_select_2"
                       aria-label="التبديل بين فروع المنشأة"
                       value={activeBranch?.id || ''}
                       onChange={(e) => {

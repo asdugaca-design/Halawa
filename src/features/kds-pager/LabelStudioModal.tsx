@@ -528,7 +528,7 @@ export function LabelStudioModal({
                 ⚡ طباعة صامتة عبر تطبيق سطح المكتب (Tauri)
               </div>
               <div className="flex gap-1.5">
-                <select
+                <select name="label_studio_modal_select_1"
                   aria-label="طابعة النظام"
                   value={selectedSystemPrinter}
                   onChange={(e) => setSelectedSystemPrinter(e.target.value)}
@@ -544,7 +544,7 @@ export function LabelStudioModal({
                     ))
                   )}
                 </select>
-                <select
+                <select name="label_studio_modal_select_2"
                   aria-label="لغة الطابعة"
                   value={rawLang}
                   onChange={(e) => setRawLang(e.target.value as 'tspl' | 'zpl')}

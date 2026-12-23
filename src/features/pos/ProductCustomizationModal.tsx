@@ -214,7 +214,7 @@ export function ProductCustomizationModal({
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <input
+                      <input name="product_customization_modal_checkbox_1"
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleMod(m.id)}

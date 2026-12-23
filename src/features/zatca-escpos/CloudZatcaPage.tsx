@@ -1392,7 +1392,7 @@ export function CloudZatcaPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <input
+            <input name="cloud_zatca_page_file_1"
               ref={backupFileInputRef}
               type="file"
               accept="application/json,.json"
@@ -1470,7 +1470,7 @@ export function CloudZatcaPage() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Project URL (VITE_SUPABASE_URL)
                   </label>
-                  <input
+                  <input name="cloud_zatca_page_url_2"
                     type="url"
                     dir="ltr"
                     disabled={!canEditTenantZatca}
@@ -1485,7 +1485,7 @@ export function CloudZatcaPage() {
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Publishable / Anon Key (VITE_SUPABASE_PUBLISHABLE_KEY)
                   </label>
-                  <textarea
+                  <textarea name="cloud_zatca_page_textarea_3"
                     dir="ltr"
                     rows={3}
                     disabled={!canEditTenantZatca}
@@ -1499,7 +1499,7 @@ export function CloudZatcaPage() {
             )}
 
             <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-              <input
+              <input name="cloud_zatca_page_checkbox_4"
                 type="checkbox"
                 disabled={!canEditTenantZatca}
                 checked={sbAutoSync}
@@ -1573,7 +1573,7 @@ export function CloudZatcaPage() {
             </div>
 
             <div className="p-3 border-b border-gray-100">
-              <input
+              <input name="cloud_zatca_page_search_5"
                 type="search"
                 value={outboxSearchInput}
                 onChange={(e) => setOutboxSearchInput(e.target.value)}
@@ -1852,7 +1852,7 @@ export function CloudZatcaPage() {
             </div>
 
             <div className="p-3 border-b border-gray-100">
-              <input
+              <input name="cloud_zatca_page_search_6"
                 type="search"
                 value={zatcaSearchInput}
                 onChange={(e) => setZatcaSearchInput(e.target.value)}
@@ -2214,7 +2214,7 @@ export function CloudZatcaPage() {
 
             <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-2 text-xs">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
+                <input name="cloud_zatca_page_checkbox_7"
                   type="checkbox"
                   checked={escCfg.autoCut}
                   onChange={(e) => updateEscCfg({ autoCut: e.target.checked })}
@@ -2223,7 +2223,7 @@ export function CloudZatcaPage() {
                 <span className="font-bold text-gray-700">قص الورق تلقائياً بعد كل فاتورة (GS V 66 0)</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
+                <input name="cloud_zatca_page_checkbox_8"
                   type="checkbox"
                   checked={escCfg.drawerKick}
                   onChange={(e) => updateEscCfg({ drawerKick: e.target.checked })}
@@ -2232,7 +2232,7 @@ export function CloudZatcaPage() {
                 <span className="font-bold text-gray-700">فتح درج الكاشير تلقائياً عند الدفع النقدي (ESC p)</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
+                <input name="cloud_zatca_page_checkbox_9"
                   type="checkbox"
                   checked={escCfg.autoPrint}
                   onChange={(e) => updateEscCfg({ autoPrint: e.target.checked })}
@@ -2451,7 +2451,7 @@ export function CloudZatcaPage() {
 
             <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-2 text-xs">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
+                <input name="cloud_zatca_page_checkbox_10"
                   type="checkbox"
                   disabled={!canEditTenantZatca || waCfg.provider === 'wa_me'}
                   checked={waCfg.autoSendInvoice}
@@ -2463,7 +2463,7 @@ export function CloudZatcaPage() {
                 </span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
-                <input
+                <input name="cloud_zatca_page_checkbox_11"
                   type="checkbox"
                   disabled={!canEditTenantZatca || waCfg.provider === 'wa_me'}
                   checked={waCfg.autoSendReadyAlert}

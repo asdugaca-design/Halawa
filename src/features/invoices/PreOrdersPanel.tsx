@@ -1061,7 +1061,7 @@ export function PreOrdersPanel({
               <div className="flex items-center gap-1.5 flex-wrap flex-1 justify-end">
                 {products.length > 0 && (
                   <>
-                    <select
+                    <select name="pre_orders_panel_select_1"
                       aria-label="اختيار صنف لإضافته"
                       value={quickAddProductId}
                       onChange={(e) => setQuickAddProductId(e.target.value)}

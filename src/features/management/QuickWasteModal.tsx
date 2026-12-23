@@ -354,7 +354,7 @@ export function QuickWasteModal({
 
         {kind === 'material' && selectedId && (
           <label className="flex items-center gap-2 bg-stoneBg rounded-xl p-2.5 border border-gray-200 cursor-pointer font-bold text-gray-700">
-            <input
+            <input name="quick_waste_modal_checkbox_1"
               type="checkbox"
               checked={deductStock}
               onChange={(e) => setDeductStock(e.target.checked)}

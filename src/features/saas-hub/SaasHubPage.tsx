@@ -490,7 +490,7 @@ export function SaasHubPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-stoneBg p-3 rounded-2xl border border-gray-200">
               <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                 <span>الرئيسي</span>
-                <input
+                <input name="saas_hub_page_color_1"
                   type="color"
                   value={primaryCol}
                   onChange={(e) => {
@@ -501,7 +501,7 @@ export function SaasHubPage() {
               </label>
               <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                 <span>الثانوي</span>
-                <input
+                <input name="saas_hub_page_color_2"
                   type="color"
                   value={accentCol}
                   onChange={(e) => {
@@ -510,7 +510,7 @@ export function SaasHubPage() {
                   }}
                 />
               </label>
-              <input
+              <input name="saas_hub_page_text_3"
                 type="text"
                 aria-label="إيموجي الشعار"
                 maxLength={4}
@@ -522,7 +522,7 @@ export function SaasHubPage() {
               <div className="flex items-center gap-1">
                 <label className="btn btn-secondary btn-sm flex-1 cursor-pointer">
                   {uploadingLogo ? '...' : '🖼️ الشعار'}
-                  <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                  <input name="saas_hub_page_file_4" type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
                 </label>
                 {logoUrl && (
                   <button
@@ -729,7 +729,7 @@ export function SaasHubPage() {
               </div>
 
               <label className="flex items-start gap-2.5 cursor-pointer bg-white rounded-xl p-2.5 border border-gray-200">
-                <input
+                <input name="saas_hub_page_checkbox_5"
                   type="checkbox"
                   checked={disableTables}
                   onChange={(e) => setDisableTables(e.target.checked)}
@@ -746,7 +746,7 @@ export function SaasHubPage() {
               </label>
 
               <label className="flex items-start gap-2.5 cursor-pointer bg-white rounded-xl p-2.5 border border-gray-200">
-                <input
+                <input name="saas_hub_page_checkbox_6"
                   type="checkbox"
                   checked={autoPrintPrepTicket}
                   onChange={(e) => setAutoPrintPrepTicket(e.target.checked)}
@@ -764,7 +764,7 @@ export function SaasHubPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
+              <input name="saas_hub_page_text_7"
                 type="text"
                 aria-label="العنوان أو الفرع"
                 value={address}
@@ -772,7 +772,7 @@ export function SaasHubPage() {
                 placeholder="العنوان / الفرع"
                 className="h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-semibold"
               />
-              <input
+              <input name="saas_hub_page_text_8"
                 type="text"
                 aria-label="رقم التواصل"
                 dir="ltr"
@@ -783,7 +783,7 @@ export function SaasHubPage() {
               />
             </div>
 
-            <input
+            <input name="saas_hub_page_text_9"
               type="text"
               aria-label="رسالة تذييل الفاتورة الحرارية"
               value={footerNote}
@@ -1007,7 +1007,7 @@ export function SaasHubPage() {
               <h2 className="font-extrabold text-base text-gray-900 ml-2">
                 قائمة الأصناف ({filteredProducts.length}/{products.length})
               </h2>
-              <input
+              <input name="saas_hub_page_text_10"
                 type="text"
                 value={prodSearch}
                 onChange={(e) => {
@@ -1017,7 +1017,7 @@ export function SaasHubPage() {
                 placeholder="بحث بالاسم أو الباركود..."
                 className="w-48 h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
               />
-              <select
+              <select name="saas_hub_page_select_11"
                 value={prodCatFilter}
                 onChange={(e) => {
                   setProdCatFilter(e.target.value);
@@ -1177,7 +1177,7 @@ export function SaasHubPage() {
         <form onSubmit={handleSaveCat} className="space-y-3 text-xs">
           <div>
             <label className="font-bold text-gray-700 block mb-1">اسم القسم (عربي) *</label>
-            <input
+            <input name="saas_hub_page_text_12"
               type="text"
               required
               value={catNameAr}
@@ -1187,7 +1187,7 @@ export function SaasHubPage() {
           </div>
           <div>
             <label className="font-bold text-gray-700 block mb-1">الاسم (English)</label>
-            <input
+            <input name="saas_hub_page_text_13"
               type="text"
               dir="ltr"
               value={catNameEn}
@@ -1198,7 +1198,7 @@ export function SaasHubPage() {
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="font-bold text-gray-700 block mb-1">الإيموجي</label>
-              <input
+              <input name="saas_hub_page_text_14"
                 type="text"
                 maxLength={4}
                 value={catEmoji}
@@ -1208,7 +1208,7 @@ export function SaasHubPage() {
             </div>
             <div>
               <label className="font-bold text-gray-700 block mb-1">الترتيب</label>
-              <input
+              <input name="saas_hub_page_number_15"
                 type="number"
                 min="1"
                 dir="ltr"
@@ -1219,7 +1219,7 @@ export function SaasHubPage() {
             </div>
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={catActive} onChange={(e) => setCatActive(e.target.checked)} />
+            <input name="saas_hub_page_checkbox_16" type="checkbox" checked={catActive} onChange={(e) => setCatActive(e.target.checked)} />
             <span className="font-bold">قسم نشط ويظهر للزبائن</span>
           </label>
           <div className="flex items-center gap-2 pt-2">

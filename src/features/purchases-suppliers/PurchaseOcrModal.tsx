@@ -194,7 +194,7 @@ export function PurchaseOcrModal({
     >
       <div className="space-y-4 text-xs" onPaste={handlePaste}>
         {/* Hidden File Inputs */}
-        <input
+        <input name="purchase_ocr_modal_file_1"
           ref={cameraInputRef}
           type="file"
           accept="image/*"
@@ -203,7 +203,7 @@ export function PurchaseOcrModal({
           className="visually-hidden"
           aria-label="تصوير الفاتورة بالكاميرا"
         />
-        <input
+        <input name="purchase_ocr_modal_file_2"
           ref={galleryInputRef}
           type="file"
           accept="image/jpeg,image/png,image/webp"

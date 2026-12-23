@@ -144,7 +144,7 @@ export function BarcodeCameraScannerModal({
 
         <div className="flex flex-wrap items-center justify-between gap-2 bg-stoneBg rounded-xl px-3 py-2 border border-gray-200">
           <label className="flex items-center gap-2 cursor-pointer font-bold text-gray-700">
-            <input
+            <input name="barcode_camera_scanner_modal_checkbox_1"
               type="checkbox"
               checked={continuousMode}
               onChange={(e) => setContinuousMode(e.target.checked)}

@@ -581,7 +581,7 @@ export function InvoicesPage() {
               <span className="absolute inset-y-0 right-3.5 flex items-center text-gray-400 pointer-events-none">
                 🔍
               </span>
-              <input
+              <input name="invoices_page_text_1"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -591,7 +591,7 @@ export function InvoicesPage() {
             </div>
 
             <div className="md:col-span-2">
-              <select
+              <select name="invoices_page_select_2"
                 aria-label="تصفية حسب طريقة الدفع"
                 value={paymentFilter}
                 onChange={(e) => {
@@ -609,7 +609,7 @@ export function InvoicesPage() {
             </div>
 
             <div className="md:col-span-3">
-              <select
+              <select name="invoices_page_select_3"
                 aria-label="تصفية حسب مصدر ونوع الطلب"
                 value={typeFilter}
                 onChange={(e) => {
@@ -629,7 +629,7 @@ export function InvoicesPage() {
             </div>
 
             <div className="md:col-span-2 flex items-center gap-1.5">
-              <select
+              <select name="invoices_page_select_4"
                 aria-label="تصفية حسب حالة الفاتورة"
                 value={statusFilter}
                 onChange={(e) => {

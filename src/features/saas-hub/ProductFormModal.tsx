@@ -349,7 +349,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
             </div>
             <label className="text-[10px] font-extrabold text-forest cursor-pointer underline">
               {uploading ? '...' : 'صورة WebP'}
-              <input
+              <input name="product_form_modal_file_1"
                 type="file"
                 accept="image/*"
                 disabled={uploading}
@@ -454,7 +454,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                 onChange={(e) => setEmoji(e.target.value)}
                 className="w-11 h-9 px-1 bg-stoneBg border border-gray-200 rounded-xl text-center"
               />
-              <input
+              <input name="product_form_modal_text_2"
                 type="text"
                 aria-label="باركود الصنف"
                 dir="ltr"
@@ -527,7 +527,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
 
         <div className="grid grid-cols-12 gap-2">
           <div className="col-span-8">
-            <input
+            <input name="product_form_modal_text_3"
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -536,7 +536,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
             />
           </div>
           <div className="col-span-4">
-            <input
+            <input name="product_form_modal_number_4"
               type="number"
               min="0"
               dir="ltr"
@@ -551,19 +551,19 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
         {/* Tags & Allergens */}
         <div className="flex flex-wrap items-center gap-3 bg-stoneBg p-2.5 rounded-xl border border-gray-200">
           <label className="flex items-center gap-1 font-bold cursor-pointer">
-            <input type="checkbox" checked={available} onChange={(e) => setAvailable(e.target.checked)} />
+            <input name="product_form_modal_checkbox_5" type="checkbox" checked={available} onChange={(e) => setAvailable(e.target.checked)} />
             <span>متوفر للبيع</span>
           </label>
           <label className="flex items-center gap-1 font-bold cursor-pointer">
-            <input type="checkbox" checked={tagSpicy} onChange={(e) => setTagSpicy(e.target.checked)} />
+            <input name="product_form_modal_checkbox_6" type="checkbox" checked={tagSpicy} onChange={(e) => setTagSpicy(e.target.checked)} />
             <span>🌶️ حار</span>
           </label>
           <label className="flex items-center gap-1 font-bold cursor-pointer">
-            <input type="checkbox" checked={tagNew} onChange={(e) => setTagNew(e.target.checked)} />
+            <input name="product_form_modal_checkbox_7" type="checkbox" checked={tagNew} onChange={(e) => setTagNew(e.target.checked)} />
             <span>✨ جديد</span>
           </label>
           <label className="flex items-center gap-1 font-bold cursor-pointer">
-            <input type="checkbox" checked={tagVeg} onChange={(e) => setTagVeg(e.target.checked)} />
+            <input name="product_form_modal_checkbox_8" type="checkbox" checked={tagVeg} onChange={(e) => setTagVeg(e.target.checked)} />
             <span>🥗 نباتي</span>
           </label>
         </div>
@@ -605,7 +605,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
           </div>
           {modifiers.map((m, idx) => (
             <div key={m.id} className="grid grid-cols-12 gap-1.5 items-center">
-              <input
+              <input name="product_form_modal_text_9"
                 type="text"
                 aria-label={`اسم الإضافة بالعربية ${idx + 1}`}
                 value={m.name_ar}
@@ -617,7 +617,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                 placeholder="عربي: جبنة إضافية"
                 className="col-span-4 h-8 px-2 bg-white border border-gray-200 rounded-lg font-bold"
               />
-              <input
+              <input name="product_form_modal_text_10"
                 type="text"
                 dir="ltr"
                 aria-label={`اسم الإضافة بالإنجليزية ${idx + 1}`}
@@ -630,7 +630,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                 placeholder="EN (اختياري)"
                 className="col-span-3 h-8 px-2 bg-white border border-gray-200 rounded-lg text-[11px]"
               />
-              <input
+              <input name="product_form_modal_number_11"
                 type="number"
                 min="0"
                 max="100000"
@@ -656,7 +656,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                 title="سعر الإضافة"
                 className="col-span-2 h-8 px-1.5 bg-white border border-gray-200 rounded-lg text-center font-bold"
               />
-              <input
+              <input name="product_form_modal_number_12"
                 type="number"
                 min="0"
                 max="100000"
@@ -736,7 +736,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
           </div>
           {removals.map((r, idx) => (
             <div key={r.id} className="grid grid-cols-12 gap-1.5 items-center">
-              <input
+              <input name="product_form_modal_text_13"
                 type="text"
                 aria-label={`خيار الاستثناء بالعربية ${idx + 1}`}
                 value={r.name_ar}
@@ -748,7 +748,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                 placeholder="مثال: بدون بصل"
                 className="col-span-6 h-8 px-2 bg-white border border-gray-200 rounded-lg font-bold"
               />
-              <input
+              <input name="product_form_modal_text_14"
                 type="text"
                 dir="ltr"
                 aria-label={`خيار الاستثناء بالإنجليزية ${idx + 1}`}
@@ -842,7 +842,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
               );
               return (
                 <div key={row._rowKey} className="grid grid-cols-12 gap-1.5 items-center">
-                  <select
+                  <select name="product_form_modal_select_15"
                     aria-label={`المادة الخام في الوصفة ${rowIdx + 1}`}
                     value={row.material_id}
                     onChange={(e) => {
@@ -877,7 +877,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                       </option>
                     ))}
                   </select>
-                  <input
+                  <input name="product_form_modal_number_16"
                     type="number"
                     min="0.001"
                     max="100000"
@@ -907,7 +907,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
                     }}
                     className="col-span-2 h-8 px-1.5 bg-white border border-gray-200 rounded-lg font-bold text-center"
                   />
-                  <select
+                  <select name="product_form_modal_select_17"
                     aria-label={`وحدة الكمية في الوصفة ${rowIdx + 1}`}
                     value={activeUnit}
                     onChange={(e) => {

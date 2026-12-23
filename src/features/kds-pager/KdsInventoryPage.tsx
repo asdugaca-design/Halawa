@@ -1034,7 +1034,7 @@ export function KdsInventoryPage() {
               📟 نداء بيجر يدوي سريع (للطلبات الخارجية أو الأجهزة اللاسلكية):
             </span>
             <div className="flex items-center gap-2">
-              <input
+              <input name="kds_inventory_page_text_1"
                 type="text"
                 dir="ltr"
                 value={manualPagerInput}
@@ -1174,7 +1174,7 @@ export function KdsInventoryPage() {
                 <span className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none">
                   🔍
                 </span>
-                <input
+                <input name="kds_inventory_page_text_2"
                   type="text"
                   value={invSearch}
                   onChange={(e) => setInvSearch(e.target.value)}
@@ -2106,7 +2106,7 @@ export function KdsInventoryPage() {
           </div>
 
           <label className="flex items-center gap-2 bg-stoneBg rounded-xl p-2.5 border border-gray-200 cursor-pointer font-bold text-gray-700">
-            <input
+            <input name="kds_inventory_page_checkbox_3"
               type="checkbox"
               checked={batchAlsoIncreaseStock}
               onChange={(e) => setBatchAlsoIncreaseStock(e.target.checked)}

@@ -64,6 +64,7 @@ function getQrContrast(hexA: string, hexB: string): number {
 const CENTER_ICONS = ['🍽️', '☕', '🍔', '🍕', '🧁', '📱'];
 
 export function QrStudioPage() {
+  const session = useAuthStore((s) => s.session);
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
   const activeStaff = useAuthStore((s) => s.activeStaff);
@@ -711,7 +712,7 @@ export function QrStudioPage() {
                     رابط المنيو المباشر لهذه الطاولة:
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <input
+                    <input name="qr_studio_page_text_1"
                       type="text"
                       readOnly
                       aria-label="رابط المنيو المباشر لهذه الطاولة"
@@ -1324,7 +1325,7 @@ export function QrStudioPage() {
                 <div className="grid grid-cols-3 gap-2 pt-1">
                   <label className="bg-stoneBg rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span className="font-bold text-[11px]">النقاط</span>
-                    <input
+                    <input name="qr_studio_page_color_2"
                       type="color"
                       value={darkHex}
                       onChange={(e) => updateDesign('qrDarkColor', e.target.value)}
@@ -1332,7 +1333,7 @@ export function QrStudioPage() {
                   </label>
                   <label className="bg-stoneBg rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span className="font-bold text-[11px]">الزوايا</span>
-                    <input
+                    <input name="qr_studio_page_color_3"
                       type="color"
                       value={eyeHex}
                       onChange={(e) => updateDesign('qrEyeColor', e.target.value)}
@@ -1340,7 +1341,7 @@ export function QrStudioPage() {
                   </label>
                   <label className="bg-stoneBg rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                     <span className="font-bold text-[11px]">الخلفية</span>
-                    <input
+                    <input name="qr_studio_page_color_4"
                       type="color"
                       value={bgHex}
                       onChange={(e) => updateDesign('qrBgColor', e.target.value)}
@@ -1354,7 +1355,7 @@ export function QrStudioPage() {
               <div className="space-y-3">
                 <div>
                   <label className="font-bold text-gray-700 block mb-1">العنوان الرئيسي:</label>
-                  <input
+                  <input name="qr_studio_page_text_5"
                     type="text"
                     value={qrConfig.headlineText}
                     onChange={(e) => updateDesign('headlineText', e.target.value)}
@@ -1363,7 +1364,7 @@ export function QrStudioPage() {
                 </div>
                 <div>
                   <label className="font-bold text-gray-700 block mb-1">النص الفرعي:</label>
-                  <input
+                  <input name="qr_studio_page_text_6"
                     type="text"
                     value={qrConfig.sublineText}
                     onChange={(e) => updateDesign('sublineText', e.target.value)}
@@ -1372,7 +1373,7 @@ export function QrStudioPage() {
                 </div>
                 <label className="flex items-center justify-between py-1 cursor-pointer">
                   <span className="font-bold">إظهار شعار المتجر أعلى البطاقة</span>
-                  <input
+                  <input name="qr_studio_page_checkbox_7"
                     type="checkbox"
                     checked={qrConfig.showHeaderLogo}
                     onChange={(e) => updateDesign('showHeaderLogo', e.target.checked)}
@@ -1380,7 +1381,7 @@ export function QrStudioPage() {
                 </label>
                 <label className="flex items-center justify-between py-1 cursor-pointer">
                   <span className="font-bold">إظهار شارة رقم الطاولة</span>
-                  <input
+                  <input name="qr_studio_page_checkbox_8"
                     type="checkbox"
                     checked={qrConfig.showTableBadge}
                     onChange={(e) => updateDesign('showTableBadge', e.target.checked)}
@@ -1427,7 +1428,9 @@ export function QrStudioPage() {
                 disabled={!canEditTenantSettings || cloudSaasMode}
                 onClick={() => importInputRef.current?.click()}
                 title={
-                  cloudSaasMode
+                  session?.demo_mode
+                    ? '🛡️ الاستيراد المحلي معطّل في وضع المعاينة التجريبية'
+                    : cloudSaasMode
                     ? 'الاستيراد المحلي متاح فقط في الوضع غير السحابي لحماية السجلات الضريبية'
                     : !canEditTenantSettings
                     ? 'متاح لمالك المنشأة فقط'
@@ -1437,7 +1440,7 @@ export function QrStudioPage() {
               >
                 ⬆️ استيراد ملف JSON
               </button>
-              <input
+              <input name="qr_studio_page_file_9"
                 ref={importInputRef}
                 type="file"
                 accept=".json,application/json"

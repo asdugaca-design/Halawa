@@ -283,7 +283,7 @@ export function SplitTableTabModal({
             </div>
           </div>
           {destMode === 'table' && freeTables.length > 0 && (
-            <select
+            <select name="split_table_tab_modal_select_1"
               aria-label="اختيار الطاولة الفارغة لنقل الأصناف المفصولة"
               value={selectedDestTable}
               onChange={(e) => setSelectedDestTable(e.target.value)}

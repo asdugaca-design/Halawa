@@ -746,7 +746,7 @@ export function AdminPortalPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                  <input
+                  <input name="admin_portal_page_search_1"
                     type="search"
                     aria-label="بحث بالمطعم أو المعرف"
                     value={searchInput}
@@ -754,7 +754,7 @@ export function AdminPortalPage() {
                     placeholder="🔍 بحث بالمطعم أو المعرف..."
                     className="flex-1 sm:w-56 h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
                   />
-                  <select
+                  <select name="admin_portal_page_select_2"
                     aria-label="تصفية حسب الباقة"
                     value={planFilter}
                     onChange={(e) => {
@@ -769,7 +769,7 @@ export function AdminPortalPage() {
                     <option value="pro">احترافي Pro</option>
                     <option value="enterprise">مؤسسات Enterprise</option>
                   </select>
-                  <select
+                  <select name="admin_portal_page_select_3"
                     aria-label="تصفية حسب الحالة"
                     value={statusFilter}
                     onChange={(e) => {
@@ -1099,7 +1099,7 @@ export function AdminPortalPage() {
                       </td>
                       {(['free', 'basic', 'pro', 'enterprise'] as PlanId[]).map((pk) => (
                         <td key={pk} className="py-3 px-3 text-center">
-                          <input
+                          <input name="admin_portal_page_checkbox_4"
                             type="checkbox"
                             aria-label={`${f.name} - ${pk}`}
                             checked={Boolean(draftMatrix[pk].features[f.key])}
@@ -1133,7 +1133,7 @@ export function AdminPortalPage() {
                 <p className="text-xs text-gray-500">توثيق عمليات الدخول وتعديل الاشتراكات والصلاحيات</p>
               </div>
               <div className="flex items-center gap-2">
-                <select
+                <select name="admin_portal_page_select_5"
                   aria-label="تصفية سجل الأمان"
                   value={auditFilter}
                   onChange={(e) => {
@@ -1292,7 +1292,7 @@ export function AdminPortalPage() {
                 </div>
               </div>
               <label className="flex items-start gap-2.5 bg-stoneBg p-3 rounded-2xl border border-gray-200 cursor-pointer">
-                <input
+                <input name="admin_portal_page_checkbox_6"
                   type="checkbox"
                   checked={secShowDemo}
                   onChange={(e) => setSecShowDemo(e.target.checked)}
@@ -1330,7 +1330,7 @@ export function AdminPortalPage() {
                 </button>
                 <label className={`btn btn-secondary btn-md ${busyAction ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
                   <span>⬆️ استيراد نسخة منصة</span>
-                  <input
+                  <input name="admin_portal_page_file_7"
                     type="file"
                     disabled={busyAction}
                     accept=".json,application/json"

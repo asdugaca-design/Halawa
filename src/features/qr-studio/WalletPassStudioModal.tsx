@@ -345,7 +345,7 @@ export function WalletPassStudioModal({
                       يسمح لكل زبون بإصدار بطاقته الرقمية وحفظ نقاطه وباركوده الخاص
                     </p>
                   </div>
-                  <input
+                  <input name="wallet_pass_studio_modal_checkbox_1"
                     type="checkbox"
                     checked={draft.enabled}
                     onChange={(e) => updateField('enabled', e.target.checked)}
@@ -360,7 +360,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-600 mb-1">
                         عنوان البطاقة
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_2"
                         type="text"
                         value={draft.title}
                         onChange={(e) => updateField('title', e.target.value)}
@@ -371,7 +371,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-600 mb-1">
                         نص المكافأة الظاهر على البطاقة
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_3"
                         type="text"
                         value={draft.rewardText}
                         onChange={(e) => updateField('rewardText', e.target.value)}
@@ -382,7 +382,7 @@ export function WalletPassStudioModal({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                       <span className="font-bold text-gray-700">الخلفية</span>
-                      <input
+                      <input name="wallet_pass_studio_modal_color_4"
                         type="color"
                         value={toHex6(draft.bgColor, '#1E4D3B')}
                         onChange={(e) => updateField('bgColor', e.target.value)}
@@ -390,7 +390,7 @@ export function WalletPassStudioModal({
                     </label>
                     <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                       <span className="font-bold text-gray-700">التمييز</span>
-                      <input
+                      <input name="wallet_pass_studio_modal_color_5"
                         type="color"
                         value={toHex6(draft.accentColor, '#D97706')}
                         onChange={(e) => updateField('accentColor', e.target.value)}
@@ -398,7 +398,7 @@ export function WalletPassStudioModal({
                     </label>
                     <label className="bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between">
                       <span className="font-bold text-gray-700">النص</span>
-                      <input
+                      <input name="wallet_pass_studio_modal_color_6"
                         type="color"
                         value={toHex6(draft.textColor, '#FFFFFF')}
                         onChange={(e) => updateField('textColor', e.target.value)}
@@ -408,7 +408,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
                         عدد الأختام
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_number_7"
                         type="number"
                         min={3}
                         max={12}
@@ -446,7 +446,7 @@ export function WalletPassStudioModal({
                     <label className="block text-[11px] font-bold text-amber-950 mb-1">
                       رسالة الترحيب التلقائية عند اقتراب العميل من المكان (relevantText):
                     </label>
-                    <input
+                    <input name="wallet_pass_studio_modal_text_8"
                       type="text"
                       maxLength={140}
                       value={draft.geofenceMessage}
@@ -487,7 +487,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
                         خط العرض (Latitude)
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_9"
                         type="text"
                         inputMode="decimal"
                         dir="ltr"
@@ -504,7 +504,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
                         خط الطول (Longitude)
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_10"
                         type="text"
                         inputMode="decimal"
                         dir="ltr"
@@ -521,7 +521,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
                         نطاق التنبيه (متر)
                       </label>
-                      <select
+                      <select name="wallet_pass_studio_modal_select_11"
                         value={String(draft.radiusMeters)}
                         onChange={(e) => updateField('radiusMeters', Number(e.target.value) || 100)}
                         className="w-full h-8 px-2 bg-white border border-gray-200 rounded-xl font-extrabold"
@@ -535,7 +535,7 @@ export function WalletPassStudioModal({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <input
+                    <input name="wallet_pass_studio_modal_text_12"
                       type="text"
                       dir="ltr"
                       value={mapsLinkInput}
@@ -713,7 +713,7 @@ export function WalletPassStudioModal({
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       رابط بوابة إصدار البطاقات الموقّعة (Pass Signer URL)
                     </label>
-                    <input
+                    <input name="wallet_pass_studio_modal_url_13"
                       type="url"
                       dir="ltr"
                       value={draft.signerEndpointUrl}
@@ -727,7 +727,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Apple Pass Type ID
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_14"
                         type="text"
                         dir="ltr"
                         value={draft.applePassTypeId}
@@ -739,7 +739,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Apple Team ID
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_15"
                         type="text"
                         dir="ltr"
                         maxLength={10}
@@ -755,7 +755,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Google Wallet Issuer ID
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_16"
                         type="text"
                         dir="ltr"
                         value={draft.googleIssuerId}
@@ -768,7 +768,7 @@ export function WalletPassStudioModal({
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Google Loyalty Class ID
                       </label>
-                      <input
+                      <input name="wallet_pass_studio_modal_text_17"
                         type="text"
                         dir="ltr"
                         value={draft.googleClassId}

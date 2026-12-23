@@ -59,7 +59,7 @@ export function QuickAvailabilityModal({
           <span className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none">
             🔍
           </span>
-          <input
+          <input name="quick_availability_modal_text_1"
             type="text"
             aria-label="بحث عن صنف لتعديل التوفر"
             value={searchInput}

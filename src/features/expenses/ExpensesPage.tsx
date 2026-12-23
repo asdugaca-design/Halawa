@@ -390,7 +390,7 @@ export function ExpensesPage() {
 
         {/* AI Expense OCR + Quick Waste Actions */}
         <div className="grid grid-cols-2 gap-2">
-          <input
+          <input name="expenses_page_file_1"
             ref={ocrFileInputRef}
             type="file"
             accept="image/*"
@@ -705,7 +705,7 @@ export function ExpensesPage() {
                       key={tpl.id}
                       className="flex flex-wrap items-center gap-2 bg-white rounded-xl p-2 border border-gray-200"
                     >
-                      <input
+                      <input name="expenses_page_checkbox_2"
                         type="checkbox"
                         checked={tpl.active}
                         aria-label={`تفعيل ${tpl.title}`}
@@ -722,7 +722,7 @@ export function ExpensesPage() {
                         {tpl.title}{' '}
                         <span className="text-[10px] font-semibold text-gray-500">({tpl.category})</span>
                       </span>
-                      <input
+                      <input name="expenses_page_number_3"
                         type="number"
                         min="1"
                         step="any"
@@ -888,7 +888,7 @@ export function ExpensesPage() {
                       className="w-40 sm:w-48 h-9 pr-7 pl-2.5 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
                     />
                   </div>
-                  <select
+                  <select name="expenses_page_select_4"
                     aria-label="تصفية المصروفات حسب التصنيف"
                     value={filterCat}
                     onChange={(e) => {

@@ -556,7 +556,7 @@ export function CustomerWalletModal({
         <div className="grid grid-cols-2 gap-2 bg-stoneBg p-3 rounded-2xl border border-gray-200">
           <div>
             <label className="block text-[10px] font-bold text-gray-600 mb-0.5">الاسم</label>
-            <input
+            <input name="customer_wallet_modal_text_1"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -568,7 +568,7 @@ export function CustomerWalletModal({
             <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
               رقم الجوال (لحساب نقاطك) *
             </label>
-            <input
+            <input name="customer_wallet_modal_tel_2"
               type="tel"
               dir="ltr"
               inputMode="tel"

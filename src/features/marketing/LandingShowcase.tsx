@@ -1045,7 +1045,7 @@ export function BusinessFitAndRoiSection() {
                       : 'bg-transparent border-[#DFD9CC] text-[#5A6560]'
                   }`}
                 >
-                  <input
+                  <input name="landing_showcase_checkbox_1"
                     type="checkbox"
                     checked={opt.checked}
                     onChange={(e) => opt.set(e.target.checked)}

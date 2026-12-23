@@ -408,7 +408,7 @@ export function CommandPaletteModal({
         <div className="bg-white rounded-3xl w-full shadow-2xl border border-gray-200 overflow-hidden">
         <div className="p-3.5 border-b border-gray-100 flex items-center gap-2.5 bg-stoneBg/70">
           <span className="text-lg text-forest">🔍</span>
-          <input
+          <input name="command_palette_modal_text_1"
             ref={inputRef}
             type="text"
             aria-label="بحث سريع في الأوامر والأصناف والفواتير"

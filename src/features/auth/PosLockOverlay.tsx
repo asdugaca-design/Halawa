@@ -218,7 +218,7 @@ export function PosLockOverlay() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
-          <input
+          <input name="pos_lock_overlay_password_1"
             ref={pinInputRef}
             type="password"
             inputMode="numeric"

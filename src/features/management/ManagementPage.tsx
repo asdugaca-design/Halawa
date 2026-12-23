@@ -878,14 +878,14 @@ export function ManagementPage() {
 
           {period === 'custom' && (
             <div className="flex items-center gap-2 text-xs">
-              <input
+              <input name="management_page_date_1"
                 type="date"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
                 className="h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               />
               <span>إلى</span>
-              <input
+              <input name="management_page_date_2"
                 type="date"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
@@ -1306,14 +1306,14 @@ export function ManagementPage() {
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              <input
+              <input name="management_page_text_3"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="بحث باسم الصنف..."
                 className="w-48 h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
               />
-              <select
+              <select name="management_page_select_4"
                 aria-label="تصفية الأصناف حسب القسم"
                 value={catFilter}
                 onChange={(e) => {
@@ -1329,7 +1329,7 @@ export function ManagementPage() {
                   </option>
                 ))}
               </select>
-              <select
+              <select name="management_page_select_5"
                 aria-label="ترتيب الأصناف في التقرير"
                 value={sortKey}
                 onChange={(e) => {
@@ -1581,14 +1581,14 @@ export function ManagementPage() {
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden print:hidden">
           <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              <input
+              <input name="management_page_text_6"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="بحث بالاسم أو الباركود..."
                 className="w-52 h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
               />
-              <select
+              <select name="management_page_select_7"
                 value={catFilter}
                 onChange={(e) => {
                   setCatFilter(e.target.value);
@@ -1638,7 +1638,7 @@ export function ManagementPage() {
                         {cat ? `${cat.emoji} ${cat.name_ar}` : '--'}
                       </td>
                       <td className="py-2.5 px-3">
-                        <input
+                        <input name="management_page_number_8"
                           key={`${p.id}-price-${p.price}`}
                           type="number"
                           min="0"
@@ -1663,7 +1663,7 @@ export function ManagementPage() {
                         />
                       </td>
                       <td className="py-2.5 px-3">
-                        <input
+                        <input name="management_page_number_9"
                           key={`${p.id}-cost-${p.cost}`}
                           type="number"
                           min="0"
