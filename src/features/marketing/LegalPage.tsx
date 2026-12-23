@@ -11,7 +11,7 @@ interface LegalPageProps {
 const PRIVACY_SECTIONS = [
   {
     title: '1. البيانات التي نجمعها ونطاق استخدامها',
-    body: 'عند إنشاء حساب منشأتك في منصة نُظم POS SaaS، نجمع فقط البيانات اللازمة لتشغيل حسابك السحابي: اسم المنشأة، رقم الهاتف (المستخدم كاسم مستخدم لتسجيل الدخول)، معرّف رابط المنيو (Slug)، وبيانات الفروع والأصناف والفواتير والمخزون التي تدخلها أنت وفريق عملك لتشغيل نشاطك اليومي.',
+    body: 'عند إنشاء حساب منشأتك في منصة حلويات POS SaaS، نجمع فقط البيانات اللازمة لتشغيل حسابك السحابي: اسم المنشأة، رقم الهاتف (المستخدم كاسم مستخدم لتسجيل الدخول)، معرّف رابط المنيو (Slug)، وبيانات الفروع والأصناف والفواتير والمخزون التي تدخلها أنت وفريق عملك لتشغيل نشاطك اليومي.',
   },
   {
     title: '2. عزل البيانات وأمان المنشآت (Multi-Tenant RLS)',
@@ -34,7 +34,7 @@ const PRIVACY_SECTIONS = [
 const TERMS_SECTIONS = [
   {
     title: '1. نطاق الخدمة وفترة التجربة المجانية',
-    body: 'توفّر منصة نُظم POS SaaS نظام نقاط بيع سحابي ومنيو رقمي وشاشة مطبخ وإدارة مخزون ومشتريات ومصروفات للمطاعم والمقاهي. يحصل كل حساب جديد على تجربة مجانية كاملة لمدة 7 أيام على باقة المؤسسات (Enterprise) دون اشتراط بطاقة ائتمان، وبعدها يمكن اختيار الباقة المناسبة للاستمرار.',
+    body: 'توفّر منصة حلويات POS SaaS نظام نقاط بيع سحابي ومنيو رقمي وشاشة مطبخ وإدارة مخزون ومشتريات ومصروفات للمطاعم والمقاهي. يحصل كل حساب جديد على تجربة مجانية كاملة لمدة 7 أيام على باقة المؤسسات (Enterprise) دون اشتراط بطاقة ائتمان، وبعدها يمكن اختيار الباقة المناسبة للاستمرار.',
   },
   {
     title: '2. الحسابات والصلاحيات ومسؤولية الأمان',
@@ -63,8 +63,8 @@ export function LegalPage({ mode }: LegalPageProps) {
   const sections = isPrivacy ? PRIVACY_SECTIONS : TERMS_SECTIONS;
   const waSupportUrl = `https://wa.me/${DEFAULT_SUPPORT_WHATSAPP}?text=${encodeURIComponent(
     isPrivacy
-      ? 'مرحباً فريق نُظم POS، لدي استفسار بخصوص سياسة الخصوصية وحماية البيانات.'
-      : 'مرحباً فريق نُظم POS، لدي استفسار بخصوص الشروط والأحكام والاشتراكات.'
+      ? 'مرحباً فريق حلويات POS، لدي استفسار بخصوص سياسة الخصوصية وحماية البيانات.'
+      : 'مرحباً فريق حلويات POS، لدي استفسار بخصوص الشروط والأحكام والاشتراكات.'
   )}`;
 
   return (
@@ -73,7 +73,7 @@ export function LegalPage({ mode }: LegalPageProps) {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 min-h-[64px] py-2 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
             <BrandMarkIcon className="w-8 h-8 text-[#102E22]" />
-            <span className="landing-display font-bold text-base text-[#131E19]">نُظم POS</span>
+            <span className="landing-display font-bold text-base text-[#131E19]">حلويات POS</span>
           </Link>
           <div className="flex items-center gap-2">
             <Link
@@ -94,13 +94,13 @@ export function LegalPage({ mode }: LegalPageProps) {
         <div className="space-y-3 border-b border-[#E5E0D5] pb-7">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#E5E0D5] text-xs font-semibold text-[#102E22]">
             <IconShieldCheck className="w-4 h-4 text-[#B87324]" />
-            <span>الوثائق القانونية لمنصة نُظم POS SaaS</span>
+            <span>الوثائق القانونية لمنصة حلويات POS SaaS</span>
           </span>
           <h1 className="text-[clamp(1.75rem,1.35rem+1.5vw,2.5rem)] font-bold text-[#131E19] leading-[1.3]">
             {isPrivacy ? 'سياسة الخصوصية وحماية البيانات' : 'الشروط والأحكام لاستخدام المنصة'}
           </h1>
           <p className="landing-prose text-sm text-[#4A5550]">
-            آخر تحديث: ديسمبر 2026 — تسري هذه الوثيقة على جميع المنشآت والمستخدمين لمنصة نُظم POS
+            آخر تحديث: ديسمبر 2026 — تسري هذه الوثيقة على جميع المنشآت والمستخدمين لمنصة حلويات POS
             السحابية ومنيو QR الرقمي.
           </p>
         </div>

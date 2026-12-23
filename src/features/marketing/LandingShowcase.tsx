@@ -357,7 +357,7 @@ export function LandingShowcase() {
           {/* Accessible Single-Row Scrollable Tablist */}
           <div
             role="tablist"
-            aria-label="استعراض شاشات نظام نُظم POS"
+            aria-label="استعراض شاشات نظام حلويات POS"
             className="landing-tablist no-scrollbar max-w-full min-w-0 px-3 sm:px-5 bg-[#FAF9F6]"
           >
             {SHOWCASE_TABS.map((tab, idx) => {
@@ -987,7 +987,7 @@ export function BusinessFitAndRoiSection() {
           <div className="lg:col-span-7 space-y-5">
             <div className="space-y-2">
               <h2 className="text-xl sm:text-2xl font-bold text-[#131E19] leading-[1.35]">
-                كم توفّر سنوياً عند توحيد أنظمتك في نُظم POS؟
+                كم توفّر سنوياً عند توحيد أنظمتك في حلويات POS؟
               </h2>
               <p className="landing-prose text-xs sm:text-sm text-[#4A5550] leading-[1.85]">
                 بدلاً من دفع 4 اشتراكات منفصلة (كاشير، منيو QR، شاشة مطبخ، ومخزون وفوترة)، كل شيء في
@@ -1066,7 +1066,7 @@ export function BusinessFitAndRoiSection() {
                 </span>
               </div>
               <div className="flex justify-between gap-2 text-xs font-semibold text-[#131E19]">
-                <span>باقة نُظم الأنسب ({recommendedPlan.name})</span>
+                <span>باقة حلويات الأنسب ({recommendedPlan.name})</span>
                 <span className="text-[#102E22] font-bold tabular-nums">
                   {recommendedPlan.price} ر.س / شهر
                 </span>

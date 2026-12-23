@@ -289,7 +289,7 @@ export function SignupPage() {
             <BrandMarkIcon className="w-9 h-9 text-[#102E22]" />
             <div>
               <span className="landing-display block font-bold text-sm sm:text-base text-[#131E19] leading-snug">
-                نُظم POS SaaS
+                حلويات POS SaaS
               </span>
               <span className="hidden sm:block text-[11px] font-medium text-[#5A6560]">
                 إنشاء حساب منشأة سحابي جديد

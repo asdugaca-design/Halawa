@@ -506,7 +506,7 @@ export function buildEscPosReceiptBytes(
   bytes.push(0x1b, 0x61, 0x01);
   const tlvDecimals = Math.max(2, getCurrencyInfo(tenant.currency_code).decimals);
   const tlvBase64 = generateZatcaTlvBase64(
-    tenant.name_ar || tenant.name_en || 'Nuzum POS',
+    tenant.name_ar || tenant.name_en || 'Halawa POS',
     tenant.vat_number || '300000000000003',
     order.created_at,
     order.total,

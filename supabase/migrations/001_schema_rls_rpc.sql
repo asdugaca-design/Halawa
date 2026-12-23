@@ -1,5 +1,5 @@
 -- ============================================================================
--- نُظم POS SaaS — Production Multi-Tenant Schema, RLS & Atomic RPC Migration
+-- حلويات POS SaaS — Production Multi-Tenant Schema, RLS & Atomic RPC Migration
 -- ============================================================================
 -- Security & Performance Principles:
 -- 1. Zero USING (true) on internal/operational tables.

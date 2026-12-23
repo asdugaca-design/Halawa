@@ -149,7 +149,7 @@ export function ZReportModal({
           </div>
 
           {shift.notes && <p className="text-[10px] text-gray-500 text-right">ملاحظة: {shift.notes}</p>}
-          <p className="text-[10px] text-gray-600">نُظم POS SaaS • Z-Report</p>
+          <p className="text-[10px] text-gray-600">حلويات POS SaaS • Z-Report</p>
         </div>
 
         <div className="space-y-2 pt-1">

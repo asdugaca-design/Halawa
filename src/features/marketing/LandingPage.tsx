@@ -133,7 +133,7 @@ export function LandingPage() {
   const activePlan: PlanId = hoveredPlan ?? selectedPlan;
 
   const salesWhatsAppUrl = `https://wa.me/${DEFAULT_SUPPORT_WHATSAPP}?text=${encodeURIComponent(
-    'مرحباً فريق نُظم POS SaaS، أرغب بالاستفسار عن الباقات والتجربة المجانية.'
+    'مرحباً فريق حلويات POS SaaS، أرغب بالاستفسار عن الباقات والتجربة المجانية.'
   )}`;
 
   useEffect(() => {
@@ -245,7 +245,7 @@ export function LandingPage() {
             <BrandMarkIcon className="w-8 h-8 sm:w-9 sm:h-9 text-[#102E22] shrink-0" />
             <div className="min-w-0">
               <span className="landing-display block font-bold text-sm sm:text-base text-[#131E19] leading-snug truncate">
-                نُظم POS
+                حلويات POS
               </span>
               <span className="hidden sm:block text-[11px] font-medium text-[#5A6560] leading-tight truncate">
                 منصة نقاط البيع والمنيو السحابي
@@ -428,7 +428,7 @@ export function LandingPage() {
               id="comparison-heading"
               className="text-[clamp(1.6rem,1.25rem+1.4vw,2.25rem)] font-bold text-[#131E19] leading-[1.32]"
             >
-              لماذا ينتقل أصحاب المطاعم من الأنظمة المتفرقة إلى نُظم POS؟
+              لماذا ينتقل أصحاب المطاعم من الأنظمة المتفرقة إلى حلويات POS؟
             </h2>
             <p className="landing-prose text-sm sm:text-base text-[#4A5550] leading-[1.85]">
               مقارنة مباشرة بين الاعتماد على اشتراكات متفرقة وبين إدارة مشروعك من منصة موحدة سريعة.
@@ -466,7 +466,7 @@ export function LandingPage() {
               <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-4">
                 <div>
                   <p className="text-xs font-semibold text-[#E5B976]">منظومة واحدة متكاملة</p>
-                  <h3 className="text-lg font-bold text-white mt-0.5">منصة نُظم POS السحابية</h3>
+                  <h3 className="text-lg font-bold text-white mt-0.5">منصة حلويات POS السحابية</h3>
                 </div>
                 <span className="px-3 py-1 rounded-lg bg-[#E5B976] text-[#102E22] text-xs font-bold shrink-0">
                   جاهز للتوسّع
@@ -496,7 +496,7 @@ export function LandingPage() {
         >
           <div className="max-w-2xl space-y-3">
             <h2 className="text-[clamp(1.6rem,1.25rem+1.4vw,2.25rem)] font-bold text-[#131E19] leading-[1.32]">
-              انتقل إلى نُظم خلال 3 دقائق فقط
+              انتقل إلى حلويات خلال 3 دقائق فقط
             </h2>
             <p className="landing-prose text-sm sm:text-base text-[#4A5550] leading-[1.85]">
               لا توجد رسوم تأسيس ولا حاجة لمندوب تركيب — كل خطوة واضحة وتلقائية.
@@ -783,7 +783,7 @@ export function LandingPage() {
                 <div className="overflow-x-auto rounded-2xl border border-[#E5E0D5]">
                   <table className="w-full text-right border-collapse text-xs sm:text-sm">
                     <caption className="visually-hidden">
-                      مقارنة تفصيلية لجميع مميزات باقات نُظم POS SaaS
+                      مقارنة تفصيلية لجميع مميزات باقات حلويات POS SaaS
                     </caption>
                     <thead>
                       <tr className="bg-[#F8F7F4] border-b border-[#E5E0D5] text-[#131E19]">
@@ -942,7 +942,7 @@ export function LandingPage() {
               <div className="flex items-center gap-3">
                 <BrandMarkIcon className="w-9 h-9 text-[#1E4D3B] shrink-0" />
                 <div>
-                  <p className="landing-display font-bold text-white text-base">نُظم POS SaaS</p>
+                  <p className="landing-display font-bold text-white text-base">حلويات POS SaaS</p>
                   <p className="text-xs text-emerald-200/75">
                     منصة نقاط البيع السحابية للمطاعم والمقاهي
                   </p>
@@ -1001,7 +1001,7 @@ export function LandingPage() {
           </div>
 
           <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-emerald-200/70">
-            <p>© {new Date().getFullYear()} نُظم POS SaaS — جميع الحقوق محفوظة.</p>
+            <p>© {new Date().getFullYear()} حلويات POS SaaS — جميع الحقوق محفوظة.</p>
             <div className="flex flex-wrap items-center gap-4 font-medium">
               <Link to="/terms" className="hover:text-[#E5B976] transition-colors">
                 الشروط والأحكام

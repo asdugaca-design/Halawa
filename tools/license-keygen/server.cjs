@@ -28,7 +28,7 @@ const HTML_UI = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>نُظم POS — أداة توليد أكواد التفعيل الأوفلاين (خاصة بالمالك)</title>
+  <title>حلويات POS — أداة توليد أكواد التفعيل الأوفلاين (خاصة بالمالك)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -120,7 +120,7 @@ const HTML_UI = `<!DOCTYPE html>
       <div class="brand">
         <div class="logo">🔐</div>
         <div>
-          <h1>أداة توليد أكواد تفعيل نُظم POS (الأوفلاين)</h1>
+          <h1>أداة توليد أكواد تفعيل حلويات POS (الأوفلاين)</h1>
           <p class="sub">توقيع رقمي Ed25519 — خاصة بصاحب النظام فقط ولا تُرسل للعميل إطلاقاً</p>
         </div>
       </div>
@@ -309,7 +309,7 @@ const HTML_UI = `<!DOCTYPE html>
       if (!lastGenerated) return;
       const p = lastGenerated.payload;
       const msg = [
-        '✅ تم تفعيل نسخة نُظم POS (الوضع الأوفلاين)',
+        '✅ تم تفعيل نسخة حلويات POS (الوضع الأوفلاين)',
         p.org ? ('• المنشأة: ' + p.org) : null,
         '• كود الجهاز: ' + p.uid,
         '• المدة: ' + p.days + ' يوم (حتى ' + lastGenerated.expiresAtIso.slice(0, 10) + ')',
@@ -429,7 +429,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   const url = `http://${HOST}:${PORT}`;
-  console.log(`\n🔐 Nuzum POS Private License Keygen running at: ${url}`);
+  console.log(`\n🔐 Halawa POS Private License Keygen running at: ${url}`);
   console.log(`🔑 Private signing key: ${PRIVATE_KEY_PATH}\n`);
   if (!process.env.NUZUM_NO_OPEN && process.platform === 'win32') {
     execFile('cmd.exe', ['/c', 'start', '', url], { windowsHide: true }, () => {});

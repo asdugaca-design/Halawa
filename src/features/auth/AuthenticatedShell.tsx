@@ -85,7 +85,7 @@ export function AuthenticatedLayoutGuard() {
       (superAdminConfig?.support_whatsapp || DEFAULT_SUPPORT_WHATSAPP).replace(/[^0-9]/g, '') ||
       DEFAULT_SUPPORT_WHATSAPP;
     const waText = encodeURIComponent(
-      `مرحباً إدارة نُظم POS، نرغب بتجديد/تفعيل اشتراك منشأة: ${activeTenant.name_ar}`
+      `مرحباً إدارة حلويات POS، نرغب بتجديد/تفعيل اشتراك منشأة: ${activeTenant.name_ar}`
     );
     return (
       <main className="min-h-screen bg-stoneBg flex items-center justify-center p-6">

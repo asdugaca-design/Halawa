@@ -160,7 +160,7 @@ export function ResetPasswordPage() {
           </div>
           <h1 className="landing-display text-lg font-bold text-[#131E19]">تعيين كلمة مرور جديدة</h1>
           <p className="text-xs text-[#5A6560] font-medium">
-            أدخل كلمة المرور الجديدة لحسابك في نُظم POS SaaS
+            أدخل كلمة المرور الجديدة لحسابك في حلويات POS SaaS
           </p>
         </div>
 

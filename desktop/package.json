@@ -1,11 +1,11 @@
 {
   "name": "nuzum-pos-desktop",
-  "productName": "Nuzum POS",
+  "productName": "Halawa POS",
   "version": "1.1.0",
-  "description": "نُظم POS SaaS & Offline LAN — تطبيق سطح المكتب الرسمي المحمي لكاشير المطاعم والمقاهي",
+  "description": "حلويات POS SaaS & Offline LAN — تطبيق سطح المكتب الرسمي المحمي لكاشير المطاعم والمقاهي",
   "main": "protected/main.cjs",
   "private": true,
-  "author": "Nuzum POS SaaS",
+  "author": "Halawa POS",
   "scripts": {
     "start": "electron main.cjs",
     "protect": "node scripts/build-protected.cjs",
@@ -20,8 +20,8 @@
   },
   "build": {
     "appId": "com.nuzumpos.desktop",
-    "productName": "Nuzum POS",
-    "copyright": "Copyright © 2026 Nuzum POS SaaS",
+    "productName": "Halawa POS",
+    "copyright": "Copyright © 2026 Halawa POS",
     "asar": true,
     "directories": {
       "output": "dist",
@@ -48,7 +48,7 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "artifactName": "Nuzum-POS-Setup-${version}.${ext}"
+      "artifactName": "Halawa-POS-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -57,7 +57,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Nuzum POS",
+      "shortcutName": "Halawa POS",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "include": "build/installer.nsh",

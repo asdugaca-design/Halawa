@@ -1309,7 +1309,7 @@ export function TenantCredentialsModal({
     const appUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : '';
     const loginId = isCloudPhoneOwner && ownerRow ? ownerRow.username : slug;
     return [
-      `🌿 أهلاً بكم في نظام نُظم POS SaaS`,
+      `🌿 أهلاً بكم في نظام حلويات POS SaaS`,
       `المنشأة: ${tenant.name_ar}`,
       `الباقة: ${getPlanLabelAr(tenant.plan_id)} (صالحة حتى ${tenant.expires_at})`,
       ``,

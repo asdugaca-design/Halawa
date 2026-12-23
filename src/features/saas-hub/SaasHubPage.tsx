@@ -152,7 +152,7 @@ export function SaasHubPage() {
   const sampleTlvBase64 = useMemo(
     () =>
       generateZatcaTlvBase64(
-        nameAr || activeTenant?.name_ar || 'نُظم POS',
+        nameAr || activeTenant?.name_ar || 'حلويات POS',
         vatNumber || '300000000000003',
         new Date().toISOString(),
         sampleTotal,

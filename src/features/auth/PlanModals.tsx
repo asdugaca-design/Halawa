@@ -29,7 +29,7 @@ export function PlanAndFeatureModals() {
     DEFAULT_SUPPORT_WHATSAPP;
 
   const openSupportWhatsApp = (subject: string) => {
-    const msg = `مرحباً إدارة نظام نُظم POS SaaS،\nالمنشأة: ${activeTenant?.name_ar || '-'}\nالمستخدم: ${activeTenant?.slug || '-'}\nالطلب: ${subject}`;
+    const msg = `مرحباً إدارة نظام حلويات POS SaaS،\nالمنشأة: ${activeTenant?.name_ar || '-'}\nالمستخدم: ${activeTenant?.slug || '-'}\nالطلب: ${subject}`;
     openExternalLinkSafely(`https://wa.me/${supportPhone}?text=${encodeURIComponent(msg)}`);
   };
 

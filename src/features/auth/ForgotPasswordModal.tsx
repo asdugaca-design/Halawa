@@ -124,7 +124,7 @@ export function ForgotPasswordModal({
   };
 
   const waHelpUrl = `https://wa.me/${supportPhone}?text=${encodeURIComponent(
-    `مرحباً دعم نُظم POS، نسيت كلمة المرور ورمز PIN لحسابي.\nرقم الهاتف: ${phone || email || '-'}`
+    `مرحباً دعم حلويات POS، نسيت كلمة المرور ورمز PIN لحسابي.\nرقم الهاتف: ${phone || email || '-'}`
   )}`;
 
   return (

@@ -167,7 +167,7 @@ export function CreditNoteModal({
           )}
 
           <p className="text-[10px] text-gray-600">
-            وثيقة إشعار دائن ZATCA Type 381 • نُظم POS SaaS
+            وثيقة إشعار دائن ZATCA Type 381 • حلويات POS SaaS
           </p>
         </div>
 

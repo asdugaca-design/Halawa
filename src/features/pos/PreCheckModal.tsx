@@ -268,7 +268,7 @@ export function PreCheckModal({
             <p className="font-extrabold text-gray-700">
               يرجى التوجه للكاشير للسداد وإصدار الفاتورة الضريبية الرسمية
             </p>
-            <p>نُظم POS SaaS • كشف حساب مبدئي</p>
+            <p>حلويات POS SaaS • كشف حساب مبدئي</p>
           </div>
         </div>
 

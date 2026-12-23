@@ -1,4 +1,4 @@
-# دليل نشر «نُظم POS SaaS» (Supabase + Cloudflare Pages)
+# دليل نشر «حلويات POS SaaS» (Supabase + Cloudflare Pages)
 
 تم بناء التطبيق ليعمل بنظام **Offline-First** (IndexedDB + PWA Workbox) مع مزامنة سحابية آمنة عبر **Supabase** واستضافة مجانية على **Cloudflare Pages**.
 

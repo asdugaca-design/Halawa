@@ -966,7 +966,7 @@ export function PosPage() {
             ) : (
               <a
                 href={`https://wa.me/${supportPhone}?text=${encodeURIComponent(
-                  `مرحباً إدارة نُظم POS، نرغب بتجديد اشتراك منشأة: ${activeTenant.name_ar}`
+                  `مرحباً إدارة حلويات POS، نرغب بتجديد اشتراك منشأة: ${activeTenant.name_ar}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"

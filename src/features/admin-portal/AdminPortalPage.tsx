@@ -570,7 +570,7 @@ export function AdminPortalPage() {
         Array.isArray(v) && v.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x));
 
       if (data.type !== 'nuzum_full_saas_platform_backup_v2' || !isObjArr(data.tenants)) {
-        showToast('⚠️ الملف ليس نسخة احتياطية صالحة لمنصة نُظم SaaS', 'rose');
+        showToast('⚠️ الملف ليس نسخة احتياطية صالحة لمنصة حلويات SaaS', 'rose');
         return;
       }
 

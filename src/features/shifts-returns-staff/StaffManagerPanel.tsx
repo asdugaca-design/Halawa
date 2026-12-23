@@ -557,7 +557,7 @@ export function StaffManagerPanel() {
 
   const handleCopyUsername = async (target: StaffMember) => {
     const roleTitle = isKdsOnlyStaff(target) ? 'مطبخ فقط (KDS)' : getRoleLabelAr(target.role);
-    const txt = `بيانات الدخول إلى ${activeTenant.name_ar} (نُظم POS):\n• الموظف: ${target.name} (${roleTitle})\n• اسم المستخدم: ${target.username}\n• ملاحظة: رمز PIN محفوظ بتشفير آمن`;
+    const txt = `بيانات الدخول إلى ${activeTenant.name_ar} (حلويات POS):\n• الموظف: ${target.name} (${roleTitle})\n• اسم المستخدم: ${target.username}\n• ملاحظة: رمز PIN محفوظ بتشفير آمن`;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(txt);

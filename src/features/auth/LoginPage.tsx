@@ -147,7 +147,7 @@ export function LoginPage() {
         <div className="text-center text-white space-y-2">
           <Link to="/" className="inline-flex flex-col items-center gap-2.5 group">
             <BrandMarkIcon className="w-14 h-14 text-[#184433] shadow-xl rounded-2xl ring-1 ring-white/15 transition-transform group-hover:scale-[1.03]" />
-            <h1 className="landing-display text-2xl font-bold text-white">نُظم POS SaaS</h1>
+            <h1 className="landing-display text-2xl font-bold text-white">حلويات POS SaaS</h1>
           </Link>
           <p className="text-xs text-emerald-100/80 font-medium">
             بوابة الدخول الموحدة — مالك النظام، مديرو المطاعم، والكاشير
@@ -173,7 +173,7 @@ export function LoginPage() {
               {lockedTenant && (
                 <a
                   href={`https://wa.me/${supportPhone}?text=${encodeURIComponent(
-                    `مرحباً إدارة نُظم POS، نرجو تجديد/تفعيل اشتراك منشأة "${lockedTenant.name_ar}" (${lockedTenant.slug})`
+                    `مرحباً إدارة حلويات POS، نرجو تجديد/تفعيل اشتراك منشأة "${lockedTenant.name_ar}" (${lockedTenant.slug})`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -405,7 +405,7 @@ export function LoginPage() {
 
         <p className="flex items-center justify-center gap-1.5 text-center text-xs text-emerald-100/70 font-medium">
           <IconShieldCheck className="w-3.5 h-3.5 text-[#E5B976]" />
-          <span>نُظم POS SaaS — عزل كامل للمنشآت وصلاحيات المميزات حسب الاشتراك</span>
+          <span>حلويات POS SaaS — عزل كامل للمنشآت وصلاحيات المميزات حسب الاشتراك</span>
         </p>
       </div>
 

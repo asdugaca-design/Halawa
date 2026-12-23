@@ -481,7 +481,7 @@ export function CommandPaletteModal({
 
         <div className="px-4 py-2 bg-stoneBg border-t border-gray-100 flex items-center justify-between text-[10px] font-bold text-gray-600">
           <span>↑↓ للتنقل • Enter للتنفيذ • Ctrl+K للفتح السريع</span>
-          <span>نُظم POS SaaS • لوحة الأوامر السريعة</span>
+          <span>حلويات POS SaaS • لوحة الأوامر السريعة</span>
         </div>
         </div>
       ) : null}

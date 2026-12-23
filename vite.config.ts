@@ -12,8 +12,8 @@ export default defineConfig({
     registerType: 'autoUpdate',
     injectRegister: 'script-defer',
     manifest: {
-      name: 'نُظم POS SaaS | نظام نقاط البيع والمنيو السحابي',
-      short_name: 'نُظم POS',
+      name: 'حلويات POS SaaS | نظام نقاط البيع والمنيو السحابي',
+      short_name: 'حلويات POS',
       description: 'نظام نقاط بيع سحابي للمطاعم والمقاهي يعمل بدون إنترنت مع منيو QR وشاشة مطبخ KDS وفوترة ZATCA',
       theme_color: '#1E4D3B',
       background_color: '#F6F7F4',

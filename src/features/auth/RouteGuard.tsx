@@ -68,7 +68,7 @@ export function RouteGuard({ section, children }: RouteGuardProps) {
       (superAdminConfig?.support_whatsapp || DEFAULT_SUPPORT_WHATSAPP).replace(/[^0-9]/g, '') ||
       DEFAULT_SUPPORT_WHATSAPP;
     const waText = encodeURIComponent(
-      `مرحباً إدارة نُظم POS، نرغب بتجديد/تفعيل اشتراك منشأة: ${activeTenant.name_ar}`
+      `مرحباً إدارة حلويات POS، نرغب بتجديد/تفعيل اشتراك منشأة: ${activeTenant.name_ar}`
     );
     return (
       <div className="max-w-lg mx-auto my-12 bg-white rounded-3xl border border-rose-200 p-6 text-center space-y-4 shadow-sm">
@@ -168,7 +168,7 @@ export function RouteGuard({ section, children }: RouteGuardProps) {
       (superAdminConfig?.support_whatsapp || DEFAULT_SUPPORT_WHATSAPP).replace(/[^0-9]/g, '') ||
       DEFAULT_SUPPORT_WHATSAPP;
     const waText = encodeURIComponent(
-      `مرحباً إدارة نُظم POS، نرغب بترقية باقة منشأة: ${activeTenant?.name_ar || ''} لتفعيل المزيد من المميزات`
+      `مرحباً إدارة حلويات POS، نرغب بترقية باقة منشأة: ${activeTenant?.name_ar || ''} لتفعيل المزيد من المميزات`
     );
     return (
       <div className="max-w-lg mx-auto my-10 bg-white rounded-3xl border border-amber-200 p-6 text-center space-y-4 shadow-sm">

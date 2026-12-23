@@ -312,7 +312,7 @@ async function startOnlineMode() {
 function buildAppMenu() {
   const template = [
     {
-      label: 'نُظم POS',
+      label: 'حلويات POS',
       submenu: [
         {
           label: '🖥️ استدعاء / تشغيل الوضع الأوفلاين (Offline)',
@@ -401,7 +401,7 @@ function createMainWindow() {
     height: saved.height,
     minWidth: 900,
     minHeight: 640,
-    title: 'نُظم POS — نظام الكاشير (Online / Offline)',
+    title: 'حلويات POS — نظام الكاشير (Online / Offline)',
     backgroundColor: '#1E4D3B',
     icon: resolvedIcon,
     autoHideMenuBar: true,

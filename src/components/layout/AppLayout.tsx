@@ -544,7 +544,7 @@ export function AppLayout() {
               <div className="min-w-0">
                 <div className="flex items-center gap-1 sm:gap-1.5">
                   <span className="font-extrabold text-xs sm:text-sm text-forest leading-tight truncate max-w-[82px] sm:max-w-[115px] xl:max-w-[175px]">
-                    {activeTenant?.name_ar || 'نُظم POS'}
+                    {activeTenant?.name_ar || 'حلويات POS'}
                   </span>
                   {activeTenant && (
                     <button
