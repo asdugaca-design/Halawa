@@ -498,12 +498,14 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
     const existingDemoTenant = await db.tenants.get(DEMO_IDS.TENANT_ALASALAH);
     const sweetsMigrated = await db.app_meta.get('demo_sweets_no_tables_v3');
     const b2bSeeded = await db.app_meta.get('demo_sweets_b2b_ledger_v4');
+    const enterpriseUpgraded = await db.app_meta.get('demo_enterprise_plan_v5');
     const needsLegacyDemoUpgrade =
       Boolean(existingDemoTenant) &&
-      !sweetsMigrated &&
-      (existingDemoTenant?.name_ar === 'مطعم ومقهى الأصالة' ||
-        existingDemoTenant?.business_type === 'مطعم وكافيه' ||
-        !existingDemoTenant?.menu_design?.disableTables);
+      ((!sweetsMigrated &&
+        (existingDemoTenant?.name_ar === 'مطعم ومقهى الأصالة' ||
+          existingDemoTenant?.business_type === 'مطعم وكافيه' ||
+          !existingDemoTenant?.menu_design?.disableTables)) ||
+        (!enterpriseUpgraded && existingDemoTenant?.plan_id !== 'enterprise'));
     if (existingDemoTenant && !needsLegacyDemoUpgrade && b2bSeeded) return;
 
     // Avoid Dexie `&slug` ConstraintError if a real production tenant already owns 'alasalah' or 'rashfa'
@@ -542,7 +544,7 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         vat_mode: 'exclusive',
         vat_rate: 15,
         table_count: 1,
-        plan_id: 'pro',
+        plan_id: 'enterprise',
         subscription_status: 'active',
         expires_at: exp180,
         feature_overrides: null,
@@ -1468,6 +1470,7 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         }
         await db.app_meta.put({ key: 'demo_sweets_catalog_v2', value: true });
         await db.app_meta.put({ key: 'demo_sweets_no_tables_v3', value: true });
+        await db.app_meta.put({ key: 'demo_enterprise_plan_v5', value: true });
         // Never overwrite customized Super Admin local config when re-seeding demo tenants
         const existingAdminCfg = await db.app_meta.get('super_admin_config');
         if (!existingAdminCfg) {
