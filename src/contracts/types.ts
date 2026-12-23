@@ -848,6 +848,112 @@ export interface DeliveryRoute {
   updated_at: string;
 }
 
+export interface StocktakeItem {
+  material_id: string;
+  material_name: string;
+  unit: string;
+  system_qty: number;
+  actual_qty: number;
+  variance_qty: number;
+  unit_cost: number;
+  variance_value: number;
+}
+
+export interface Stocktake {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  stocktake_number: string;
+  stocktake_date: string;
+  items: StocktakeItem[];
+  shortage_value: number;
+  surplus_value: number;
+  net_variance_value: number;
+  adjusted_count: number;
+  waste_logged: boolean;
+  notes: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export interface StockTransferItem {
+  source_material_id: string;
+  target_material_id: string | null;
+  material_name: string;
+  category: string;
+  unit: string;
+  qty: number;
+  unit_cost: number;
+  line_value: number;
+}
+
+export interface StockTransfer {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  from_branch_id: string;
+  to_branch_id: string;
+  from_branch_name: string;
+  to_branch_name: string;
+  transfer_number: string;
+  transfer_date: string;
+  status: 'completed' | 'cancelled';
+  items: StockTransferItem[];
+  total_value: number;
+  notes: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export type PayrollEntryType = 'base_salary' | 'advance' | 'deduction' | 'bonus' | 'salary_payout';
+
+export interface StaffPayrollEntry {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  staff_id: string | null;
+  employee_name: string;
+  employee_role: string;
+  employee_phone: string;
+  entry_type: PayrollEntryType;
+  payroll_month: string;
+  entry_date: string;
+  amount: number;
+  payment_method: 'cash' | 'transfer' | 'card';
+  linked_expense_id: string | null;
+  notes: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export type TrayCustodyStatus = 'open' | 'partial' | 'returned' | 'lost';
+
+export interface TrayCustody {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  custody_number: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  tray_type: string;
+  qty_out: number;
+  qty_returned: number;
+  deposit_amount: number;
+  deposit_refunded: boolean;
+  issue_date: string;
+  expected_return_date: string | null;
+  returned_at: string | null;
+  status: TrayCustodyStatus;
+  notes: string;
+  actor_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Feedback {
   id: string;
   tenant_id: string;
@@ -897,6 +1003,10 @@ export type SyncEntityType =
   | 'pre_order'
   | 'quotation'
   | 'delivery_route'
+  | 'stocktake'
+  | 'stock_transfer'
+  | 'staff_payroll_entry'
+  | 'tray_custody'
   | 'feedback'
   | 'audit_log';
 

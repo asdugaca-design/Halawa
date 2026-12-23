@@ -21,9 +21,17 @@ import type {
   QuotationItem,
   QuotationStatus,
   RawMaterial,
+  StaffPayrollEntry,
   StockMovement,
+  Stocktake,
+  StocktakeItem,
+  StockTransfer,
+  StockTransferItem,
   Supplier,
+  TrayCustody,
+  TrayCustodyStatus,
   WasteLog,
+  PayrollEntryType,
   WasteLogKind,
   WasteReason,
 } from '../contracts/types';
@@ -61,6 +69,10 @@ interface FinanceState {
   preOrders: PreOrder[];
   quotations: Quotation[];
   deliveryRoutes: DeliveryRoute[];
+  stocktakes: Stocktake[];
+  stockTransfers: StockTransfer[];
+  payrollEntries: StaffPayrollEntry[];
+  trayCustodies: TrayCustody[];
   customerPayments: CustomerPayment[];
 
   loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
@@ -301,6 +313,80 @@ interface FinanceState {
   }) => Promise<{ ok: boolean; loggedCount: number; totalWasteCost: number; error?: string }>;
 
   deleteDeliveryRoute: (routeId: string, tenantId: string) => Promise<void>;
+
+  commitStocktake: (params: {
+    tenantId: string;
+    branchId: string;
+    stocktakeDate: string;
+    items: StocktakeItem[];
+    logShortageAsWaste: boolean;
+    notes?: string;
+    actorName: string;
+    decimals?: number;
+  }) => Promise<{ stocktake: Stocktake; wasteLoggedCount: number }>;
+
+  deleteStocktake: (stocktakeId: string, tenantId: string) => Promise<void>;
+
+  commitStockTransfer: (params: {
+    tenantId: string;
+    fromBranchId: string;
+    fromBranchName: string;
+    toBranchId: string;
+    toBranchName: string;
+    transferDate: string;
+    items: Array<{ source_material_id: string; qty: number }>;
+    notes?: string;
+    actorName: string;
+    decimals?: number;
+  }) => Promise<StockTransfer>;
+
+  savePayrollEntry: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    staff_id?: string | null;
+    employee_name: string;
+    employee_role?: string;
+    employee_phone?: string;
+    entry_type: PayrollEntryType;
+    payroll_month: string;
+    entry_date: string;
+    amount: number;
+    payment_method?: 'cash' | 'transfer' | 'card';
+    notes?: string;
+    actor_name: string;
+    postToExpenses?: boolean;
+    decimals?: number;
+  }) => Promise<StaffPayrollEntry>;
+
+  deletePayrollEntry: (entryId: string, tenantId: string) => Promise<void>;
+
+  saveTrayCustody: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    customer_id?: string | null;
+    customer_name: string;
+    customer_phone?: string;
+    tray_type: string;
+    qty_out: number;
+    deposit_amount?: number;
+    issue_date: string;
+    expected_return_date?: string | null;
+    notes?: string;
+    actor_name: string;
+    decimals?: number;
+  }) => Promise<TrayCustody>;
+
+  recordTrayReturn: (params: {
+    custodyId: string;
+    returnedQtyDelta: number;
+    refundDeposit?: boolean;
+    markLost?: boolean;
+    note?: string;
+  }) => Promise<TrayCustody | null>;
+
+  deleteTrayCustody: (custodyId: string, tenantId: string) => Promise<void>;
 }
 
 let financeLoadSeq = 0;
@@ -318,6 +404,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   preOrders: [],
   quotations: [],
   deliveryRoutes: [],
+  stocktakes: [],
+  stockTransfers: [],
+  payrollEntries: [],
+  trayCustodies: [],
   customerPayments: [],
 
   loadFinance: async (tenantId, branchId) => {
@@ -333,6 +423,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         preOrders,
         quotations,
         deliveryRoutes,
+        stocktakes,
+        stockTransfers,
+        payrollEntries,
+        trayCustodies,
         customerPayments,
       ] = await Promise.all([
         db.suppliers.where('tenant_id').equals(tenantId).toArray(),
@@ -343,6 +437,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         db.pre_orders.where('tenant_id').equals(tenantId).toArray(),
         db.quotations.where('tenant_id').equals(tenantId).toArray(),
         db.delivery_routes.where('tenant_id').equals(tenantId).toArray(),
+        db.stocktakes.where('tenant_id').equals(tenantId).toArray(),
+        db.stock_transfers.where('tenant_id').equals(tenantId).toArray(),
+        db.staff_payroll_entries.where('tenant_id').equals(tenantId).toArray(),
+        db.tray_custodies.where('tenant_id').equals(tenantId).toArray(),
         db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
       ]);
 
@@ -386,6 +484,30 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           b.route_date.localeCompare(a.route_date) ||
           b.created_at.localeCompare(a.created_at)
       );
+      const fStocktakes = (
+        branchId ? stocktakes.filter((s) => s.branch_id === branchId) : stocktakes
+      ).sort(
+        (a, b) =>
+          b.stocktake_date.localeCompare(a.stocktake_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      stockTransfers.sort(
+        (a, b) =>
+          b.transfer_date.localeCompare(a.transfer_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      payrollEntries.sort(
+        (a, b) =>
+          b.entry_date.localeCompare(a.entry_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      const fTrayCustodies = (
+        branchId ? trayCustodies.filter((t) => t.branch_id === branchId) : trayCustodies
+      ).sort(
+        (a, b) =>
+          b.issue_date.localeCompare(a.issue_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
       customerPayments.sort(
         (a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at)
       );
@@ -401,6 +523,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         preOrders: fPreOrders,
         quotations: fQuotations,
         deliveryRoutes: fDeliveryRoutes,
+        stocktakes: fStocktakes,
+        stockTransfers,
+        payrollEntries,
+        trayCustodies: fTrayCustodies,
         customerPayments,
       });
     } catch {
@@ -423,6 +549,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       preOrders: [],
       quotations: [],
       deliveryRoutes: [],
+      stocktakes: [],
+      stockTransfers: [],
+      payrollEntries: [],
+      trayCustodies: [],
       customerPayments: [],
     });
   },
@@ -2057,6 +2187,712 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     });
     set((state) => ({
       deliveryRoutes: state.deliveryRoutes.filter((r) => r.id !== routeId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  commitStocktake: async ({
+    tenantId,
+    branchId,
+    stocktakeDate,
+    items,
+    logShortageAsWaste,
+    notes = '',
+    actorName,
+    decimals = 2,
+  }) => {
+    if (!items || items.length === 0) {
+      throw new Error('⚠️ لا توجد مواد خام للجرد.');
+    }
+
+    const branchMats = await db.raw_materials
+      .where('[tenant_id+branch_id]')
+      .equals([tenantId, branchId])
+      .toArray();
+    const matMap = new Map(branchMats.map((m) => [m.id, { ...m }]));
+
+    const allExisting = await db.stocktakes.where('tenant_id').equals(tenantId).toArray();
+    const stocktakeNumber = buildSequentialNumber(
+      'STK-',
+      allExisting.map((s) => s.stocktake_number),
+      1001
+    );
+    const nowIso = new Date().toISOString();
+
+    let shortageValue = 0;
+    let surplusValue = 0;
+    let adjustedCount = 0;
+    const touchedMats: RawMaterial[] = [];
+    const newMovements: StockMovement[] = [];
+    const cleanItems: StocktakeItem[] = [];
+
+    for (const it of items) {
+      const mat = matMap.get(it.material_id);
+      const sysQty = mat ? roundMoney(Number(mat.current_stock) || 0, 3) : roundMoney(it.system_qty, 3);
+      const actualQty = roundMoney(Math.max(0, Number(it.actual_qty) || 0), 3);
+      const varianceQty = roundMoney(actualQty - sysQty, 3);
+      const unitCost = roundMoney(Math.max(0, mat ? Number(mat.unit_cost) || 0 : Number(it.unit_cost) || 0), 4);
+      const varianceValue = roundMoney(varianceQty * unitCost, decimals);
+
+      cleanItems.push({
+        material_id: it.material_id,
+        material_name: mat?.name || it.material_name,
+        unit: mat?.unit || it.unit,
+        system_qty: sysQty,
+        actual_qty: actualQty,
+        variance_qty: varianceQty,
+        unit_cost: unitCost,
+        variance_value: varianceValue,
+      });
+
+      if (varianceQty !== 0 && mat) {
+        adjustedCount += 1;
+        if (varianceQty < 0) {
+          shortageValue = roundMoney(shortageValue + Math.abs(varianceValue), decimals);
+        } else {
+          surplusValue = roundMoney(surplusValue + varianceValue, decimals);
+        }
+        mat.current_stock = actualQty;
+        mat.updated_at = nowIso;
+        touchedMats.push(mat);
+        newMovements.push({
+          id: generateUuidV4(),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          material_id: mat.id,
+          material_name: mat.name,
+          unit: mat.unit,
+          delta_qty: varianceQty,
+          balance_after: actualQty,
+          reason_type: 'manual_adjust',
+          ref_id: stocktakeNumber,
+          actor_name: actorName,
+          note: `تسوية جرد دوري ${stocktakeNumber} (${varianceQty > 0 ? 'زيادة' : 'عجز'})`,
+          created_at: nowIso,
+        });
+      }
+    }
+
+    const record: Stocktake = {
+      id: generateUuidV4(),
+      client_event_id: generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      stocktake_number: stocktakeNumber,
+      stocktake_date: stocktakeDate || toLocalDateIso(),
+      items: cleanItems,
+      shortage_value: shortageValue,
+      surplus_value: surplusValue,
+      net_variance_value: roundMoney(surplusValue - shortageValue, decimals),
+      adjusted_count: adjustedCount,
+      waste_logged: Boolean(logShortageAsWaste && shortageValue > 0),
+      notes: notes.trim(),
+      actor_name: actorName.trim() || 'الإدارة',
+      created_at: nowIso,
+    };
+
+    await db.transaction(
+      'rw',
+      [db.stocktakes, db.raw_materials, db.stock_movements, db.sync_outbox],
+      async () => {
+        await db.stocktakes.put(record);
+        if (touchedMats.length > 0) await db.raw_materials.bulkPut(touchedMats);
+        if (newMovements.length > 0) await db.stock_movements.bulkPut(newMovements);
+
+        if (!shouldSkipOutboxForTenant(tenantId)) {
+          await db.sync_outbox.put({
+            client_event_id: record.client_event_id,
+            tenant_id: tenantId,
+            entity_type: 'stocktake',
+            operation: 'upsert',
+            payload: record as unknown as Record<string, unknown>,
+            status: 'pending',
+            retry_count: 0,
+            last_error: null,
+            next_retry_at: Date.now(),
+            created_at: nowIso,
+          });
+          for (const mv of newMovements) {
+            await db.sync_outbox.put({
+              client_event_id: mv.id,
+              tenant_id: tenantId,
+              entity_type: 'stock_movement',
+              operation: 'rpc',
+              rpc_name: 'apply_raw_material_stock_delta',
+              payload: {
+                movement_id: mv.id,
+                tenant_id: tenantId,
+                branch_id: branchId,
+                material_id: mv.material_id,
+                material_name: mv.material_name,
+                unit: mv.unit,
+                delta_qty: mv.delta_qty,
+                reason_type: mv.reason_type,
+                ref_id: mv.ref_id,
+                actor_name: mv.actor_name,
+                note: mv.note,
+                created_at: mv.created_at,
+              },
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+        }
+      }
+    );
+
+    let wasteLoggedCount = 0;
+    if (logShortageAsWaste) {
+      for (const ci of cleanItems) {
+        if (ci.variance_qty < 0) {
+          await get().saveWasteLog({
+            tenantId,
+            branchId,
+            kind: 'material',
+            item_id: ci.material_id,
+            item_name: ci.material_name,
+            unit: ci.unit,
+            qty: Math.abs(ci.variance_qty),
+            unit_cost: ci.unit_cost,
+            reason: 'other',
+            waste_date: record.stocktake_date,
+            actor_name: actorName,
+            notes: `عجز جرد مخزني دوري ${stocktakeNumber}`,
+            deductStock: false, // Already adjusted via stocktake!
+            decimals,
+          });
+          wasteLoggedCount += 1;
+        }
+      }
+    }
+
+    set((state) => ({
+      stocktakes: [record, ...state.stocktakes],
+    }));
+    if (touchedMats.length > 0) {
+      await useCatalogStore.getState().loadCatalog(tenantId, branchId);
+    }
+    void useSyncStore.getState().refreshStats();
+    if (!shouldSkipOutboxForTenant(tenantId)) {
+      useSyncStore.getState().scheduleAutoSync();
+    }
+    return { stocktake: record, wasteLoggedCount };
+  },
+
+  deleteStocktake: async (stocktakeId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.stocktakes,
+      id: stocktakeId,
+      tenantId,
+      entityType: 'stocktake',
+    });
+    set((state) => ({
+      stocktakes: state.stocktakes.filter((s) => s.id !== stocktakeId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  commitStockTransfer: async ({
+    tenantId,
+    fromBranchId,
+    fromBranchName,
+    toBranchId,
+    toBranchName,
+    transferDate,
+    items,
+    notes = '',
+    actorName,
+    decimals = 2,
+  }) => {
+    if (!fromBranchId || !toBranchId || fromBranchId === toBranchId) {
+      throw new Error('⚠️ اختر فرعاً مرسلاً وفرعاً مستلماً مختلفَين.');
+    }
+    const validInputs = items.filter((it) => it.source_material_id && Number(it.qty) > 0);
+    if (validInputs.length === 0) {
+      throw new Error('⚠️ أضف مادة خام واحدة على الأقل بكمية أكبر من صفر.');
+    }
+
+    const [sourceMats, targetMats, allTransfers] = await Promise.all([
+      db.raw_materials.where('[tenant_id+branch_id]').equals([tenantId, fromBranchId]).toArray(),
+      db.raw_materials.where('[tenant_id+branch_id]').equals([tenantId, toBranchId]).toArray(),
+      db.stock_transfers.where('tenant_id').equals(tenantId).toArray(),
+    ]);
+
+    const sourceMap = new Map(sourceMats.map((m) => [m.id, { ...m }]));
+    const targetMap = new Map(targetMats.map((m) => [m.id, { ...m }]));
+    const targetNameMap = new Map<string, string>();
+    for (const tm of targetMats) {
+      const k = normalizeArabicCoreTokens(tm.name).join(' ') || normalizeArabicTextForMatch(tm.name);
+      if (k && !targetNameMap.has(k)) targetNameMap.set(k, tm.id);
+    }
+
+    const transferNumber = buildSequentialNumber(
+      'TRF-',
+      allTransfers.map((t) => t.transfer_number),
+      1001
+    );
+    const nowIso = new Date().toISOString();
+
+    const transferItems: StockTransferItem[] = [];
+    const touchedMats = new Map<string, RawMaterial>();
+    const newlyCreatedTargetSnaps: RawMaterial[] = [];
+    const movements: StockMovement[] = [];
+    let totalValue = 0;
+
+    for (const inp of validInputs) {
+      const src = sourceMap.get(inp.source_material_id);
+      if (!src) continue;
+      const qty = roundMoney(Math.max(0.001, Number(inp.qty) || 0), 3);
+      const unitCost = roundMoney(Math.max(0, Number(src.unit_cost) || 0), 4);
+      const lineValue = roundMoney(qty * unitCost, decimals);
+      totalValue = roundMoney(totalValue + lineValue, decimals);
+
+      // Deduct from source branch
+      src.current_stock = roundMoney(Math.max(0, (Number(src.current_stock) || 0) - qty), 3);
+      src.updated_at = nowIso;
+      touchedMats.set(src.id, src);
+      movements.push({
+        id: generateUuidV4(),
+        tenant_id: tenantId,
+        branch_id: fromBranchId,
+        material_id: src.id,
+        material_name: src.name,
+        unit: src.unit,
+        delta_qty: -qty,
+        balance_after: src.current_stock,
+        reason_type: 'manual_adjust',
+        ref_id: transferNumber,
+        actor_name: actorName,
+        note: `تحويل مخزني صادر إلى «${toBranchName}» (${transferNumber})`,
+        created_at: nowIso,
+      });
+
+      // Find or auto-create matching material in target branch
+      const normKey =
+        normalizeArabicCoreTokens(src.name).join(' ') || normalizeArabicTextForMatch(src.name);
+      let targetMatId = normKey ? targetNameMap.get(normKey) : undefined;
+      let tgt = targetMatId ? targetMap.get(targetMatId) : undefined;
+
+      if (!tgt) {
+        targetMatId = generateUuidV4();
+        tgt = {
+          id: targetMatId,
+          tenant_id: tenantId,
+          branch_id: toBranchId,
+          name: src.name,
+          category: src.category,
+          unit: src.unit,
+          current_stock: 0,
+          min_threshold: src.min_threshold,
+          unit_cost: unitCost,
+          updated_at: nowIso,
+        };
+        targetMap.set(targetMatId, tgt);
+        if (normKey) targetNameMap.set(normKey, targetMatId);
+        // Enqueue target raw_material at stock=0 first so FIFO delta RPC adds +qty without doubling!
+        newlyCreatedTargetSnaps.push({ ...tgt });
+      }
+
+      const unitFactor = getPurchaseToMaterialUnitFactor(src.unit, tgt.unit);
+      const addedQty = roundMoney(qty * unitFactor, 3);
+      tgt.current_stock = roundMoney((Number(tgt.current_stock) || 0) + addedQty, 3);
+      if (unitCost > 0) tgt.unit_cost = roundMoney(unitCost / unitFactor, 4);
+      tgt.updated_at = nowIso;
+      touchedMats.set(tgt.id, tgt);
+
+      movements.push({
+        id: generateUuidV4(),
+        tenant_id: tenantId,
+        branch_id: toBranchId,
+        material_id: tgt.id,
+        material_name: tgt.name,
+        unit: tgt.unit,
+        delta_qty: addedQty,
+        balance_after: tgt.current_stock,
+        reason_type: 'manual_adjust',
+        ref_id: transferNumber,
+        actor_name: actorName,
+        note: `تحويل مخزني وارد من «${fromBranchName}» (${transferNumber})`,
+        created_at: nowIso,
+      });
+
+      transferItems.push({
+        source_material_id: src.id,
+        target_material_id: tgt.id,
+        material_name: src.name,
+        category: src.category,
+        unit: src.unit,
+        qty,
+        unit_cost: unitCost,
+        line_value: lineValue,
+      });
+    }
+
+    if (transferItems.length === 0) {
+      throw new Error('⚠️ لم يتم العثور على المواد المختارة في الفرع المرسل.');
+    }
+
+    const record: StockTransfer = {
+      id: generateUuidV4(),
+      client_event_id: generateUuidV4(),
+      tenant_id: tenantId,
+      from_branch_id: fromBranchId,
+      to_branch_id: toBranchId,
+      from_branch_name: fromBranchName,
+      to_branch_name: toBranchName,
+      transfer_number: transferNumber,
+      transfer_date: transferDate || toLocalDateIso(),
+      status: 'completed',
+      items: transferItems,
+      total_value: totalValue,
+      notes: notes.trim(),
+      actor_name: actorName.trim() || 'الإدارة',
+      created_at: nowIso,
+    };
+
+    await db.transaction(
+      'rw',
+      [db.stock_transfers, db.raw_materials, db.stock_movements, db.sync_outbox],
+      async () => {
+        await db.stock_transfers.put(record);
+        await db.raw_materials.bulkPut(Array.from(touchedMats.values()));
+        await db.stock_movements.bulkPut(movements);
+
+        if (!shouldSkipOutboxForTenant(tenantId)) {
+          // Strict FIFO: new target raw_materials (at stock=0) BEFORE transfer & stock deltas!
+          for (const snap of newlyCreatedTargetSnaps) {
+            await db.sync_outbox.put({
+              client_event_id: generateUuidV4(),
+              tenant_id: tenantId,
+              entity_type: 'raw_material',
+              operation: 'upsert',
+              payload: snap as unknown as Record<string, unknown>,
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+
+          await db.sync_outbox.put({
+            client_event_id: record.client_event_id,
+            tenant_id: tenantId,
+            entity_type: 'stock_transfer',
+            operation: 'upsert',
+            payload: record as unknown as Record<string, unknown>,
+            status: 'pending',
+            retry_count: 0,
+            last_error: null,
+            next_retry_at: Date.now(),
+            created_at: nowIso,
+          });
+
+          for (const mv of movements) {
+            await db.sync_outbox.put({
+              client_event_id: mv.id,
+              tenant_id: tenantId,
+              entity_type: 'stock_movement',
+              operation: 'rpc',
+              rpc_name: 'apply_raw_material_stock_delta',
+              payload: {
+                movement_id: mv.id,
+                tenant_id: tenantId,
+                branch_id: mv.branch_id,
+                material_id: mv.material_id,
+                material_name: mv.material_name,
+                unit: mv.unit,
+                delta_qty: mv.delta_qty,
+                reason_type: mv.reason_type,
+                ref_id: mv.ref_id,
+                actor_name: mv.actor_name,
+                note: mv.note,
+                created_at: mv.created_at,
+              },
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+        }
+      }
+    );
+
+    set((state) => ({
+      stockTransfers: [record, ...state.stockTransfers],
+    }));
+    await useCatalogStore.getState().loadCatalog(tenantId, fromBranchId);
+    void useSyncStore.getState().refreshStats();
+    if (!shouldSkipOutboxForTenant(tenantId)) {
+      useSyncStore.getState().scheduleAutoSync();
+    }
+    return record;
+  },
+
+  savePayrollEntry: async ({
+    id,
+    tenantId,
+    branchId,
+    staff_id = null,
+    employee_name,
+    employee_role = '',
+    employee_phone = '',
+    entry_type,
+    payroll_month,
+    entry_date,
+    amount,
+    payment_method = 'cash',
+    notes = '',
+    actor_name,
+    postToExpenses = false,
+    decimals = 2,
+  }) => {
+    const cleanName = employee_name.trim();
+    if (!cleanName) throw new Error('⚠️ أدخل اسم الموظف أو المعلم.');
+    const cleanAmount = roundMoney(Math.max(0, Number.isFinite(amount) ? amount : 0), decimals);
+    if (entry_type !== 'base_salary' && cleanAmount <= 0) {
+      throw new Error('⚠️ أدخل مبلغاً صحيحاً أكبر من صفر.');
+    }
+
+    const existing = id
+      ? (await db.staff_payroll_entries.get(id)) || get().payrollEntries.find((p) => p.id === id)
+      : undefined;
+
+    let linkedExpenseId: string | null = existing?.linked_expense_id ?? null;
+    if (postToExpenses && !linkedExpenseId && cleanAmount > 0) {
+      const expTitle =
+        entry_type === 'salary_payout'
+          ? `صرف راتب شهر ${payroll_month} — ${cleanName}`
+          : entry_type === 'advance'
+            ? `سلفة موظف (${payroll_month}) — ${cleanName}`
+            : `مكافأة موظف (${payroll_month}) — ${cleanName}`;
+      const createdExp = await get().saveExpense({
+        tenantId,
+        branchId,
+        title: expTitle,
+        category: 'رواتب وأجور',
+        cost_type: 'fixed',
+        amount: cleanAmount,
+        expense_date: entry_date || toLocalDateIso(),
+        notes: notes.trim() || `مُرحّل تلقائياً من مسيّر الرواتب (${payroll_month})`,
+        decimals,
+      });
+      linkedExpenseId = createdExp.id;
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: StaffPayrollEntry = {
+      id: existing?.id || id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      staff_id: staff_id || null,
+      employee_name: cleanName,
+      employee_role: employee_role.trim() || 'معلم حلويات / عامل',
+      employee_phone: employee_phone.trim(),
+      entry_type,
+      payroll_month: payroll_month || (entry_date || toLocalDateIso()).slice(0, 7),
+      entry_date: entry_date || toLocalDateIso(),
+      amount: cleanAmount,
+      payment_method,
+      linked_expense_id: linkedExpenseId,
+      notes: notes.trim(),
+      actor_name: actor_name.trim() || 'الإدارة',
+      created_at: existing?.created_at || nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.staff_payroll_entries,
+      record,
+      tenantId,
+      entityType: 'staff_payroll_entry',
+    });
+
+    set((state) => {
+      const exists = state.payrollEntries.some((p) => p.id === record.id);
+      const next = exists
+        ? state.payrollEntries.map((p) => (p.id === record.id ? record : p))
+        : [record, ...state.payrollEntries];
+      next.sort(
+        (a, b) =>
+          b.entry_date.localeCompare(a.entry_date) || b.created_at.localeCompare(a.created_at)
+      );
+      return { payrollEntries: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  deletePayrollEntry: async (entryId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.staff_payroll_entries,
+      id: entryId,
+      tenantId,
+      entityType: 'staff_payroll_entry',
+    });
+    set((state) => ({
+      payrollEntries: state.payrollEntries.filter((p) => p.id !== entryId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveTrayCustody: async ({
+    id,
+    tenantId,
+    branchId,
+    customer_id = null,
+    customer_name,
+    customer_phone = '',
+    tray_type,
+    qty_out,
+    deposit_amount = 0,
+    issue_date,
+    expected_return_date = null,
+    notes = '',
+    actor_name,
+    decimals = 2,
+  }) => {
+    if (!customer_name.trim()) throw new Error('⚠️ أدخل اسم العميل أو المحل.');
+    if (!tray_type.trim()) throw new Error('⚠️ حدّد نوع الصينية أو الحافظة.');
+    const safeOut = Math.max(1, Math.floor(Number(qty_out) || 0));
+
+    const existing = id
+      ? (await db.tray_custodies.get(id)) || get().trayCustodies.find((t) => t.id === id)
+      : undefined;
+
+    let custodyNumber = existing?.custody_number;
+    if (!custodyNumber) {
+      const allExisting = await db.tray_custodies.where('tenant_id').equals(tenantId).toArray();
+      custodyNumber = buildSequentialNumber(
+        'TRY-',
+        allExisting.map((t) => t.custody_number),
+        1001
+      );
+    }
+
+    const qtyReturned = existing ? Math.min(safeOut, existing.qty_returned) : 0;
+    const status: TrayCustodyStatus =
+      existing?.status === 'lost'
+        ? 'lost'
+        : qtyReturned >= safeOut
+          ? 'returned'
+          : qtyReturned > 0
+            ? 'partial'
+            : 'open';
+
+    const nowIso = new Date().toISOString();
+    const record: TrayCustody = {
+      id: existing?.id || id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      custody_number: custodyNumber,
+      customer_id: customer_id || null,
+      customer_name: customer_name.trim(),
+      customer_phone: customer_phone.trim(),
+      tray_type: tray_type.trim(),
+      qty_out: safeOut,
+      qty_returned: qtyReturned,
+      deposit_amount: roundMoney(Math.max(0, Number(deposit_amount) || 0), decimals),
+      deposit_refunded: existing?.deposit_refunded ?? false,
+      issue_date: issue_date || toLocalDateIso(),
+      expected_return_date: expected_return_date || null,
+      returned_at: existing?.returned_at ?? null,
+      status,
+      notes: notes.trim(),
+      actor_name: actor_name.trim() || 'الإدارة',
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.tray_custodies,
+      record,
+      tenantId,
+      entityType: 'tray_custody',
+    });
+
+    set((state) => {
+      const exists = state.trayCustodies.some((t) => t.id === record.id);
+      const next = exists
+        ? state.trayCustodies.map((t) => (t.id === record.id ? record : t))
+        : [record, ...state.trayCustodies];
+      next.sort(
+        (a, b) =>
+          b.issue_date.localeCompare(a.issue_date) || b.created_at.localeCompare(a.created_at)
+      );
+      return { trayCustodies: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  recordTrayReturn: async ({
+    custodyId,
+    returnedQtyDelta,
+    refundDeposit = false,
+    markLost = false,
+    note,
+  }) => {
+    const existing =
+      (await db.tray_custodies.get(custodyId)) ||
+      get().trayCustodies.find((t) => t.id === custodyId);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const nextReturned = markLost
+      ? existing.qty_returned
+      : Math.min(existing.qty_out, existing.qty_returned + Math.max(0, Math.floor(returnedQtyDelta)));
+    const nextStatus: TrayCustodyStatus = markLost
+      ? 'lost'
+      : nextReturned >= existing.qty_out
+        ? 'returned'
+        : nextReturned > 0
+          ? 'partial'
+          : 'open';
+
+    const updated: TrayCustody = {
+      ...existing,
+      qty_returned: nextReturned,
+      status: nextStatus,
+      deposit_refunded: refundDeposit ? true : existing.deposit_refunded,
+      returned_at: nextStatus === 'returned' ? nowIso : existing.returned_at,
+      notes: note?.trim()
+        ? existing.notes
+          ? `${existing.notes} | ${note.trim()}`
+          : note.trim()
+        : existing.notes,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.tray_custodies,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'tray_custody',
+    });
+
+    set((state) => ({
+      trayCustodies: state.trayCustodies.map((t) => (t.id === custodyId ? updated : t)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  deleteTrayCustody: async (custodyId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.tray_custodies,
+      id: custodyId,
+      tenantId,
+      entityType: 'tray_custody',
+    });
+    set((state) => ({
+      trayCustodies: state.trayCustodies.filter((t) => t.id !== custodyId),
     }));
     void useSyncStore.getState().refreshStats();
   },

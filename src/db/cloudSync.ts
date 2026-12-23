@@ -25,11 +25,15 @@ import type {
   RawMaterial,
   Shift,
   StaffMember,
+  StaffPayrollEntry,
   StockMovement,
+  Stocktake,
+  StockTransfer,
   Supplier,
   SyncOutboxItem,
   TableTab,
   Tenant,
+  TrayCustody,
   WaiterCall,
   WasteLog,
 } from '../contracts/types';
@@ -256,6 +260,10 @@ export async function pullTenantCloudData(
     preOrdersRes,
     quotationsRes,
     deliveryRoutesRes,
+    stocktakesRes,
+    stockTransfersRes,
+    payrollRes,
+    trayCustodiesRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -452,6 +460,42 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<Stocktake>((from, to) =>
+      client
+        .from('stocktakes')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('stocktake_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPaginated<StockTransfer>((from, to) =>
+      client
+        .from('stock_transfers')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('transfer_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPaginated<StaffPayrollEntry>((from, to) =>
+      client
+        .from('staff_payroll_entries')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('entry_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPaginated<TrayCustody>((from, to) =>
+      client
+        .from('tray_custodies')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('issue_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -512,6 +556,10 @@ export async function pullTenantCloudData(
       db.pre_orders,
       db.quotations,
       db.delivery_routes,
+      db.stocktakes,
+      db.stock_transfers,
+      db.staff_payroll_entries,
+      db.tray_custodies,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -853,6 +901,50 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: deliveryRoutesRes.complete,
+        });
+      }
+
+      if (!stocktakesRes.error && stocktakesRes.data) {
+        await reconcileTenantTable({
+          table: db.stocktakes,
+          tenantId,
+          cloudRows: stocktakesRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: stocktakesRes.complete,
+        });
+      }
+
+      if (!stockTransfersRes.error && stockTransfersRes.data) {
+        await reconcileTenantTable({
+          table: db.stock_transfers,
+          tenantId,
+          cloudRows: stockTransfersRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: stockTransfersRes.complete,
+        });
+      }
+
+      if (!payrollRes.error && payrollRes.data) {
+        await reconcileTenantTable({
+          table: db.staff_payroll_entries,
+          tenantId,
+          cloudRows: payrollRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: payrollRes.complete,
+        });
+      }
+
+      if (!trayCustodiesRes.error && trayCustodiesRes.data) {
+        await reconcileTenantTable({
+          table: db.tray_custodies,
+          tenantId,
+          cloudRows: trayCustodiesRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: trayCustodiesRes.complete,
         });
       }
 

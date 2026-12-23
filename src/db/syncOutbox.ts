@@ -31,6 +31,10 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   pre_order: 'pre_orders',
   quotation: 'quotations',
   delivery_route: 'delivery_routes',
+  stocktake: 'stocktakes',
+  stock_transfer: 'stock_transfers',
+  staff_payroll_entry: 'staff_payroll_entries',
+  tray_custody: 'tray_custodies',
   feedback: 'feedbacks',
   audit_log: 'audit_logs',
   table_tab: 'table_tabs',
@@ -122,6 +126,10 @@ const NULLABLE_UUID_COLUMNS = new Set([
   'settled_order_id',
   'converted_order_id',
   'converted_pre_order_id',
+  'staff_id',
+  'linked_expense_id',
+  'from_branch_id',
+  'to_branch_id',
   'table_tab_id',
   'item_id',
 ]);
@@ -382,7 +390,11 @@ async function dispatchOutboxItem(
     item.entity_type === 'expense' ||
     item.entity_type === 'qr_pending_order' ||
     item.entity_type === 'quotation' ||
-    item.entity_type === 'delivery_route'
+    item.entity_type === 'delivery_route' ||
+    item.entity_type === 'stocktake' ||
+    item.entity_type === 'stock_transfer' ||
+    item.entity_type === 'staff_payroll_entry' ||
+    item.entity_type === 'tray_custody'
       ? 'client_event_id'
       : 'id';
 

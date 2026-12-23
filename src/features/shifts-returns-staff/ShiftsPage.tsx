@@ -29,14 +29,16 @@ import { CreditNoteModal } from './CreditNoteModal';
 import { OpenShiftModal } from './OpenShiftModal';
 import { ReturnModal } from './ReturnModal';
 import { StaffManagerPanel } from './StaffManagerPanel';
+import { StaffPayrollPanel } from './StaffPayrollPanel';
 import { ZReportModal } from './ZReportModal';
 
-type SubTab = 'shifts' | 'returns' | 'staff';
+type SubTab = 'shifts' | 'returns' | 'staff' | 'payroll';
 
 export function ShiftsPage() {
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
   const activeStaff = useAuthStore((s) => s.activeStaff);
+  const staffList = useAuthStore((s) => s.staffList);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
   const posLocked = useAuthStore((s) => s.posLocked);
@@ -56,6 +58,7 @@ export function ShiftsPage() {
   const submitCreditNote = useOpsStore((s) => s.submitCreditNote);
 
   const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const payrollEntries = useFinanceStore((s) => s.payrollEntries);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
@@ -65,15 +68,19 @@ export function ShiftsPage() {
   const canManageStaffEarly = canManageStaffAccounts(isSuperAdmin, activeStaff);
   const hasShiftsReturnsFeature =
     isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'shiftsReturns');
+  const canManagePayroll =
+    isSuperAdmin || canManageStaffEarly || hasStaffPermission(activeStaff, 'canManageExpenses');
   const requestedTab = searchParams.get('tab');
   const initialTab: SubTab =
-    !hasShiftsReturnsFeature && canManageStaffEarly
-      ? 'staff'
-      : requestedTab === 'staff' && canManageStaffEarly
-      ? 'staff'
-      : requestedTab === 'returns'
-      ? 'returns'
-      : 'shifts';
+    requestedTab === 'payroll' && canManagePayroll
+      ? 'payroll'
+      : !hasShiftsReturnsFeature && canManageStaffEarly
+        ? 'staff'
+        : requestedTab === 'staff' && canManageStaffEarly
+          ? 'staff'
+          : requestedTab === 'returns'
+            ? 'returns'
+            : 'shifts';
 
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [shiftsPage, setShiftsPage] = useState(1);
@@ -88,7 +95,9 @@ export function ShiftsPage() {
       }
       return;
     }
-    if (qTab === 'staff' && canManageStaffEarly) {
+    if (qTab === 'payroll' && canManagePayroll) {
+      setTab('payroll');
+    } else if (qTab === 'staff' && canManageStaffEarly) {
       setTab('staff');
     } else if (qTab === 'returns' && hasShiftsReturnsFeature) {
       setTab('returns');
@@ -359,7 +368,7 @@ export function ShiftsPage() {
           className={`segmented-item ${tab === 'shifts' ? 'is-active' : ''}`}
         >
           {hasShiftsReturnsFeature
-            ? '💵 الورديات وصندوق الكاشير (Z-Report)'
+            ? '💵 الورديات وصندوق الكاشير'
             : '🔒 الورديات وصندوق الكاشير'}
         </button>
         <button
@@ -378,6 +387,15 @@ export function ShiftsPage() {
             className={`segmented-item ${tab === 'staff' ? 'is-active' : ''}`}
           >
             👥 حسابات الموظفين والصلاحيات
+          </button>
+        )}
+        {canManagePayroll && (
+          <button
+            type="button"
+            onClick={() => handleSelectTab('payroll')}
+            className={`segmented-item ${tab === 'payroll' ? 'is-active' : ''}`}
+          >
+            💼 الرواتب والسلف
           </button>
         )}
       </div>
@@ -842,6 +860,18 @@ export function ShiftsPage() {
 
       {/* TAB 3: Staff Manager Panel */}
       {tab === 'staff' && canManageStaff && <StaffManagerPanel />}
+
+      {/* TAB 4: Staff Payroll & Cash Advances */}
+      {tab === 'payroll' && canManagePayroll && (
+        <StaffPayrollPanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          staffList={staffList}
+          payrollEntries={payrollEntries}
+          canManage={canManagePayroll}
+        />
+      )}
 
       {/* Modals */}
       <OpenShiftModal

@@ -38,7 +38,9 @@ import { CustomersDirectoryModal } from './CustomersDirectoryModal';
 import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
 import { PreOrdersPanel } from './PreOrdersPanel';
 import { QuotationsPanel } from './QuotationsPanel';
+import { TrayCustodyPanel } from './TrayCustodyPanel';
 import { summarizeDeliveryRoutes, summarizeQuotations } from '../../services/b2bDistribution';
+import { summarizeTrayCustodies } from '../../services/workshopControl';
 import { summarizePreOrders } from '../../services/workshopOps';
 
 type DateRangeFilter = 'today' | 'week' | 'month' | 'all';
@@ -90,13 +92,14 @@ export function InvoicesPage() {
   const preOrders = useFinanceStore((s) => s.preOrders);
   const quotations = useFinanceStore((s) => s.quotations);
   const deliveryRoutes = useFinanceStore((s) => s.deliveryRoutes);
+  const trayCustodies = useFinanceStore((s) => s.trayCustodies);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
   const showToast = useUiStore((s) => s.showToast);
 
   const tabParam = searchParams.get('tab');
-  type InvoicesSection = 'invoices' | 'customers' | 'routes' | 'quotations' | 'preorders' | 'coupons';
+  type InvoicesSection = 'invoices' | 'customers' | 'routes' | 'quotations' | 'preorders' | 'trays' | 'coupons';
   const activeSection: InvoicesSection =
     tabParam === 'customers'
       ? 'customers'
@@ -106,9 +109,11 @@ export function InvoicesPage() {
           ? 'quotations'
           : tabParam === 'preorders'
             ? 'preorders'
-            : tabParam === 'coupons'
-              ? 'coupons'
-              : 'invoices';
+            : tabParam === 'trays'
+              ? 'trays'
+              : tabParam === 'coupons'
+                ? 'coupons'
+                : 'invoices';
   const setActiveSection = (next: InvoicesSection) => {
     const nextParams = new URLSearchParams(searchParams);
     if (next === 'invoices') {
@@ -468,6 +473,13 @@ export function InvoicesPage() {
             </span>
           )}
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('trays')}
+          className={`segmented-item ${activeSection === 'trays' ? 'is-active' : ''}`}
+        >
+          🍽️ عُهدة الصواني ({summarizeTrayCustodies(trayCustodies, toLocalDateIso(), dec).totalTraysOut})
+        </button>
         {canManageCatalog && (
           <button
             type="button"
@@ -532,6 +544,15 @@ export function InvoicesPage() {
           customers={customers}
           quotations={quotations}
           canSell={canSell}
+          canManage={isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog') || hasStaffPermission(activeStaff, 'canManageShift')}
+        />
+      ) : activeSection === 'trays' ? (
+        <TrayCustodyPanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          customers={customers}
+          trayCustodies={trayCustodies}
           canManage={isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog') || hasStaffPermission(activeStaff, 'canManageShift')}
         />
       ) : activeSection === 'preorders' ? (

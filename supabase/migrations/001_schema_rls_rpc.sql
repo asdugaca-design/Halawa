@@ -903,6 +903,111 @@ CREATE INDEX IF NOT EXISTS delivery_routes_tenant_status_date_idx
 CREATE INDEX IF NOT EXISTS delivery_routes_branch_id_idx
   ON public.delivery_routes (branch_id);
 
+CREATE TABLE IF NOT EXISTS public.stocktakes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  stocktake_number text NOT NULL,
+  stocktake_date date NOT NULL DEFAULT current_date,
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  shortage_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (shortage_value >= 0),
+  surplus_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (surplus_value >= 0),
+  net_variance_value numeric(12, 3) NOT NULL DEFAULT 0,
+  adjusted_count integer NOT NULL DEFAULT 0 CHECK (adjusted_count >= 0),
+  waste_logged boolean NOT NULL DEFAULT false,
+  notes text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stocktakes_tenant_branch_date_idx
+  ON public.stocktakes (tenant_id, branch_id, stocktake_date DESC);
+CREATE INDEX IF NOT EXISTS stocktakes_branch_id_idx
+  ON public.stocktakes (branch_id);
+
+CREATE TABLE IF NOT EXISTS public.stock_transfers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  from_branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  to_branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  from_branch_name text NOT NULL DEFAULT '',
+  to_branch_name text NOT NULL DEFAULT '',
+  transfer_number text NOT NULL,
+  transfer_date date NOT NULL DEFAULT current_date,
+  status text NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'cancelled')),
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_value >= 0),
+  notes text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (from_branch_id <> to_branch_id)
+);
+CREATE INDEX IF NOT EXISTS stock_transfers_tenant_date_idx
+  ON public.stock_transfers (tenant_id, transfer_date DESC);
+CREATE INDEX IF NOT EXISTS stock_transfers_from_branch_idx
+  ON public.stock_transfers (from_branch_id);
+CREATE INDEX IF NOT EXISTS stock_transfers_to_branch_idx
+  ON public.stock_transfers (to_branch_id);
+
+CREATE TABLE IF NOT EXISTS public.staff_payroll_entries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  staff_id uuid REFERENCES public.staff_members(id) ON DELETE SET NULL,
+  employee_name text NOT NULL,
+  employee_role text NOT NULL DEFAULT '',
+  employee_phone text NOT NULL DEFAULT '',
+  entry_type text NOT NULL CHECK (entry_type IN ('base_salary', 'advance', 'deduction', 'bonus', 'salary_payout')),
+  payroll_month text NOT NULL DEFAULT to_char(current_date, 'YYYY-MM'),
+  entry_date date NOT NULL DEFAULT current_date,
+  amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  payment_method text NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'transfer', 'card')),
+  linked_expense_id uuid REFERENCES public.expenses(id) ON DELETE SET NULL,
+  notes text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_payroll_entries_tenant_month_idx
+  ON public.staff_payroll_entries (tenant_id, payroll_month DESC, entry_date DESC);
+CREATE INDEX IF NOT EXISTS staff_payroll_entries_branch_id_idx
+  ON public.staff_payroll_entries (branch_id);
+CREATE INDEX IF NOT EXISTS staff_payroll_entries_staff_id_idx
+  ON public.staff_payroll_entries (staff_id) WHERE staff_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS staff_payroll_entries_linked_expense_id_idx
+  ON public.staff_payroll_entries (linked_expense_id) WHERE linked_expense_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.tray_custodies (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  custody_number text NOT NULL,
+  customer_id uuid REFERENCES public.customers(id) ON DELETE SET NULL,
+  customer_name text NOT NULL,
+  customer_phone text NOT NULL DEFAULT '',
+  tray_type text NOT NULL,
+  qty_out integer NOT NULL CHECK (qty_out > 0),
+  qty_returned integer NOT NULL DEFAULT 0 CHECK (qty_returned >= 0 AND qty_returned <= qty_out),
+  deposit_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (deposit_amount >= 0),
+  deposit_refunded boolean NOT NULL DEFAULT false,
+  issue_date date NOT NULL DEFAULT current_date,
+  expected_return_date date,
+  returned_at timestamptz,
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partial', 'returned', 'lost')),
+  notes text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tray_custodies_tenant_status_idx
+  ON public.tray_custodies (tenant_id, status, issue_date DESC);
+CREATE INDEX IF NOT EXISTS tray_custodies_branch_id_idx
+  ON public.tray_custodies (branch_id);
+CREATE INDEX IF NOT EXISTS tray_custodies_customer_id_idx
+  ON public.tray_custodies (customer_id) WHERE customer_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
@@ -1241,6 +1346,10 @@ ALTER TABLE public.production_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pre_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quotations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.delivery_routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stocktakes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stock_transfers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.staff_payroll_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tray_custodies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1678,6 +1787,34 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_row ? 'from_branch_id' AND nullif(v_row ->> 'from_branch_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'from_branch_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'INVALID_BRANCH_FOR_TENANT';
+    END IF;
+  END IF;
+
+  IF v_row ? 'to_branch_id' AND nullif(v_row ->> 'to_branch_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'to_branch_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'INVALID_BRANCH_FOR_TENANT';
+    END IF;
+  END IF;
+
+  IF v_row ? 'staff_id' AND nullif(v_row ->> 'staff_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'staff_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.staff_members WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'CROSS_TENANT_REFERENCE_BLOCKED';
+    END IF;
+  END IF;
+
+  IF v_row ? 'linked_expense_id' AND nullif(v_row ->> 'linked_expense_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'linked_expense_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'CROSS_TENANT_REFERENCE_BLOCKED';
+    END IF;
+  END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -1688,7 +1825,8 @@ DECLARE
   fk_tables text[] := ARRAY[
     'products', 'raw_materials', 'product_recipes', 'stock_movements',
     'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses',
-    'production_batches', 'pre_orders', 'quotations', 'delivery_routes', 'feedbacks'
+    'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'feedbacks'
   ];
 BEGIN
   FOREACH fk_tbl IN ARRAY fk_tables LOOP
@@ -1780,7 +1918,8 @@ DECLARE
     'branches', 'categories', 'products', 'raw_materials', 'inventory_batches', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
-    'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'quotations', 'delivery_routes', 'feedbacks'
+    'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1805,8 +1944,12 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'production_batches' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
-      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes') THEN
+      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes', 'tray_custodies') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canSell'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
+      WHEN tbl IN ('stocktakes', 'stock_transfers') THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
+      WHEN tbl = 'staff_payroll_entries' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
       WHEN tbl = 'shifts' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'orders' THEN
@@ -1836,8 +1979,12 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'production_batches' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
-      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes') THEN
+      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes', 'tray_custodies') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
+      WHEN tbl IN ('stocktakes', 'stock_transfers') THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
+      WHEN tbl = 'staff_payroll_entries' THEN
+        '(SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
       WHEN tbl = 'customer_payments' THEN
@@ -3927,6 +4074,7 @@ DECLARE
     'pre_orders',
     'quotations',
     'delivery_routes',
+    'tray_custodies',
     'shifts'
   ];
 BEGIN

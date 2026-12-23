@@ -10,6 +10,7 @@ import type {
   RawMaterial,
   Shift,
   TableTab,
+  TrayCustody,
   WaiterCall,
 } from '../contracts/types';
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
@@ -28,6 +29,7 @@ export type OpsRealtimeTable =
   | 'pre_orders'
   | 'quotations'
   | 'delivery_routes'
+  | 'tray_custodies'
   | 'shifts';
 
 export interface OpsRealtimeEventMeta {
@@ -78,6 +80,7 @@ async function applyRealtimePayloadToDexie(
       else if (table === 'pre_orders') await db.pre_orders.delete(oldId);
       else if (table === 'quotations') await db.quotations.delete(oldId);
       else if (table === 'delivery_routes') await db.delivery_routes.delete(oldId);
+      else if (table === 'tray_custodies') await db.tray_custodies.delete(oldId);
       else if (table === 'shifts') await db.shifts.delete(oldId);
       return {
         applied: true,
@@ -132,6 +135,8 @@ async function applyRealtimePayloadToDexie(
       await db.quotations.put(row as unknown as Quotation);
     } else if (table === 'delivery_routes') {
       await db.delivery_routes.put(row as unknown as DeliveryRoute);
+    } else if (table === 'tray_custodies') {
+      await db.tray_custodies.put(row as unknown as TrayCustody);
     } else if (table === 'shifts') {
       await db.shifts.put(row as unknown as Shift);
     }
@@ -348,6 +353,11 @@ export function subscribeTenantOpsRealtime(params: {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'tray_custodies', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('tray_custodies')
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'shifts', filter: `tenant_id=eq.${params.tenantId}` },
         handleChange('shifts')
       );
@@ -409,6 +419,7 @@ export function subscribeTenantOpsRealtime(params: {
     pre_order: 'pre_orders',
     quotation: 'quotations',
     delivery_route: 'delivery_routes',
+    tray_custody: 'tray_custodies',
     shift: 'shifts',
   };
   const unsubscribeBroadcast = subscribeLocalBroadcastSync(params.tenantId, (msg) => {

@@ -46,16 +46,19 @@ import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
+import { BranchTransferPanel } from './BranchTransferPanel';
 import { DailyProductionTab } from './DailyProductionTab';
 import { LabelStudioModal } from './LabelStudioModal';
 import { SmartBakeryErpPanel } from './SmartBakeryErpPanel';
+import { StocktakePanel } from './StocktakePanel';
 
-type KdsSubTab = 'kds' | 'pager' | 'production' | 'forecast' | 'inventory' | 'batches' | 'recipes';
+type KdsSubTab = 'kds' | 'pager' | 'production' | 'forecast' | 'inventory' | 'batches' | 'recipes' | 'stocktake' | 'transfers';
 
 export function KdsInventoryPage() {
   const navigate = useNavigate();
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
+  const branches = useAuthStore((s) => s.branches);
   const activeStaff = useAuthStore((s) => s.activeStaff);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
@@ -87,6 +90,8 @@ export function KdsInventoryPage() {
   const productionBatches = useFinanceStore((s) => s.productionBatches);
   const preOrders = useFinanceStore((s) => s.preOrders);
   const suppliers = useFinanceStore((s) => s.suppliers);
+  const stocktakes = useFinanceStore((s) => s.stocktakes);
+  const stockTransfers = useFinanceStore((s) => s.stockTransfers);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
@@ -365,7 +370,13 @@ export function KdsInventoryPage() {
         return;
       }
     }
-    if (next === 'inventory' || next === 'batches' || next === 'recipes') {
+    if (
+      next === 'inventory' ||
+      next === 'batches' ||
+      next === 'recipes' ||
+      next === 'stocktake' ||
+      next === 'transfers'
+    ) {
       if (!canManageInventory) {
         showToast('🔒 المخزون والوصفات (BOM) مخصصة لصلاحية إدارة المنيو أو المشتريات.', 'amber');
         return;
@@ -846,6 +857,20 @@ export function KdsInventoryPage() {
             >
               📋 مقادير الأصناف وتكلفتها
             </button>
+            <button
+              type="button"
+              onClick={() => switchTab('stocktake')}
+              className={`segmented-item ${tab === 'stocktake' ? 'is-active' : ''}`}
+            >
+              📝 الجرد الدوري
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('transfers')}
+              className={`segmented-item ${tab === 'transfers' ? 'is-active' : ''}`}
+            >
+              🔁 تحويل للفروع
+            </button>
           </>
         )}
       </div>
@@ -874,6 +899,31 @@ export function KdsInventoryPage() {
           wasteLogs={wasteLogs}
           suppliers={suppliers}
           canManagePurchases={canOpenPurchases}
+        />
+      )}
+
+      {/* TAB: Physical Stocktake & Shrinkage Audit */}
+      {tab === 'stocktake' && canShowInventoryTabs && (
+        <StocktakePanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          rawMaterials={rawMaterials}
+          stocktakes={stocktakes}
+          canManage={canManageInventory}
+        />
+      )}
+
+      {/* TAB: Branch-to-Branch Stock Transfers */}
+      {tab === 'transfers' && canShowInventoryTabs && (
+        <BranchTransferPanel
+          tenant={activeTenant}
+          activeBranch={activeBranch}
+          branches={branches}
+          staff={activeStaff}
+          rawMaterials={rawMaterials}
+          stockTransfers={stockTransfers}
+          canManage={canManageInventory}
         />
       )}
 

@@ -19,9 +19,13 @@ import type {
   Quotation,
   RawMaterial,
   Shift,
+  StaffPayrollEntry,
   StockMovement,
+  Stocktake,
+  StockTransfer,
   Supplier,
   Tenant,
+  TrayCustody,
   WasteLog,
 } from '../contracts/types';
 import { db } from '../db/dexie';
@@ -53,6 +57,10 @@ export interface TenantBackupBundle {
   pre_orders?: PreOrder[];
   quotations?: Quotation[];
   delivery_routes?: DeliveryRoute[];
+  stocktakes?: Stocktake[];
+  stock_transfers?: StockTransfer[];
+  staff_payroll_entries?: StaffPayrollEntry[];
+  tray_custodies?: TrayCustody[];
   feedbacks: Feedback[];
 }
 
@@ -109,6 +117,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     pre_orders,
     quotations,
     delivery_routes,
+    stocktakes,
+    stock_transfers,
+    staff_payroll_entries,
+    tray_custodies,
     feedbacks,
   } = await db.transaction(
     'r',
@@ -134,6 +146,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.pre_orders,
       db.quotations,
       db.delivery_routes,
+      db.stocktakes,
+      db.stock_transfers,
+      db.staff_payroll_entries,
+      db.tray_custodies,
       db.feedbacks,
     ],
     async () => {
@@ -159,6 +175,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         preOrds,
         quotes,
         routes,
+        stkTakes,
+        stkTransfers,
+        payrollEntries,
+        trays,
         fbs,
       ] = await Promise.all([
         db.tenants.get(tid),
@@ -182,6 +202,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.pre_orders.where('tenant_id').equals(tid).toArray(),
         db.quotations.where('tenant_id').equals(tid).toArray(),
         db.delivery_routes.where('tenant_id').equals(tid).toArray(),
+        db.stocktakes.where('tenant_id').equals(tid).toArray(),
+        db.stock_transfers.where('tenant_id').equals(tid).toArray(),
+        db.staff_payroll_entries.where('tenant_id').equals(tid).toArray(),
+        db.tray_custodies.where('tenant_id').equals(tid).toArray(),
         db.feedbacks.where('tenant_id').equals(tid).toArray(),
       ]);
       return {
@@ -206,6 +230,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         pre_orders: preOrds,
         quotations: quotes,
         delivery_routes: routes,
+        stocktakes: stkTakes,
+        stock_transfers: stkTransfers,
+        staff_payroll_entries: payrollEntries,
+        tray_custodies: trays,
         feedbacks: fbs,
       };
     }
@@ -235,6 +263,10 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     pre_orders,
     quotations,
     delivery_routes,
+    stocktakes,
+    stock_transfers,
+    staff_payroll_entries,
+    tray_custodies,
     feedbacks,
   };
 
@@ -681,6 +713,38 @@ export async function restoreTenantBackupBundle(
     tenant_id: tid,
     branch_id: mapBranch(r.branch_id),
   }));
+  const stocktakes: Stocktake[] = (bundle.stocktakes || []).map((st) => ({
+    ...st,
+    id: mapId(st.id),
+    client_event_id: mapClientEvent(st.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(st.branch_id),
+  }));
+  const stockTransfers: StockTransfer[] = (bundle.stock_transfers || []).map((tr) => ({
+    ...tr,
+    id: mapId(tr.id),
+    client_event_id: mapClientEvent(tr.client_event_id),
+    tenant_id: tid,
+    from_branch_id: mapBranch(tr.from_branch_id),
+    to_branch_id: mapBranch(tr.to_branch_id),
+  }));
+  const staffPayrollEntries: StaffPayrollEntry[] = (bundle.staff_payroll_entries || []).map((pe) => ({
+    ...pe,
+    id: mapId(pe.id),
+    client_event_id: mapClientEvent(pe.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(pe.branch_id),
+    staff_id: pe.staff_id ? mapId(pe.staff_id) : null,
+    linked_expense_id: pe.linked_expense_id ? mapId(pe.linked_expense_id) : null,
+  }));
+  const trayCustodies: TrayCustody[] = (bundle.tray_custodies || []).map((tc) => ({
+    ...tc,
+    id: mapId(tc.id),
+    client_event_id: mapClientEvent(tc.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(tc.branch_id),
+    customer_id: tc.customer_id ? mapId(tc.customer_id) : null,
+  }));
   const feedbacks: Feedback[] = (bundle.feedbacks || []).map((fb) => ({
     ...fb,
     id: mapId(fb.id),
@@ -730,6 +794,10 @@ export async function restoreTenantBackupBundle(
       db.pre_orders,
       db.quotations,
       db.delivery_routes,
+      db.stocktakes,
+      db.stock_transfers,
+      db.staff_payroll_entries,
+      db.tray_custodies,
       db.feedbacks,
       db.sync_outbox,
     ],
@@ -759,6 +827,10 @@ export async function restoreTenantBackupBundle(
       await db.pre_orders.where('tenant_id').equals(tid).delete();
       await db.quotations.where('tenant_id').equals(tid).delete();
       await db.delivery_routes.where('tenant_id').equals(tid).delete();
+      await db.stocktakes.where('tenant_id').equals(tid).delete();
+      await db.stock_transfers.where('tenant_id').equals(tid).delete();
+      await db.staff_payroll_entries.where('tenant_id').equals(tid).delete();
+      await db.tray_custodies.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
       await db.sync_outbox.where('tenant_id').equals(tid).delete();
 
@@ -782,6 +854,10 @@ export async function restoreTenantBackupBundle(
       if (preOrders.length) await db.pre_orders.bulkPut(preOrders);
       if (quotations.length) await db.quotations.bulkPut(quotations);
       if (deliveryRoutes.length) await db.delivery_routes.bulkPut(deliveryRoutes);
+      if (stocktakes.length) await db.stocktakes.bulkPut(stocktakes);
+      if (stockTransfers.length) await db.stock_transfers.bulkPut(stockTransfers);
+      if (staffPayrollEntries.length) await db.staff_payroll_entries.bulkPut(staffPayrollEntries);
+      if (trayCustodies.length) await db.tray_custodies.bulkPut(trayCustodies);
       if (feedbacks.length) await db.feedbacks.bulkPut(feedbacks);
 
       const freshTenant = await db.tenants.get(tid);
