@@ -415,7 +415,7 @@ export function InvoicesPage() {
           onClick={() => setActiveSection('invoices')}
           className={`segmented-item ${activeSection === 'invoices' ? 'is-active' : ''}`}
         >
-          🧾 سجل الفواتير والعملاء ({filteredOrders.length})
+          🧾 سجل الفواتير والعملاء ({orders.length})
         </button>
         <button
           type="button"

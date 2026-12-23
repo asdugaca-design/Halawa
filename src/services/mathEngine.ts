@@ -20,6 +20,7 @@ import type {
   Expense,
   Tenant,
   Branch,
+  WasteLog,
 } from '../contracts/types';
 
 /**
@@ -566,6 +567,7 @@ export function computeManagementKpis(params: {
   orders: Order[];
   creditNotes: CreditNote[];
   expenses: Expense[];
+  wasteLogs?: WasteLog[];
   purchasesInPeriod: Purchase[];
   allPurchasesForCashflow?: Purchase[];
   isDateInPeriod?: (dateStr: string) => boolean;
@@ -614,8 +616,12 @@ export function computeManagementKpis(params: {
     params.expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
     decimals
   );
+  const totalWasteCost = roundMoney(
+    (params.wasteLogs || []).reduce((s, w) => s + (Number(w.total_cost) || 0), 0),
+    decimals
+  );
   const grossProductProfit = roundMoney(netSalesExVat - totalCogs, decimals);
-  const netProfit = roundMoney(grossProductProfit - totalExpenses, decimals);
+  const netProfit = roundMoney(grossProductProfit - totalExpenses - totalWasteCost, decimals);
 
   const profitMarginPct = netSalesExVat > 0 ? Math.round((netProfit / netSalesExVat) * 100) : 0;
   const foodCostPct = netSalesExVat > 0 ? Math.round((totalCogs / netSalesExVat) * 100) : 0;

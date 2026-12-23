@@ -173,7 +173,8 @@ export function BreakEvenDashboardCard({
               {todayProfitable ? '✅ نبض اليوم: رابح' : '⚠️ نبض اليوم: دون نقطة الربح'}
             </span>
             <span
-              className={`text-base sm:text-lg font-black ${
+              dir="ltr"
+              className={`inline-block text-base sm:text-lg font-black ${
                 todayProfitable ? 'text-emerald-900' : 'text-rose-800'
               }`}
             >
@@ -181,17 +182,36 @@ export function BreakEvenDashboardCard({
               {fmt(breakEven.todayNetProfit)}
             </span>
           </div>
-          <p className="text-[11px] font-bold text-gray-700 leading-relaxed">
-            💵 سيولة اليوم: داخل <strong className="text-emerald-800">{fmt(cashFlow.todayCashIn)}</strong> • خارج{' '}
-            <strong className="text-rose-700">{fmt(cashFlow.todayCashOut)}</strong> • الصافي{' '}
-            <strong className={cashFlow.todayNetCash >= 0 ? 'text-forest' : 'text-rose-700'}>
-              {cashFlow.todayNetCash >= 0 ? '+' : ''}
-              {fmt(cashFlow.todayNetCash)}
-            </strong>
+          <p className="text-[11px] font-bold text-gray-700 leading-relaxed flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span>
+              💵 سيولة اليوم: داخل{' '}
+              <strong dir="ltr" className="inline-block text-emerald-800">
+                {fmt(cashFlow.todayCashIn)}
+              </strong>
+            </span>
+            <span>
+              • خارج{' '}
+              <strong dir="ltr" className="inline-block text-rose-700">
+                {fmt(cashFlow.todayCashOut)}
+              </strong>
+            </span>
+            <span>
+              • الصافي{' '}
+              <strong
+                dir="ltr"
+                className={`inline-block ${cashFlow.todayNetCash >= 0 ? 'text-forest' : 'text-rose-700'}`}
+              >
+                {cashFlow.todayNetCash >= 0 ? '+' : ''}
+                {fmt(cashFlow.todayNetCash)}
+              </strong>
+            </span>
             {breakEven.todayWasteCost > 0 && (
-              <>
-                {' • '}🗑️ هالك اليوم: <strong className="text-rose-700">{fmt(breakEven.todayWasteCost)}</strong>
-              </>
+              <span>
+                • 🗑️ هالك اليوم:{' '}
+                <strong dir="ltr" className="inline-block text-rose-700">
+                  {fmt(breakEven.todayWasteCost)}
+                </strong>
+              </span>
             )}
           </p>
         </div>

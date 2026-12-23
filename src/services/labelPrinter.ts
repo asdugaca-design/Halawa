@@ -40,6 +40,47 @@ export const SWEETS_ALLERGEN_PRESETS = [
   'فول سوداني',
 ] as const;
 
+const ALLERGEN_EN_TO_AR_MAP: Record<string, string> = {
+  nuts: 'فستق / مكسرات',
+  tree_nuts: 'فستق / مكسرات',
+  pistachio: 'فستق / مكسرات',
+  almond: 'فستق / مكسرات',
+  walnut: 'فستق / مكسرات',
+  gluten: 'جلوتين (قمح)',
+  wheat: 'جلوتين (قمح)',
+  dairy: 'حليب / سمن',
+  milk: 'حليب / سمن',
+  lactose: 'حليب / سمن',
+  sesame: 'سمسم',
+  egg: 'بيض',
+  eggs: 'بيض',
+  peanut: 'فول سوداني',
+  peanuts: 'فول سوداني',
+  soy: 'صويا',
+  fish: 'أسماك',
+  shellfish: 'قشريات',
+};
+
+/**
+ * Translates English catalog allergen keys (e.g. 'dairy', 'gluten', 'sesame') into clean Arabic
+ * labels matching SWEETS_ALLERGEN_PRESETS so stickers and toggle chips stay 100% Arabic.
+ */
+export function normalizeAllergensToArabic(rawAllergens: string[] | null | undefined): string[] {
+  if (!Array.isArray(rawAllergens) || rawAllergens.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawAllergens) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    const mapped = ALLERGEN_EN_TO_AR_MAP[trimmed.toLowerCase()] || trimmed;
+    if (!seen.has(mapped)) {
+      seen.add(mapped);
+      out.push(mapped);
+    }
+  }
+  return out;
+}
+
 export const SHELF_LIFE_DAY_PRESETS = [2, 3, 5, 7, 14, 30, 90] as const;
 
 export const NET_WEIGHT_PRESETS = ['250 جم', '500 جم', '750 جم', '1 كجم', '2 كجم', 'صينية'] as const;

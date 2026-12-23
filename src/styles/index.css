@@ -81,7 +81,7 @@ body {
     }
   }
 
-  dialog:modal {
+  :where(dialog:modal) {
     overscroll-behavior: contain;
     margin: auto;
     border: none;
@@ -190,6 +190,12 @@ textarea:focus-visible {
 }
 
 /* Unified Fixed Size Scale */
+.btn-xs {
+  height: 28px;
+  padding: 0 0.55rem;
+  font-size: 0.7rem;
+  border-radius: 0.5rem;
+}
 .btn-sm {
   height: 32px;
   padding: 0 0.65rem;
@@ -887,6 +893,7 @@ textarea:focus-visible {
     display: none !important;
   }
   .print-area-active {
+    display: block !important;
     position: static !important;
     inset: auto !important;
     margin: 0 auto !important;

@@ -23,8 +23,10 @@ import {
   computeExpiryDateFromShelfLife,
   encodeMonochromeBitmapToTspl,
   encodeMonochromeBitmapToZplGfa,
+  normalizeAllergensToArabic,
   normalizeBarcodeForType,
 } from '../services/labelPrinter';
+import { computeManagementKpis } from '../services/mathEngine';
 import { formatScreenLabelAr, getTerminalDeviceId } from '../services/multiTerminalSync';
 import { getTauriBridge, isTauriDesktop } from '../services/tauriBridge';
 
@@ -73,11 +75,47 @@ function makeTenant(): Tenant {
 }
 
 describe('Upgrade #1 — Sweets Box Thermal Sticker Labels (TSPL, ZPL, EAN-13 & Shelf-Life)', () => {
-  it('computes valid EAN-13 check digits, normalizes barcode types, and calculates expiry dates', () => {
+  it('computes valid EAN-13 check digits, normalizes barcode types, translates allergens to Arabic, and calculates expiry dates', () => {
     expect(computeEan13CheckDigit('628100123456')).toBe('6281001234562');
     expect(normalizeBarcodeForType('628100123456', 'ean13')).toBe('6281001234562');
     expect(normalizeBarcodeForType('HLW-BAKLAVA-1KG', 'code128')).toBe('HLW-BAKLAVA-1KG');
     expect(computeExpiryDateFromShelfLife('2026-06-15', 7)).toBe('2026-06-22');
+    expect(normalizeAllergensToArabic(['dairy', 'gluten', 'sesame', 'nuts', 'dairy'])).toEqual([
+      'حليب / سمن',
+      'جلوتين (قمح)',
+      'سمسم',
+      'فستق / مكسرات',
+    ]);
+
+    // Verify management KPI netProfit deducts wasteLogs identically to Owner Daily Profit Pulse
+    const kpiWithWaste = computeManagementKpis({
+      orders: [],
+      creditNotes: [],
+      expenses: [],
+      wasteLogs: [
+        {
+          id: 'w1',
+          client_event_id: 'ew1',
+          tenant_id: DEMO_IDS.TENANT_ALASALAH,
+          branch_id: DEMO_IDS.BRANCH_MAIN_1,
+          kind: 'product',
+          item_id: null,
+          item_name: 'بقلاوة',
+          unit: 'كجم',
+          qty: 1,
+          unit_cost: 5,
+          total_cost: 5,
+          reason: 'damaged',
+          waste_date: '2026-06-15',
+          actor_name: 'خالد',
+          notes: '',
+          created_at: '2026-06-15T12:00:00Z',
+        },
+      ],
+      purchasesInPeriod: [],
+      decimals: 2,
+    });
+    expect(kpiWithWaste.netProfit).toBe(-5);
   });
 
   it('encodes 1-bit monochrome bitmaps cleanly into TSPL (Xprinter/TSC) and ZPL ^GFA (Zebra)', () => {

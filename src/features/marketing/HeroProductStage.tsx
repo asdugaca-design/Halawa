@@ -159,7 +159,7 @@ export function HeroProductStage() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-dashed border-[#DFD9CC] flex items-center justify-between gap-2 text-xs font-semibold">
+                    <div className="pt-2 pb-1 sm:pb-12 border-t border-dashed border-[#DFD9CC] flex items-center justify-between gap-2 text-xs font-semibold">
                       <span className="text-[11px] text-[#5A6560] truncate">
                         خصم BOM: 36g بن · 360ml حليب
                       </span>
@@ -299,7 +299,7 @@ export function HeroProductStage() {
       </div>
 
       {/* Floating Customer Phone QR Pager & Wallet Companion Card (Docked Cleanly) */}
-      <div className="mt-3 sm:mt-0 sm:absolute sm:-bottom-6 sm:-left-4 w-full sm:w-72 rounded-2xl bg-white border border-[#E5E0D5] p-3.5 shadow-lg">
+      <div className="mt-3 sm:mt-0 sm:absolute sm:-bottom-8 sm:-left-3 w-full sm:w-72 rounded-2xl bg-white border border-[#E5E0D5] p-3.5 shadow-lg">
         <div className="flex items-center gap-3">
           <MiniZatcaQrSvg className="w-11 h-11 shrink-0 rounded-lg border border-[#E5E0D5]" />
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -310,7 +310,7 @@ export function HeroProductStage() {
               </span>
             </div>
             <p className="text-xs font-semibold text-[#131E19] truncate">
-              طلب <span className="font-mono font-bold text-[#102E22]">P-48</span> — 6/8 أختام ولاء
+              طلب <span dir="ltr" className="inline-block font-mono font-bold text-[#102E22]">P-48</span> — 6/8 أختام ولاء
             </p>
             <div className="h-1.5 w-full rounded-full bg-[#EFECE4] overflow-hidden">
               <div className="h-full w-3/4 rounded-full bg-[#B87324]" />

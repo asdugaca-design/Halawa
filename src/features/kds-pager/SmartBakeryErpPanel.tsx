@@ -212,10 +212,12 @@ export function SmartBakeryErpPanel({
           <p className="text-xl font-extrabold text-amber-700 mt-1">
             {procurement.totals.totalItemsCount}
           </p>
-          <p className="text-[11px] text-rose-600 font-bold mt-0.5">
+          <p className={`text-[11px] font-bold mt-0.5 ${procurement.totals.criticalCount > 0 ? 'text-rose-600' : procurement.totals.totalItemsCount > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
             {procurement.totals.criticalCount > 0
               ? `⚠️ ${procurement.totals.criticalCount} خامة عاجلة لحجوزات أو رصيد 0`
-              : '✅ لا توجد نواقص حرجة'}
+              : procurement.totals.totalItemsCount > 0
+                ? `🟠 ${procurement.totals.totalItemsCount} خامات يوصى بتوريدها`
+                : '✅ جميع الخامات متوفرة بالكامل'}
           </p>
         </div>
 
@@ -310,7 +312,7 @@ export function SmartBakeryErpPanel({
                     <td className="py-2.5 px-3 text-center">
                       {it.wasteTrimAppliedQty > 0 ? (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold">
-                          -{it.wasteTrimAppliedQty} (تقليل هالك)
+                          <span dir="ltr" className="inline-block">-{it.wasteTrimAppliedQty}</span> (تقليل هالك)
                         </span>
                       ) : (
                         <span className="text-gray-400">—</span>
@@ -320,7 +322,11 @@ export function SmartBakeryErpPanel({
                       {it.forecastCounterQty}
                     </td>
                     <td className="py-2.5 px-3 text-center font-extrabold text-amber-700">
-                      {it.confirmedPreOrderQty > 0 ? `+${it.confirmedPreOrderQty}` : '0'}
+                      {it.confirmedPreOrderQty > 0 ? (
+                        <span dir="ltr" className="inline-block">+{it.confirmedPreOrderQty}</span>
+                      ) : (
+                        '0'
+                      )}
                     </td>
                     <td className="py-2.5 px-3 text-center font-extrabold text-forest text-base">
                       {it.recommendedQty}{' '}

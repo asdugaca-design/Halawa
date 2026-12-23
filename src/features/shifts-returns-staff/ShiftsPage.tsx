@@ -400,8 +400,10 @@ export function ShiftsPage() {
                       </span>
                     </div>
                     <p className="text-xs text-gray-500">
-                      فُتحت بواسطة <strong>{activeOpenShift.opened_by_name}</strong> في{' '}
-                      {formatDateTime(activeOpenShift.opened_at)}
+                      فُتحت بواسطة <strong>{activeOpenShift.opened_by_name}</strong>{' '}في{' '}
+                      <span dir="ltr" className="inline-block">
+                        {formatDateTime(activeOpenShift.opened_at)}
+                      </span>
                     </p>
                   </div>
 

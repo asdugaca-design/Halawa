@@ -66,6 +66,7 @@ export default defineConfig({
         '**/pwa-512.png',
         '**/LandingPage-*.js',
         '**/AdminPortalPage-*.js',
+        '**/bwip-js-*.js',
       ],
       maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       cleanupOutdatedCaches: true,

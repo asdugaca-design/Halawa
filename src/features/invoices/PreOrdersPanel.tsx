@@ -63,12 +63,26 @@ interface DraftPreOrderLine {
   notes: string;
 }
 
+function inferDefaultUnitForProduct(product?: Product | null): string {
+  const name = `${product?.name_ar || ''} ${product?.name_en || ''}`.toLowerCase();
+  if (/(لاتيه|قهوة|شاي|عصير|موهيتو|إسبريسو|اسبريسو|كابتشينو|مشروب|coffee|latte|tea|juice)/i.test(name)) {
+    return 'قطعة';
+  }
+  if (/(كيك|تورتة|cake|torte)/i.test(name)) {
+    return 'كيكة';
+  }
+  if (/(صينية|tray)/i.test(name)) {
+    return 'صينية';
+  }
+  return 'كجم';
+}
+
 function makeEmptyLine(product?: Product | null): DraftPreOrderLine {
   return {
     key: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     product_id: product?.id ?? null,
     name_ar: product?.name_ar ?? '',
-    unit: 'كجم',
+    unit: inferDefaultUnitForProduct(product),
     qty: '1',
     unit_price: product ? String(product.price) : '0',
     notes: '',
@@ -640,7 +654,7 @@ export function PreOrdersPanel({
                         scope="row"
                         className="sticky start-0 bg-white py-3 px-4 font-extrabold text-gray-900 whitespace-nowrap"
                       >
-                        <div className="font-mono text-forest">#{po.order_number}</div>
+                        <div dir="ltr" className="inline-block font-mono text-forest">#{po.order_number}</div>
                         <div className="text-[11px] font-bold text-amber-800 mt-0.5">
                           🎉 {po.occasion_label}
                         </div>
@@ -1044,14 +1058,14 @@ export function PreOrdersPanel({
               <span className="text-xs font-extrabold text-gray-900">
                 🍰 الأصناف والكميات المطلوبة ({lines.length})
               </span>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap flex-1 justify-end">
                 {products.length > 0 && (
                   <>
                     <select
                       aria-label="اختيار صنف لإضافته"
                       value={quickAddProductId}
                       onChange={(e) => setQuickAddProductId(e.target.value)}
-                      className="h-9 px-2.5 bg-white border border-gray-300 rounded-lg text-xs font-bold max-w-[180px]"
+                      className="h-9 px-2.5 bg-white border border-gray-300 rounded-lg text-xs font-bold min-w-[200px] max-w-[280px] flex-1"
                     >
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>

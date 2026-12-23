@@ -2134,10 +2134,10 @@ export function CloudZatcaPage() {
                   onChange={(e) => updateEscCfg({ arabicMode: e.target.value as EscPosArabicMode })}
                   className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold"
                 >
-                  <option value="raster">🖼️ رسم حراري عربي فائق الدقة (يعمل على 100% من الطابعات)</option>
-                  <option value="cp864">🔤 نص عربي مشكّل CP864 (أسرع لـ Bluetooth BLE)</option>
-                  <option value="win1256">🔤 نص عربي Windows-1256 (للطابعات الداعمة)</option>
-                  <option value="ascii">🌐 نص لاتيني قياسي (ASCII / English)</option>
+                  <option value="raster">🖼️ رسم حراري عربي (كل الطابعات)</option>
+                  <option value="cp864">🔤 نص عربي CP864 (أسرع لـ BLE)</option>
+                  <option value="win1256">🔤 نص عربي Windows-1256</option>
+                  <option value="ascii">🌐 نص إنجليزي قياسي (ASCII)</option>
                 </select>
               </div>
               {(escCfg.arabicMode === 'cp864' || escCfg.arabicMode === 'win1256') && (
@@ -2293,10 +2293,10 @@ export function CloudZatcaPage() {
                 </div>
               </div>
               <pre
-                dir="ltr"
+                dir={/^[0-9A-Fa-f\s]+$/.test(hexPreview.trim()) ? 'ltr' : 'rtl'}
                 tabIndex={0}
                 aria-label="معاينة بايتات أوامر ESC/POS الخام"
-                className="bg-gray-900 text-amber-300 p-3 rounded-xl text-[10px] font-mono max-h-40 overflow-auto leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400"
+                className="bg-gray-900 text-amber-300 p-3 rounded-xl text-[10px] font-mono max-h-40 overflow-auto whitespace-pre-wrap break-words leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400"
               >
                 {hexPreview}
               </pre>

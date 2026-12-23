@@ -618,7 +618,7 @@ export function AppLayout() {
         <div className="max-w-[1440px] mx-auto px-2 sm:px-4">
           <div className="flex items-center justify-between h-14 sm:h-16 gap-1.5 sm:gap-2">
             {/* Brand & Tenant/Branch Selector */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 lg:flex-initial lg:shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden lg:flex-initial lg:shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-forest text-white flex items-center justify-center text-base sm:text-lg font-extrabold overflow-hidden shrink-0">
                 {activeTenant?.logo_url ? (
                   <img
@@ -630,9 +630,9 @@ export function AppLayout() {
                   activeTenant?.logo_emoji || '🌿'
                 )}
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="font-extrabold text-xs sm:text-sm text-forest leading-tight truncate max-w-[82px] sm:max-w-[115px] xl:max-w-[175px]">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+                  <span className="font-extrabold text-xs sm:text-sm text-forest leading-tight truncate max-w-[84px] sm:max-w-[115px] xl:max-w-[155px]">
                     {activeTenant?.name_ar || 'حلويات POS'}
                   </span>
                   {activeTenant && (
@@ -672,7 +672,7 @@ export function AppLayout() {
                         }
                         void switchActiveBranch(nextBranchId);
                       }}
-                      className="text-[10px] font-extrabold text-forest bg-forest-soft border border-forest/20 rounded-lg px-1 sm:px-1.5 py-0.5 max-w-[92px] sm:max-w-[100px] focus:outline-none"
+                      className="text-[10px] font-extrabold text-forest bg-forest-soft border border-forest/20 rounded-lg px-1 sm:px-1.5 py-0.5 max-w-[88px] sm:max-w-[125px] xl:max-w-[145px] min-w-0 truncate focus:outline-none"
                     >
                       {activeBranches.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -702,7 +702,7 @@ export function AppLayout() {
                     key={tab.to}
                     to={tab.to}
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1 xl:gap-1.5 h-9 px-2 xl:px-2.5 2xl:px-3 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
+                      `inline-flex items-center gap-1 h-9 px-1.5 xl:px-2.5 2xl:px-3 rounded-xl text-[11px] xl:text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
                         isActive
                           ? 'bg-forest text-white'
                           : 'text-gray-600 hover:bg-gray-100'

@@ -212,6 +212,10 @@ export function ManagementPage() {
     () => purchases.filter((p) => isDateInPeriod(p.purchase_date)),
     [purchases, isDateInPeriod]
   );
+  const periodWasteLogs = useMemo(
+    () => wasteLogs.filter((w) => isDateInPeriod(w.waste_date)),
+    [wasteLogs, isDateInPeriod]
+  );
 
   const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
 
@@ -360,12 +364,13 @@ export function ManagementPage() {
         orders: periodOrders,
         creditNotes: periodReturns,
         expenses: periodExpenses,
+        wasteLogs: periodWasteLogs,
         purchasesInPeriod: periodPurchases,
         allPurchasesForCashflow: purchases,
         isDateInPeriod,
         decimals: dec,
       }),
-    [periodOrders, periodReturns, periodExpenses, periodPurchases, purchases, isDateInPeriod, dec]
+    [periodOrders, periodReturns, periodExpenses, periodWasteLogs, periodPurchases, purchases, isDateInPeriod, dec]
   );
 
   const totalPieces = useMemo(() => {
@@ -406,16 +411,22 @@ export function ManagementPage() {
           .reduce((s, e) => s + (Number(e.amount) || 0), 0),
         dec
       );
+      const dayWaste = roundMoney(
+        wasteLogs
+          .filter((w) => getDateOnly(w.waste_date) === iso)
+          .reduce((s, w) => s + (Number(w.total_cost) || 0), 0),
+        dec
+      );
       const label = d.toLocaleDateString('ar-SA', { weekday: 'short' });
       days.push({
         iso,
         label,
         sales: daySales,
-        profit: roundMoney(daySales - dayCogs - dayExp, dec),
+        profit: roundMoney(daySales - dayCogs - dayExp - dayWaste, dec),
       });
     }
     return days;
-  }, [orders, creditNotes, expenses, dec]);
+  }, [orders, creditNotes, expenses, wasteLogs, dec]);
 
   const maxDaySales = Math.max(1, ...last7Days.map((d) => d.sales));
 

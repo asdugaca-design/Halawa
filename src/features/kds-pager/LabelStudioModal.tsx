@@ -7,6 +7,7 @@ import {
   dispatchThermalLabel,
   LABEL_SIZE_SPECS,
   NET_WEIGHT_PRESETS,
+  normalizeAllergensToArabic,
   renderBarcodeToDataUrl,
   SHELF_LIFE_DAY_PRESETS,
   SWEETS_ALLERGEN_PRESETS,
@@ -83,9 +84,10 @@ export function LabelStudioModal({
     setNetWeightText(batch ? `1 ${batch.unit}` : '500 جم');
     setBatchCode(batch ? `B-${baseProdDate.replace(/-/g, '').slice(2)}` : '');
     setCalories(product?.calories ? String(product.calories) : '');
+    const normalizedAllergens = normalizeAllergensToArabic(product?.allergens);
     setAllergens(
-      product?.allergens && product.allergens.length > 0
-        ? product.allergens
+      normalizedAllergens.length > 0
+        ? normalizedAllergens
         : ['فستق / مكسرات', 'جلوتين (قمح)']
     );
     setIngredientsNote('');
@@ -475,7 +477,7 @@ export function LabelStudioModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-extrabold text-gray-800">👁️ معاينة الستيكر الحقيقية</span>
-              <span className="font-mono text-[11px] text-gray-500">
+              <span dir="ltr" className="inline-block font-mono text-[11px] text-gray-500">
                 {spec.widthMm}×{spec.heightMm}mm
               </span>
             </div>
@@ -499,7 +501,8 @@ export function LabelStudioModal({
                   .join(' • ')}
               </div>
               <div className="text-[10px] font-extrabold text-gray-900 bg-stoneBg rounded px-2 py-0.5 inline-block">
-                إنتاج: {productionDate} | انتهاء: <span className="text-rose-700">{expiryDate}</span>
+                إنتاج: <span dir="ltr" className="inline-block font-mono">{productionDate}</span> | انتهاء:{' '}
+                <span dir="ltr" className="inline-block font-mono text-rose-700">{expiryDate}</span>
               </div>
               {allergens.length > 0 && (
                 <div className="text-[9.5px] font-bold text-rose-800">
