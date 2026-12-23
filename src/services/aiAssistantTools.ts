@@ -9,6 +9,8 @@ import type {
 import type { PlanDefinition, PlanId } from '../contracts/constants';
 import type {
   Branch,
+  CustomerAccountType,
+  CustomerPaymentMethod,
   Order,
   OrderItem,
   OrderType,
@@ -16,6 +18,8 @@ import type {
   Product,
   StaffMember,
   Tenant,
+  WasteLogKind,
+  WasteReason,
 } from '../contracts/types';
 import { db } from '../db/dexie';
 import { useAuthStore } from '../stores/authStore';
@@ -24,10 +28,25 @@ import { useFinanceStore } from '../stores/financeStore';
 import { useOpsStore } from '../stores/opsStore';
 import { usePosStore } from '../stores/posStore';
 import {
+  computeAutoProcurementPlan,
+  computeDailyProductionForecast,
+} from './bakeryIntelligence';
+import {
   buildCustomerCreditStatementDocument,
   computeCustomerBalanceSummary,
   getOrderCreditPortion,
 } from './creditLedger';
+import {
+  buildSupplierStatementDocument,
+  computeSupplierBalanceSummary,
+} from './supplierLedger';
+import {
+  buildUnifiedCashbook,
+  computePayablesAging,
+  computeReceivablesAging,
+  computeVatSummary,
+} from './workshopAccounting';
+import { addDaysToIsoDate, summarizePreOrders } from './workshopOps';
 import {
   canStaffAccessSection,
   checkSectionSubscriptionAccess,
@@ -233,6 +252,17 @@ function canManageShift(ctx: AiExecutionContext): boolean {
   return (
     (ctx.isSuperAdmin || hasStaffPermission(ctx.staff, 'canManageShift')) &&
     checkSectionSubscriptionAccess('shifts', ctx.isSuperAdmin, ctx.tenant, ctx.planMatrix).allowed
+  );
+}
+
+function canSellCredit(ctx: AiExecutionContext): boolean {
+  return ctx.isSuperAdmin || hasStaffPermission(ctx.staff, 'canSellCredit');
+}
+
+function canManagePurchases(ctx: AiExecutionContext): boolean {
+  return (
+    (ctx.isSuperAdmin || hasStaffPermission(ctx.staff, 'canManagePurchases')) &&
+    checkSectionSubscriptionAccess('purchases', ctx.isSuperAdmin, ctx.tenant, ctx.planMatrix).allowed
   );
 }
 
@@ -541,6 +571,157 @@ export function getAvailableAiTools(ctx: AiExecutionContext): AiToolDefinition[]
     });
   }
 
+  if (canViewReports(ctx) || canSellCredit(ctx) || canManagePurchases(ctx)) {
+    tools.push({
+      name: 'get_financial_position_and_aging',
+      description:
+        'عرض المركز المالي الموحّد لمعمل الحلويات: لك عند المحلات (ذمم العملاء)، عليك للموردين، صافي المركز (لك − عليك)، تقرير أعمار الديون (Aging 1-30 / 31-60 / +60 يوم)، دفتر حركة الخزينة والبنك، وتسوية ضريبة القيمة المضافة.',
+      parameters: {
+        type: 'object',
+        properties: {
+          period: {
+            type: 'string',
+            enum: ['today', 'last_7_days', 'this_month', 'all_time'],
+            description: 'فترة دفتر الخزينة وتسوية الضريبة (افتراضي this_month)',
+          },
+          from_date: { type: 'string', description: 'تاريخ بداية مخصص YYYY-MM-DD' },
+          to_date: { type: 'string', description: 'تاريخ نهاية مخصص YYYY-MM-DD' },
+        },
+      },
+    });
+  }
+
+  if (
+    canViewReports(ctx) ||
+    canSell(ctx) ||
+    canManageCatalog(ctx) ||
+    hasStaffPermission(ctx.staff, 'canViewKds')
+  ) {
+    tools.push({
+      name: 'get_preorders_and_production',
+      description:
+        'الاستعلام عن حجوزات المناسبات والعربون (مطلوب تحضيره اليوم أو غداً والمبالغ المتبقية)، وطبخات الإنتاج اليومي وفاقد الفرن، والتنبؤ الذكي بكميات الإنتاج ونواقص الشراء.',
+      parameters: {
+        type: 'object',
+        properties: {
+          target_date: {
+            type: 'string',
+            description: 'التاريخ المستهدف YYYY-MM-DD (افتراضي غداً للتنبؤ واليوم للإنتاج)',
+          },
+        },
+      },
+    });
+  }
+
+  if (canSellCredit(ctx)) {
+    tools.push({
+      name: 'record_customer_payment',
+      description:
+        'تجهيز تسجيل سند قبض (تحصيل دفعة آجل) من عميل أو محل جملة مع بطاقة تأكيد للمستخدم.',
+      parameters: {
+        type: 'object',
+        properties: {
+          customer_query: { type: 'string', description: 'اسم العميل/المحل أو رقم جواله' },
+          amount: { type: 'number', description: 'المبلغ المحصّل' },
+          method: {
+            type: 'string',
+            enum: ['cash', 'card', 'transfer'],
+            description: 'طريقة التحصيل: cash نقدي، card شبكة، transfer تحويل بنكي (افتراضي transfer)',
+          },
+          payment_date: { type: 'string', description: 'تاريخ السداد YYYY-MM-DD (افتراضي اليوم)' },
+          reference_note: { type: 'string', description: 'بيان أو رقم الحوالة' },
+        },
+        required: ['customer_query', 'amount'],
+      },
+    });
+  }
+
+  if (canManagePurchases(ctx)) {
+    tools.push({
+      name: 'record_supplier_payment',
+      description:
+        'تجهيز تسجيل سند صرف عام لمورد (يوزّع تلقائياً FIFO على أقدم فواتيره المفتوحة) مع بطاقة تأكيد للمستخدم.',
+      parameters: {
+        type: 'object',
+        properties: {
+          supplier_query: { type: 'string', description: 'اسم المورد أو رقم جواله' },
+          amount: { type: 'number', description: 'المبلغ المسدّد للمورد' },
+          method: {
+            type: 'string',
+            enum: ['cash', 'transfer', 'card'],
+            description: 'طريقة الصرف: transfer تحويل بنكي، cash نقدي، card بطاقة (افتراضي transfer)',
+          },
+          payment_date: { type: 'string', description: 'تاريخ الصرف YYYY-MM-DD (افتراضي اليوم)' },
+          note: { type: 'string', description: 'بيان أو رقم الحوالة' },
+        },
+        required: ['supplier_query', 'amount'],
+      },
+    });
+  }
+
+  if (canSellCredit(ctx) || canManageCatalog(ctx) || canManagePurchases(ctx)) {
+    tools.push({
+      name: 'add_customer_or_supplier',
+      description:
+        'تجهيز إضافة عميل جملة/قطاعي جديد أو مورد جديد إلى الدليل مع حد الائتمان ومهلة السداد والرصيد الافتتاحي (ببطاقة تأكيد).',
+      parameters: {
+        type: 'object',
+        properties: {
+          party_kind: {
+            type: 'string',
+            enum: ['customer', 'supplier'],
+            description: 'customer لإضافة عميل/محل أو supplier لإضافة مورد',
+          },
+          name: { type: 'string', description: 'اسم العميل أو المحل أو المورد' },
+          phone: { type: 'string', description: 'رقم الجوال' },
+          customer_type: {
+            type: 'string',
+            enum: ['wholesale', 'retail'],
+            description: 'للعملاء فقط: wholesale محل جملة أو retail قطاعي (افتراضي wholesale)',
+          },
+          credit_enabled: { type: 'boolean', description: 'تفعيل البيع بالآجل للعميل (افتراضي true للجملة)' },
+          credit_limit: { type: 'number', description: 'حد الائتمان (اختياري)' },
+          payment_terms_days: { type: 'number', description: 'مهلة السداد بالأيام (مثلاً 14 أو 30)' },
+          opening_balance: { type: 'number', description: 'رصيد افتتاحي منقول (اختياري)' },
+          vat_number: { type: 'string', description: 'الرقم الضريبي (اختياري)' },
+          notes: { type: 'string', description: 'ملاحظات إضافية' },
+        },
+        required: ['party_kind', 'name'],
+      },
+    });
+  }
+
+  if (canManageExpenses(ctx) || canManageCatalog(ctx) || canManagePurchases(ctx)) {
+    tools.push({
+      name: 'record_waste',
+      description:
+        'تجهيز تسجيل هالك أو تالف (مادة خام أو صنف جاهز) مع خصم المخزون اختيارياً وحساب التكلفة (ببطاقة تأكيد).',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['material', 'product'],
+            description: 'material لمادة خام أو product لصنف جاهز',
+          },
+          item_name: { type: 'string', description: 'اسم المادة الخام أو الصنف' },
+          qty: { type: 'number', description: 'الكمية الهالكة' },
+          unit: { type: 'string', description: 'الوحدة (اختياري — تُؤخذ تلقائياً من المادة)' },
+          unit_cost: { type: 'number', description: 'تكلفة الوحدة (اختياري — تُحسب تلقائياً)' },
+          reason: {
+            type: 'string',
+            enum: ['expired', 'damaged', 'sampling', 'overproduction', 'other'],
+            description: 'السبب: expired منتهي الصلاحية، damaged تالف/محروق، sampling تذوق/ضيافة، overproduction زيادة إنتاج، other أخرى',
+          },
+          waste_date: { type: 'string', description: 'تاريخ الهالك YYYY-MM-DD (افتراضي اليوم)' },
+          deduct_stock: { type: 'boolean', description: 'خصم الكمية من رصيد المخزون تلقائياً (افتراضي true للمواد الخام)' },
+          notes: { type: 'string', description: 'ملاحظات إضافية' },
+        },
+        required: ['item_name', 'qty'],
+      },
+    });
+  }
+
   return tools;
 }
 
@@ -601,6 +782,7 @@ export async function executeAiToolCall(
   const { tenant, branch } = ctx;
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
   const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
+  const todayIso = toLocalDateIso();
 
   switch (call.name) {
     case 'search_products': {
@@ -1163,7 +1345,40 @@ export async function executeAiToolCall(
           };
         }
 
-        const subjectName = matchedSup?.name || supPurchases[0]?.supplier_name || query;
+        if (matchedSup) {
+          const summary = computeSupplierBalanceSummary({
+            supplier: matchedSup,
+            purchases: supPurchases,
+            decimals: dec,
+            todayIso,
+          });
+          const statement = buildSupplierStatementDocument({
+            supplier: matchedSup,
+            purchases: supPurchases,
+            tenant,
+            branchName: branch.name,
+            fromDate: range.fromIso !== '2000-01-01' ? range.fromIso : undefined,
+            toDate: range.toIso !== '2099-12-31' ? range.toIso : undefined,
+          });
+          return {
+            toolName: call.name,
+            statement,
+            resultForModel: {
+              ok: true,
+              statement_ready: true,
+              supplier: matchedSup.name,
+              opening_balance: summary.openingBalance,
+              purchases_count: summary.totalInvoicesCount,
+              total_purchases: summary.totalInvoiced,
+              total_paid: summary.totalPaid,
+              remaining_balance: summary.currentBalance,
+              overdue_amount: summary.overdueAmount,
+              overdue_invoices_count: summary.overdueInvoicesCount,
+            },
+          };
+        }
+
+        const subjectName = supPurchases[0]?.supplier_name || query;
         const totalPur = roundMoney(supPurchases.reduce((s, p) => s + (Number(p.total) || 0), 0), dec);
         const totalPaid = roundMoney(supPurchases.reduce((s, p) => s + (Number(p.paid_amount) || 0), 0), dec);
         const totalRemaining = roundMoney(supPurchases.reduce((s, p) => s + (Number(p.remaining_amount) || 0), 0), dec);
@@ -1214,8 +1429,7 @@ export async function executeAiToolCall(
           currencyCode: tenant.currency_code,
           currencySymbol: tenant.currency_symbol,
           subjectName,
-          subjectPhone: matchedSup?.phone || '',
-          subjectMeta: matchedSup?.vat_number ? `الرقم الضريبي: ${matchedSup.vat_number}` : undefined,
+          subjectPhone: '',
           metrics: [
             { label: 'عدد فواتير المشتريات', value: String(supPurchases.length) },
             { label: 'إجمالي المشتريات', value: fmt(totalPur) },
@@ -2118,6 +2332,595 @@ export async function executeAiToolCall(
       };
     }
 
+    case 'get_financial_position_and_aging': {
+      if (!canViewReports(ctx) && !canSellCredit(ctx) && !canManagePurchases(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية الاطلاع على المركز المالي وأعمار الديون.' },
+        };
+      }
+      const range = resolvePeriodRange(args.period || 'this_month', args.from_date, args.to_date);
+      const fromDate = range.fromIso !== '2000-01-01' ? range.fromIso : undefined;
+      const toDate = range.toIso !== '2099-12-31' ? range.toIso : undefined;
+
+      const [customers, orders, creditNotes, customerPayments, suppliers, purchases, expenses] =
+        await Promise.all([
+          db.customers.where('tenant_id').equals(tenant.id).toArray(),
+          db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+          db.suppliers.where('tenant_id').equals(tenant.id).toArray(),
+          db.purchases.where('tenant_id').equals(tenant.id).toArray(),
+          db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        ]);
+
+      const arAging = computeReceivablesAging({
+        customers,
+        orders,
+        creditNotes,
+        payments: customerPayments,
+        decimals: dec,
+        todayIso,
+      });
+      const apAging = computePayablesAging({
+        suppliers,
+        purchases,
+        decimals: dec,
+        todayIso,
+      });
+      const cashbook = buildUnifiedCashbook({
+        orders,
+        creditNotes,
+        customerPayments,
+        purchases,
+        expenses,
+        fromDate,
+        toDate,
+        decimals: dec,
+      });
+      const vat = computeVatSummary({
+        orders,
+        creditNotes,
+        purchases,
+        fromDate,
+        toDate,
+        decimals: dec,
+      });
+      const netCreditPosition = roundMoney(arAging.totals.totalDue - apAging.totals.totalDue, dec);
+
+      return {
+        toolName: call.name,
+        resultForModel: {
+          ok: true,
+          period: range.label,
+          currency: tenant.currency_symbol,
+          receivables_from_shops: arAging.totals,
+          payables_to_suppliers: apAging.totals,
+          net_credit_position: netCreditPosition,
+          cashbook: {
+            total_inflow: cashbook.totalInflow,
+            total_outflow: cashbook.totalOutflow,
+            net_cashflow: cashbook.netCashflow,
+            entries_count: cashbook.entries.length,
+            by_method: cashbook.byMethod,
+          },
+          vat_settlement: vat,
+          top_customer_debtors: arAging.rows.slice(0, 8),
+          top_supplier_creditors: apAging.rows.slice(0, 8),
+        },
+      };
+    }
+
+    case 'get_preorders_and_production': {
+      if (
+        !canViewReports(ctx) &&
+        !canSell(ctx) &&
+        !canManageCatalog(ctx) &&
+        !hasStaffPermission(ctx.staff, 'canViewKds')
+      ) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية عرض الحجوزات والإنتاج.' },
+        };
+      }
+      const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+      const rawTarget = typeof args.target_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.target_date.trim())
+        ? args.target_date.trim()
+        : tomorrowIso;
+
+      const [preOrders, prodBatches, orders, wasteLogs, products, rawMaterials, productRecipes] =
+        await Promise.all([
+          db.pre_orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.production_batches.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.waste_logs.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.products.where('tenant_id').equals(tenant.id).toArray(),
+          db.raw_materials.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+          db.product_recipes.where('tenant_id').equals(tenant.id).toArray(),
+        ]);
+
+      const poSummary = summarizePreOrders(preOrders, todayIso, dec);
+      const todayBatches = prodBatches.filter((b) => b.production_date === todayIso);
+      const totalShrinkageQty = roundMoney(
+        todayBatches.reduce(
+          (s, b) => s + Math.max(0, (Number(b.planned_qty) || 0) - (Number(b.actual_qty) || 0)),
+          0
+        ),
+        3
+      );
+      const totalProducedQty = roundMoney(
+        todayBatches.reduce((s, b) => s + Math.max(0, Number(b.actual_qty) || 0), 0),
+        3
+      );
+
+      const forecast = computeDailyProductionForecast({
+        targetDateIso: rawTarget,
+        orders,
+        preOrders,
+        wasteLogs,
+        products,
+      });
+      const procurement = computeAutoProcurementPlan({
+        targetDateIso: rawTarget,
+        rawMaterials,
+        productRecipes,
+        preOrders,
+        forecastItems: forecast.items,
+        decimals: dec,
+      });
+
+      return {
+        toolName: call.name,
+        resultForModel: {
+          ok: true,
+          today: todayIso,
+          forecast_target_date: rawTarget,
+          pre_orders: {
+            active_count: poSummary.activeCount,
+            due_today_count: poSummary.dueTodayCount,
+            due_tomorrow_count: poSummary.dueTomorrowCount,
+            overdue_count: poSummary.overdueCount,
+            total_deposits_held: poSummary.totalDepositsHeld,
+            total_remaining_to_collect: poSummary.totalRemainingToCollect,
+            today_prep_items: poSummary.todayPrepItems.slice(0, 10),
+            tomorrow_prep_items: poSummary.tomorrowPrepItems.slice(0, 10),
+          },
+          today_production: {
+            batches_count: todayBatches.length,
+            total_produced_qty: totalProducedQty,
+            total_oven_shrinkage_qty: totalShrinkageQty,
+            batches: todayBatches.slice(0, 8).map((b) => ({
+              product: b.product_name,
+              planned: b.planned_qty,
+              actual: b.actual_qty,
+              shrinkage_pct: b.shrinkage_pct,
+              unit: b.unit,
+              unit_cost_actual: b.unit_cost_actual,
+            })),
+          },
+          smart_forecast_top: forecast.items.slice(0, 8).map((f) => ({
+            product: f.productName,
+            recommended_qty: f.recommendedQty,
+            confirmed_preorders: f.confirmedPreOrderQty,
+            forecast_counter: f.forecastCounterQty,
+          })),
+          procurement_shortages: procurement.items
+            .filter((i) => i.recommendedBuyQty > 0)
+            .slice(0, 8)
+            .map((i) => ({
+              material: i.materialName,
+              unit: i.unit,
+              current_stock: i.currentStock,
+              recommended_buy_qty: i.recommendedBuyQty,
+              estimated_cost: i.estimatedCost,
+            })),
+        },
+      };
+    }
+
+    case 'record_customer_payment': {
+      if (!canSellCredit(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية تحصيل دفعات الآجل من العملاء.' },
+        };
+      }
+      const query = String(args.customer_query || '').trim();
+      const amount = roundMoney(Number(args.amount), dec);
+      if (!query || !Number.isFinite(amount) || amount <= 0) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'يرجى تحديد اسم/جوال العميل ومبلغ التحصيل الصحيح (> 0).' },
+        };
+      }
+
+      const [allCustomers, allOrders, allReturns, allPayments] = await Promise.all([
+        db.customers.where('tenant_id').equals(tenant.id).toArray(),
+        db.orders.where('tenant_id').equals(tenant.id).toArray(),
+        db.credit_notes.where('tenant_id').equals(tenant.id).toArray(),
+        db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
+
+      const normQ = normalizeArabicSearch(query);
+      const phoneQ = normalizePhoneKey(query);
+      const matched = allCustomers.find(
+        (c) =>
+          normalizeArabicSearch(c.name).includes(normQ) ||
+          (phoneQ && normalizePhoneKey(c.phone).includes(phoneQ))
+      );
+      if (!matched) {
+        return {
+          toolName: call.name,
+          resultForModel: {
+            ok: false,
+            error: `لم يتم العثور على عميل مطابق لـ «${query}».`,
+            available_customers: allCustomers.slice(0, 8).map((c) => `${c.name} (${c.phone})`),
+          },
+        };
+      }
+
+      const summary = computeCustomerBalanceSummary({
+        customer: matched,
+        orders: allOrders,
+        creditNotes: allReturns,
+        payments: allPayments,
+        decimals: dec,
+        todayIso,
+      });
+
+      const methodRaw = String(args.method || 'transfer').trim().toLowerCase();
+      const method: CustomerPaymentMethod =
+        methodRaw === 'cash' || methodRaw === 'card' || methodRaw === 'transfer'
+          ? methodRaw
+          : 'transfer';
+      const paymentDate =
+        typeof args.payment_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.payment_date.trim())
+          ? args.payment_date.trim()
+          : todayIso;
+      const referenceNote = String(args.reference_note || '').trim();
+      const projectedBalance = roundMoney(Math.max(0, summary.currentBalance - amount), dec);
+      const methodAr = method === 'cash' ? 'نقدي' : method === 'card' ? 'شبكة' : 'تحويل بنكي';
+
+      const pendingAction: PendingAiAction = {
+        id: `act_cpay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'record_customer_payment',
+        title: `سند قبض (تحصيل آجل) — ${matched.name}`,
+        summary: `تحصيل ${fmt(amount)} (${methodAr}) • الرصيد: ${fmt(summary.currentBalance)} ← ${fmt(projectedBalance)}`,
+        status: 'pending',
+        payload: {
+          customerId: matched.id,
+          customerName: matched.name,
+          customerPhone: matched.phone,
+          amount,
+          method,
+          paymentDate,
+          referenceNote,
+          currentBalance: summary.currentBalance,
+          projectedBalance,
+        },
+      };
+
+      return {
+        toolName: call.name,
+        pendingAction,
+        resultForModel: {
+          ok: true,
+          pending_confirmation: true,
+          customer: matched.name,
+          amount,
+          method,
+          current_balance: summary.currentBalance,
+          projected_balance: projectedBalance,
+        },
+      };
+    }
+
+    case 'record_supplier_payment': {
+      if (!canManagePurchases(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية تسجيل دفعات الموردين.' },
+        };
+      }
+      const query = String(args.supplier_query || '').trim();
+      const amount = roundMoney(Number(args.amount), dec);
+      if (!query || !Number.isFinite(amount) || amount <= 0) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'يرجى تحديد اسم/جوال المورد ومبلغ السداد الصحيح (> 0).' },
+        };
+      }
+
+      const [allSuppliers, allPurchases] = await Promise.all([
+        db.suppliers.where('tenant_id').equals(tenant.id).toArray(),
+        db.purchases.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
+
+      const normQ = normalizeArabicSearch(query);
+      const phoneQ = normalizePhoneKey(query);
+      const matched = allSuppliers.find(
+        (s) =>
+          normalizeArabicSearch(s.name).includes(normQ) ||
+          (phoneQ && normalizePhoneKey(s.phone).includes(phoneQ))
+      );
+      if (!matched) {
+        return {
+          toolName: call.name,
+          resultForModel: {
+            ok: false,
+            error: `لم يتم العثور على مورد مطابق لـ «${query}».`,
+            available_suppliers: allSuppliers.slice(0, 8).map((s) => s.name),
+          },
+        };
+      }
+
+      const summary = computeSupplierBalanceSummary({
+        supplier: matched,
+        purchases: allPurchases,
+        decimals: dec,
+        todayIso,
+      });
+      if (summary.openInvoicesCount === 0) {
+        return {
+          toolName: call.name,
+          resultForModel: {
+            ok: false,
+            error: `لا توجد فواتير مشتريات مفتوحة للمورد «${matched.name}» حالياً لتوزيع سند الصرف عليها.`,
+            current_balance: summary.currentBalance,
+          },
+        };
+      }
+
+      const methodRaw = String(args.method || 'transfer').trim().toLowerCase();
+      const method: 'cash' | 'transfer' | 'card' =
+        methodRaw === 'cash' || methodRaw === 'card' || methodRaw === 'transfer'
+          ? methodRaw
+          : 'transfer';
+      const paymentDate =
+        typeof args.payment_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.payment_date.trim())
+          ? args.payment_date.trim()
+          : todayIso;
+      const note = String(args.note || '').trim();
+      const projectedBalance = roundMoney(Math.max(0, summary.currentBalance - amount), dec);
+      const methodAr = method === 'cash' ? 'نقدي' : method === 'card' ? 'بطاقة' : 'تحويل بنكي';
+
+      const pendingAction: PendingAiAction = {
+        id: `act_spay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'record_supplier_payment',
+        title: `سند صرف عام (FIFO) — ${matched.name}`,
+        summary: `سداد ${fmt(amount)} (${methodAr}) على ${summary.openInvoicesCount} فاتورة مفتوحة • الرصيد: ${fmt(summary.currentBalance)} ← ${fmt(projectedBalance)}`,
+        status: 'pending',
+        payload: {
+          supplierId: matched.id,
+          supplierName: matched.name,
+          supplierPhone: matched.phone,
+          amount,
+          method,
+          paymentDate,
+          note,
+          currentBalance: summary.currentBalance,
+          openInvoicesCount: summary.openInvoicesCount,
+          projectedBalance,
+        },
+      };
+
+      return {
+        toolName: call.name,
+        pendingAction,
+        resultForModel: {
+          ok: true,
+          pending_confirmation: true,
+          supplier: matched.name,
+          amount,
+          method,
+          open_invoices_count: summary.openInvoicesCount,
+          current_balance: summary.currentBalance,
+          projected_balance: projectedBalance,
+        },
+      };
+    }
+
+    case 'add_customer_or_supplier': {
+      const partyKind = String(args.party_kind || '').trim().toLowerCase();
+      if (partyKind !== 'customer' && partyKind !== 'supplier') {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'حدّد party_kind كـ customer أو supplier.' },
+        };
+      }
+      if (partyKind === 'customer' && !canSellCredit(ctx) && !canManageCatalog(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية إضافة عملاء جدد.' },
+        };
+      }
+      if (partyKind === 'supplier' && !canManagePurchases(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية إضافة موردين جدد.' },
+        };
+      }
+      const name = String(args.name || '').trim();
+      const phone = String(args.phone || '').trim();
+      if (!name) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'اسم العميل أو المورد مطلوب.' },
+        };
+      }
+      if (partyKind === 'customer' && !phone) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'رقم جوال العميل مطلوب لإضافته في دليل العملاء.' },
+        };
+      }
+
+      const customerType: CustomerAccountType =
+        String(args.customer_type || 'wholesale').trim().toLowerCase() === 'retail'
+          ? 'retail'
+          : 'wholesale';
+      const creditEnabled =
+        typeof args.credit_enabled === 'boolean' ? args.credit_enabled : customerType === 'wholesale';
+      const creditLimit = roundMoney(Math.max(0, Number(args.credit_limit) || 0), dec);
+      const paymentTermsDays = Math.max(0, Math.min(365, Math.floor(Number(args.payment_terms_days) || 0)));
+      const openingBalance = roundMoney(Math.max(0, Number(args.opening_balance) || 0), dec);
+      const vatNumber = String(args.vat_number || '').trim();
+      const notes = String(args.notes || '').trim();
+
+      const pendingAction: PendingAiAction = {
+        id: `act_party_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'add_customer_or_supplier',
+        title: partyKind === 'customer' ? `إضافة عميل جديد — ${name}` : `إضافة مورد جديد — ${name}`,
+        summary: [
+          phone ? `جوال: ${phone}` : '',
+          partyKind === 'customer' ? (customerType === 'wholesale' ? 'جملة / آجل' : 'قطاعي') : 'مورد خامات',
+          paymentTermsDays > 0 ? `مهلة ${paymentTermsDays} يوم` : '',
+          openingBalance > 0 ? `افتتاحي ${fmt(openingBalance)}` : '',
+        ]
+          .filter(Boolean)
+          .join(' • '),
+        status: 'pending',
+        payload: {
+          partyKind,
+          name,
+          phone,
+          customerType,
+          creditEnabled,
+          creditLimit,
+          paymentTermsDays,
+          openingBalance,
+          vatNumber,
+          notes,
+        },
+      };
+
+      return {
+        toolName: call.name,
+        pendingAction,
+        resultForModel: {
+          ok: true,
+          pending_confirmation: true,
+          party_kind: partyKind,
+          name,
+          phone,
+        },
+      };
+    }
+
+    case 'record_waste': {
+      if (!canManageExpenses(ctx) && !canManageCatalog(ctx) && !canManagePurchases(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية تسجيل الهالك والتالف.' },
+        };
+      }
+      const itemNameRaw = String(args.item_name || '').trim();
+      const qty = roundMoney(Number(args.qty), 3);
+      if (!itemNameRaw || !Number.isFinite(qty) || qty <= 0) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'يرجى تحديد اسم المادة/الصنف والكمية الهالكة (> 0).' },
+        };
+      }
+
+      const requestedKind = String(args.kind || '').trim().toLowerCase();
+      const [mats, prods] = await Promise.all([
+        db.raw_materials.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.products.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
+
+      const normQ = normalizeArabicSearch(itemNameRaw);
+      const matchedMat =
+        requestedKind !== 'product'
+          ? mats.find((m) => normalizeArabicSearch(m.name).includes(normQ))
+          : undefined;
+      const matchedProd =
+        !matchedMat
+          ? prods.find((p) => normalizeArabicSearch(p.name_ar).includes(normQ))
+          : undefined;
+
+      const kind: WasteLogKind =
+        requestedKind === 'product'
+          ? 'product'
+          : requestedKind === 'material'
+            ? 'material'
+            : matchedMat
+              ? 'material'
+              : matchedProd
+                ? 'product'
+                : 'material';
+
+      const itemId = kind === 'material' ? matchedMat?.id ?? null : matchedProd?.id ?? null;
+      const itemName =
+        kind === 'material'
+          ? matchedMat?.name || itemNameRaw
+          : matchedProd?.name_ar || itemNameRaw;
+      const unit =
+        String(args.unit || '').trim() ||
+        (kind === 'material' ? matchedMat?.unit || 'كجم' : 'حبة');
+      const inferredCost =
+        kind === 'material'
+          ? Number(matchedMat?.unit_cost) || 0
+          : Number(matchedProd?.cost) || 0;
+      const unitCost = roundMoney(
+        args.unit_cost != null && Number.isFinite(Number(args.unit_cost))
+          ? Math.max(0, Number(args.unit_cost))
+          : inferredCost,
+        4
+      );
+      const estimatedTotalCost = roundMoney(qty * unitCost, dec);
+      const reasonRaw = String(args.reason || 'damaged').trim().toLowerCase();
+      const reason: WasteReason =
+        reasonRaw === 'expired' ||
+        reasonRaw === 'damaged' ||
+        reasonRaw === 'sampling' ||
+        reasonRaw === 'overproduction' ||
+        reasonRaw === 'other'
+          ? reasonRaw
+          : 'damaged';
+      const wasteDate =
+        typeof args.waste_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.waste_date.trim())
+          ? args.waste_date.trim()
+          : todayIso;
+      const deductStock =
+        typeof args.deduct_stock === 'boolean' ? args.deduct_stock : kind === 'material' && Boolean(itemId);
+      const notes = String(args.notes || '').trim();
+
+      const pendingAction: PendingAiAction = {
+        id: `act_waste_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'record_waste',
+        title: `تسجيل هالك / تالف — ${itemName}`,
+        summary: `الكمية: ${qty} ${unit} • التكلفة التقديرية: ${fmt(estimatedTotalCost)}${deductStock ? ' • يُخصم من المخزون' : ''}`,
+        status: 'pending',
+        payload: {
+          kind,
+          itemId,
+          itemName,
+          unit,
+          qty,
+          unitCost,
+          estimatedTotalCost,
+          reason,
+          wasteDate,
+          notes,
+          deductStock,
+        },
+      };
+
+      return {
+        toolName: call.name,
+        pendingAction,
+        resultForModel: {
+          ok: true,
+          pending_confirmation: true,
+          item: itemName,
+          qty,
+          unit,
+          estimated_total_cost: estimatedTotalCost,
+        },
+      };
+    }
+
     default:
       return {
         toolName: call.name,
@@ -2297,6 +3100,131 @@ export async function executeConfirmedAiAction(
     return {
       ok: true,
       message: `تم تحديث «${updated.name_ar}» إلى ${updated.available ? 'متوفر' : 'غير متوفر'}.`,
+    };
+  }
+
+  if (action.kind === 'record_customer_payment') {
+    if (!canSellCredit(ctx)) {
+      return { ok: false, error: 'ليس لديك صلاحية تحصيل دفعات الآجل.' };
+    }
+    const cust = await db.customers.get(action.payload.customerId);
+    if (!cust) {
+      return { ok: false, error: 'بطاقة العميل غير موجودة.' };
+    }
+    const res = await useFinanceStore.getState().saveCustomerPayment({
+      tenantId: tenant.id,
+      branchId: branch.id,
+      customer: cust,
+      amount: action.payload.amount,
+      method: action.payload.method,
+      paymentDate: action.payload.paymentDate,
+      referenceNote: action.payload.referenceNote,
+      actorStaffId: staff?.id ?? null,
+      actorName: staff?.name || 'المساعد الذكي',
+      decimals: dec,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'تعذر تسجيل سند القبض.' };
+    }
+    return {
+      ok: true,
+      message: `تم اعتماد سند قبض بمبلغ ${fmt(action.payload.amount)} من «${cust.name}» بنجاح (الرصيد الجديد: ${fmt(action.payload.projectedBalance)}).`,
+    };
+  }
+
+  if (action.kind === 'record_supplier_payment') {
+    if (!canManagePurchases(ctx)) {
+      return { ok: false, error: 'ليس لديك صلاحية سداد الموردين.' };
+    }
+    const res = await useFinanceStore.getState().recordSupplierBulkPayment({
+      tenantId: tenant.id,
+      supplierId: action.payload.supplierId,
+      amount: action.payload.amount,
+      method: action.payload.method,
+      date: action.payload.paymentDate,
+      note: action.payload.note,
+      decimals: dec,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'تعذر تسجيل سند الصرف.' };
+    }
+    return {
+      ok: true,
+      message: `تم اعتماد سند صرف وتوزيع ${fmt(res.totalAllocated)} على ${res.allocatedCount} فاتورة للمورد «${action.payload.supplierName}» (${res.affectedReferences.join('، ')}).`,
+    };
+  }
+
+  if (action.kind === 'add_customer_or_supplier') {
+    const p = action.payload;
+    if (p.partyKind === 'customer') {
+      if (!canSellCredit(ctx) && !canManageCatalog(ctx)) {
+        return { ok: false, error: 'ليس لديك صلاحية إضافة عملاء.' };
+      }
+      const res = await useCatalogStore.getState().saveCustomer({
+        tenantId: tenant.id,
+        name: p.name,
+        phone: p.phone,
+        customer_type: p.customerType || 'wholesale',
+        credit_enabled: p.creditEnabled ?? true,
+        credit_limit: p.creditLimit,
+        payment_terms_days: p.paymentTermsDays,
+        opening_balance: p.openingBalance,
+        vat_number: p.vatNumber,
+        notes: p.notes,
+        decimals: dec,
+      });
+      if (!res.ok || !res.customer) {
+        return { ok: false, error: res.error || 'تعذر إضافة العميل.' };
+      }
+      return {
+        ok: true,
+        message: `تمت إضافة العميل «${res.customer.name}» بنجاح إلى دليل العملاء.`,
+      };
+    }
+
+    if (!canManagePurchases(ctx)) {
+      return { ok: false, error: 'ليس لديك صلاحية إضافة موردين.' };
+    }
+    const sup = await useFinanceStore.getState().saveSupplier({
+      tenantId: tenant.id,
+      name: p.name,
+      phone: p.phone,
+      vat_number: p.vatNumber,
+      opening_balance: p.openingBalance,
+      payment_terms_days: p.paymentTermsDays,
+      credit_limit: p.creditLimit,
+      notes: p.notes,
+    });
+    return {
+      ok: true,
+      message: `تمت إضافة المورد «${sup.name}» بنجاح إلى سجل الموردين.`,
+    };
+  }
+
+  if (action.kind === 'record_waste') {
+    if (!canManageExpenses(ctx) && !canManageCatalog(ctx) && !canManagePurchases(ctx)) {
+      return { ok: false, error: 'ليس لديك صلاحية تسجيل الهالك.' };
+    }
+    const p = action.payload;
+    const saved = await useFinanceStore.getState().saveWasteLog({
+      tenantId: tenant.id,
+      branchId: branch.id,
+      kind: p.kind,
+      item_id: p.itemId,
+      item_name: p.itemName,
+      unit: p.unit,
+      qty: p.qty,
+      unit_cost: p.unitCost,
+      reason: p.reason,
+      waste_date: p.wasteDate,
+      actor_name: staff?.name || 'المساعد الذكي',
+      notes: p.notes,
+      deductStock: p.deductStock,
+      decimals: dec,
+    });
+    return {
+      ok: true,
+      message: `تم تسجيل هالك «${saved.item_name}» (${saved.qty} ${saved.unit}) بتكلفة ${fmt(saved.total_cost)} بنجاح.`,
     };
   }
 

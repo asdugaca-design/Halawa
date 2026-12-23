@@ -34,6 +34,8 @@ const TOOL_LABELS_AR: Record<string, string> = {
   get_sales_summary: 'تحليل المبيعات',
   get_break_even_report: 'نقطة التعادل و P&L',
   get_credit_receivables: 'الذمم الآجلة',
+  get_financial_position_and_aging: 'المركز المالي وأعمار الديون',
+  get_preorders_and_production: 'الحجوزات وإنتاج المعمل',
   generate_account_statement: 'كشف حساب',
   get_invoices: 'سجل الفواتير',
   get_inventory_status: 'فحص المخزون',
@@ -44,6 +46,10 @@ const TOOL_LABELS_AR: Record<string, string> = {
   prepare_pos_cart: 'تجهيز السلة',
   create_invoice: 'إصدار فاتورة',
   record_expense: 'تسجيل مصروف',
+  record_customer_payment: 'سند قبض (عميل)',
+  record_supplier_payment: 'سند صرف (مورد)',
+  add_customer_or_supplier: 'إضافة عميل / مورد',
+  record_waste: 'تسجيل هالك',
   open_shift: 'فتح وردية',
   toggle_product_availability: 'توفر صنف',
 };
@@ -266,6 +272,16 @@ export function AiAssistantModal({
       });
     }
     if (canRep || canPos) {
+      prompts.push({
+        icon: '📒',
+        label: 'المركز المالي وأعمار الديون',
+        prompt: 'اعرض لي صافي المركز المالي (لك − عليك)، أعمار الديون للعملاء والموردين، وحركة الخزينة والضريبة',
+      });
+      prompts.push({
+        icon: '🎂',
+        label: 'حجوزات وإنتاج المعمل',
+        prompt: 'ما هي حجوزات المناسبات المطلوب تحضيرها، وإنتاج المعمل اليوم، ونواقص الشراء؟',
+      });
       prompts.push({
         icon: '🏪',
         label: 'ذمم محلات الآجل',
@@ -718,9 +734,17 @@ export function AiAssistantModal({
                                     ? '🧾'
                                     : act.kind === 'record_expense'
                                       ? '💸'
-                                      : act.kind === 'open_shift'
-                                        ? '🔐'
-                                        : '🍽️'}{' '}
+                                      : act.kind === 'record_customer_payment'
+                                        ? '💵'
+                                        : act.kind === 'record_supplier_payment'
+                                          ? '🏦'
+                                          : act.kind === 'add_customer_or_supplier'
+                                            ? '🤝'
+                                            : act.kind === 'record_waste'
+                                              ? '🗑️'
+                                              : act.kind === 'open_shift'
+                                                ? '🔐'
+                                                : '🧁'}{' '}
                                   {act.title}
                                 </p>
                                 <p className="text-[11px] text-gray-600 font-semibold mt-0.5">
@@ -792,6 +816,78 @@ export function AiAssistantModal({
                                     ))}
                                   </div>
                                 )}
+                              </div>
+                            )}
+
+                            {act.kind === 'record_customer_payment' && (
+                              <div className="bg-white rounded-xl border border-gray-200 p-2.5 text-xs space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">العميل / المحل:</span>
+                                  <strong className="text-gray-900">{act.payload.customerName}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">المبلغ المحصّل:</span>
+                                  <strong className="text-emerald-700">{fmt(act.payload.amount)}</strong>
+                                </div>
+                                <div className="flex justify-between text-[11px] text-gray-600">
+                                  <span>الرصيد قبل ← بعد:</span>
+                                  <strong>{fmt(act.payload.currentBalance)} ← {fmt(act.payload.projectedBalance)}</strong>
+                                </div>
+                              </div>
+                            )}
+
+                            {act.kind === 'record_supplier_payment' && (
+                              <div className="bg-white rounded-xl border border-gray-200 p-2.5 text-xs space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">المورد:</span>
+                                  <strong className="text-gray-900">{act.payload.supplierName}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">مبلغ الصرف (FIFO):</span>
+                                  <strong className="text-amber-800">{fmt(act.payload.amount)}</strong>
+                                </div>
+                                <div className="flex justify-between text-[11px] text-gray-600">
+                                  <span>الرصيد قبل ← بعد:</span>
+                                  <strong>{fmt(act.payload.currentBalance)} ← {fmt(act.payload.projectedBalance)}</strong>
+                                </div>
+                              </div>
+                            )}
+
+                            {act.kind === 'add_customer_or_supplier' && (
+                              <div className="bg-white rounded-xl border border-gray-200 p-2.5 text-xs space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">النوع:</span>
+                                  <strong className="text-gray-900">
+                                    {act.payload.partyKind === 'customer' ? '🏪 عميل / محل' : '🚚 مورد'}
+                                  </strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">الاسم:</span>
+                                  <strong className="text-gray-900">{act.payload.name}</strong>
+                                </div>
+                                {act.payload.phone && (
+                                  <div className="flex justify-between text-[11px] text-gray-600">
+                                    <span>الجوال:</span>
+                                    <strong className="font-mono">{act.payload.phone}</strong>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {act.kind === 'record_waste' && (
+                              <div className="bg-white rounded-xl border border-gray-200 p-2.5 text-xs space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">الصنف / المادة:</span>
+                                  <strong className="text-gray-900">{act.payload.itemName}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-600">الكمية الهالكة:</span>
+                                  <strong className="text-rose-700">{act.payload.qty} {act.payload.unit}</strong>
+                                </div>
+                                <div className="flex justify-between text-[11px] text-gray-600">
+                                  <span>التكلفة التقديرية:</span>
+                                  <strong>{fmt(act.payload.estimatedTotalCost)}</strong>
+                                </div>
                               </div>
                             )}
 

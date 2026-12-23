@@ -1,4 +1,14 @@
-import type { ExpenseCostType, Order, OrderItem, OrderType, PaymentMethod } from './types';
+import type {
+  CustomerAccountType,
+  CustomerPaymentMethod,
+  ExpenseCostType,
+  Order,
+  OrderItem,
+  OrderType,
+  PaymentMethod,
+  WasteLogKind,
+  WasteReason,
+} from './types';
 
 export type AiRole = 'user' | 'assistant' | 'tool';
 
@@ -122,6 +132,58 @@ export interface PendingToggleProductActionPayload {
   targetAvailable: boolean;
 }
 
+export interface PendingCustomerPaymentActionPayload {
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  amount: number;
+  method: CustomerPaymentMethod;
+  paymentDate: string;
+  referenceNote: string;
+  currentBalance: number;
+  projectedBalance: number;
+}
+
+export interface PendingSupplierPaymentActionPayload {
+  supplierId: string;
+  supplierName: string;
+  supplierPhone: string;
+  amount: number;
+  method: 'cash' | 'transfer' | 'card';
+  paymentDate: string;
+  note: string;
+  currentBalance: number;
+  openInvoicesCount: number;
+  projectedBalance: number;
+}
+
+export interface PendingPartyCreateActionPayload {
+  partyKind: 'customer' | 'supplier';
+  name: string;
+  phone: string;
+  customerType?: CustomerAccountType;
+  creditEnabled?: boolean;
+  creditLimit: number;
+  paymentTermsDays: number;
+  openingBalance: number;
+  vatNumber: string;
+  notes: string;
+}
+
+export interface PendingWasteActionPayload {
+  kind: WasteLogKind;
+  itemId: string | null;
+  itemName: string;
+  unit: string;
+  qty: number;
+  unitCost: number;
+  estimatedTotalCost: number;
+  reason: WasteReason;
+  wasteDate: string;
+  notes: string;
+  deductStock: boolean;
+}
+
 export type PendingAiAction =
   | {
       id: string;
@@ -163,6 +225,46 @@ export type PendingAiAction =
       error?: string;
       resultMessage?: string;
       payload: PendingToggleProductActionPayload;
+    }
+  | {
+      id: string;
+      kind: 'record_customer_payment';
+      title: string;
+      summary: string;
+      status: 'pending' | 'executed' | 'cancelled' | 'failed';
+      error?: string;
+      resultMessage?: string;
+      payload: PendingCustomerPaymentActionPayload;
+    }
+  | {
+      id: string;
+      kind: 'record_supplier_payment';
+      title: string;
+      summary: string;
+      status: 'pending' | 'executed' | 'cancelled' | 'failed';
+      error?: string;
+      resultMessage?: string;
+      payload: PendingSupplierPaymentActionPayload;
+    }
+  | {
+      id: string;
+      kind: 'add_customer_or_supplier';
+      title: string;
+      summary: string;
+      status: 'pending' | 'executed' | 'cancelled' | 'failed';
+      error?: string;
+      resultMessage?: string;
+      payload: PendingPartyCreateActionPayload;
+    }
+  | {
+      id: string;
+      kind: 'record_waste';
+      title: string;
+      summary: string;
+      status: 'pending' | 'executed' | 'cancelled' | 'failed';
+      error?: string;
+      resultMessage?: string;
+      payload: PendingWasteActionPayload;
     };
 
 export interface AiChatMessage {

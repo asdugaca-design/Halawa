@@ -448,4 +448,145 @@ describe('Halawa POS AI Assistant Tools & Execution', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('executes new sweets workshop accounting & operations AI tools end-to-end with confirmation cards and RBAC', async () => {
+    const ownerCtx = makeCtx(OWNER_STAFF);
+    const cashierCtx = makeCtx(LIMITED_CASHIER);
+
+    // 1. Add wholesale customer via AI tool + confirmation
+    const addCustCall = await executeAiToolCall(
+      {
+        id: 'tc_add_cust',
+        name: 'add_customer_or_supplier',
+        arguments: {
+          party_kind: 'customer',
+          name: 'حلويات قصر الشام',
+          phone: '0507771122',
+          customer_type: 'wholesale',
+          credit_limit: 5000,
+          payment_terms_days: 15,
+          opening_balance: 600,
+        },
+      },
+      ownerCtx
+    );
+    expect(addCustCall.pendingAction?.kind).toBe('add_customer_or_supplier');
+    const addCustRes = await executeConfirmedAiAction(addCustCall.pendingAction!, ownerCtx);
+    expect(addCustRes.ok).toBe(true);
+
+    // 2. Add supplier via AI tool + confirmation
+    const addSupCall = await executeAiToolCall(
+      {
+        id: 'tc_add_sup',
+        name: 'add_customer_or_supplier',
+        arguments: {
+          party_kind: 'supplier',
+          name: 'شركة المكسرات الذهبية',
+          phone: '0558881122',
+          payment_terms_days: 14,
+          opening_balance: 250,
+        },
+      },
+      ownerCtx
+    );
+    expect(addSupCall.pendingAction?.kind).toBe('add_customer_or_supplier');
+    const addSupRes = await executeConfirmedAiAction(addSupCall.pendingAction!, ownerCtx);
+    expect(addSupRes.ok).toBe(true);
+
+    const sup = (await db.suppliers.where('tenant_id').equals(TEST_TENANT.id).toArray())[0];
+    expect(sup).toBeDefined();
+
+    // Seed an open purchase invoice for FIFO supplier payment test
+    await db.purchases.put({
+      id: 'ai_pur_1',
+      client_event_id: 'ai_pur_evt_1',
+      tenant_id: TEST_TENANT.id,
+      branch_id: TEST_BRANCH.id,
+      reference_number: 'PUR-9001',
+      purchase_date: '2026-12-01',
+      due_date: '2026-12-15',
+      supplier_id: sup.id,
+      supplier_name: sup.name,
+      category: 'مواد خام ومكونات',
+      vat_mode: 'exclusive',
+      vat_rate: 15,
+      items: [],
+      subtotal: 400,
+      vat_amount: 60,
+      total: 460,
+      paid_amount: 0,
+      remaining_amount: 460,
+      payment_status: 'unpaid',
+      payments: [],
+      notes: '',
+      created_at: '2026-12-01T10:00:00.000Z',
+    });
+
+    // 3. Query Financial Position, Aging, Cashbook & VAT Summary
+    const finPos = await executeAiToolCall(
+      { id: 'tc_fin', name: 'get_financial_position_and_aging', arguments: { period: 'all_time' } },
+      ownerCtx
+    );
+    expect(finPos.resultForModel.ok).toBe(true);
+    expect((finPos.resultForModel.receivables_from_shops as { totalDue: number }).totalDue).toBe(600);
+    expect((finPos.resultForModel.payables_to_suppliers as { totalDue: number }).totalDue).toBe(710);
+    expect(finPos.resultForModel.net_credit_position).toBe(-110);
+
+    // 4. Record Customer Payment (Receipt Voucher)
+    const cPayCall = await executeAiToolCall(
+      {
+        id: 'tc_cpay',
+        name: 'record_customer_payment',
+        arguments: { customer_query: 'قصر الشام', amount: 250, method: 'transfer', reference_note: 'حوالة #12' },
+      },
+      ownerCtx
+    );
+    expect(cPayCall.pendingAction?.kind).toBe('record_customer_payment');
+    const cPayRes = await executeConfirmedAiAction(cPayCall.pendingAction!, ownerCtx);
+    expect(cPayRes.ok).toBe(true);
+
+    // 5. Record Supplier FIFO Payment (Payment Voucher)
+    const sPayCall = await executeAiToolCall(
+      {
+        id: 'tc_spay',
+        name: 'record_supplier_payment',
+        arguments: { supplier_query: 'المكسرات الذهبية', amount: 300, method: 'transfer' },
+      },
+      ownerCtx
+    );
+    expect(sPayCall.pendingAction?.kind).toBe('record_supplier_payment');
+    const sPayRes = await executeConfirmedAiAction(sPayCall.pendingAction!, ownerCtx);
+    expect(sPayRes.ok).toBe(true);
+    const updatedPur = await db.purchases.get('ai_pur_1');
+    expect(updatedPur?.paid_amount).toBe(300);
+    expect(updatedPur?.remaining_amount).toBe(160);
+
+    // 6. Query Pre-Orders, Production & Smart Forecast
+    const prodInfo = await executeAiToolCall(
+      { id: 'tc_prod', name: 'get_preorders_and_production', arguments: {} },
+      ownerCtx
+    );
+    expect(prodInfo.resultForModel.ok).toBe(true);
+    expect(prodInfo.resultForModel.pre_orders).toBeDefined();
+
+    // 7. Record Waste Log via AI + confirmation
+    const wasteCall = await executeAiToolCall(
+      {
+        id: 'tc_waste',
+        name: 'record_waste',
+        arguments: { kind: 'product', item_name: SAMPLE_PRODUCTS[0].name_ar, qty: 2, reason: 'damaged' },
+      },
+      ownerCtx
+    );
+    expect(wasteCall.pendingAction?.kind).toBe('record_waste');
+    const wasteRes = await executeConfirmedAiAction(wasteCall.pendingAction!, ownerCtx);
+    expect(wasteRes.ok).toBe(true);
+
+    // 8. Verify RBAC blocks limited cashier from supplier payments
+    const blocked = await executeAiToolCall(
+      { id: 'tc_deny', name: 'record_supplier_payment', arguments: { supplier_query: 'المكسرات', amount: 50 } },
+      cashierCtx
+    );
+    expect(blocked.resultForModel.ok).toBe(false);
+  });
 });
