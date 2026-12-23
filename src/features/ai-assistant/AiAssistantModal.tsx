@@ -48,6 +48,42 @@ const TOOL_LABELS_AR: Record<string, string> = {
   toggle_product_availability: 'توفر صنف',
 };
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0?: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 export function AiAssistantModal({
   open,
   onClose,
@@ -75,20 +111,95 @@ export function AiAssistantModal({
   const [status, setStatus] = useState<AiServiceStatus | null>(null);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [listening, setListening] = useState(false);
+  const voiceSupported = Boolean(getSpeechRecognitionCtor());
 
   const abortRef = useRef<AbortController | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voicePrefixRef = useRef('');
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const stopVoiceInput = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore already-stopped errors
+    }
+    recognitionRef.current = null;
+    setListening(false);
+  };
 
   // Isolate chat history strictly per tenant / branch / staff
   useEffect(() => {
     abortRef.current?.abort();
+    stopVoiceInput();
     setMessages([]);
     setInput('');
     setSending(false);
     setExecutingActionId(null);
     setLiveAnnouncement('');
   }, [scopeKey]);
+
+  useEffect(() => {
+    if (!open) {
+      stopVoiceInput();
+    }
+    return () => {
+      stopVoiceInput();
+    };
+  }, [open]);
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      stopVoiceInput();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      showToast('⚠️ المتصفح الحالي لا يدعم الإدخال الصوتي — استخدم Chrome أو Safari الحديث', 'amber');
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = 'ar-SA';
+      rec.interimResults = true;
+      rec.continuous = false;
+      voicePrefixRef.current = input.trim() ? `${input.trim()} ` : '';
+
+      rec.onresult = (ev) => {
+        let spoken = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const t = ev.results[i]?.[0]?.transcript || '';
+          spoken += t;
+        }
+        const combined = `${voicePrefixRef.current}${spoken.trim()}`;
+        setInput(combined);
+      };
+      rec.onerror = (ev) => {
+        const code = ev?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          showToast('🔒 يرجى السماح للمتصفح بالوصول إلى الميكروفون لاستخدام الأوامر الصوتية', 'amber');
+        } else if (code && code !== 'no-speech' && code !== 'aborted') {
+          showToast('⚠️ تعذر التقاط الصوت — حاول مرة أخرى في مكان هادئ', 'amber');
+        }
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        inputRef.current?.focus();
+      };
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+      showToast('⚠️ تعذر تشغيل الميكروفون في هذا المتصفح', 'amber');
+    }
+  };
 
   // Abort any in-flight AI request when modal closes
   useEffect(() => {
@@ -144,9 +255,21 @@ export function AiAssistantModal({
     }
     if (canRep) {
       prompts.push({
+        icon: '🎯',
+        label: 'نقطة التعادل اليوم',
+        prompt: 'كم نقطة التعادل اليومية والشهرية وهل غطّت مبيعات اليوم المصاريف؟',
+      });
+      prompts.push({
         icon: '📑',
         label: 'كشف حساب مالي',
         prompt: 'أصدر كشف حساب مالي لهذا الشهر مع الأرباح والمصروفات',
+      });
+    }
+    if (canRep || canPos) {
+      prompts.push({
+        icon: '🏪',
+        label: 'ذمم محلات الآجل',
+        prompt: 'من هم عملاء ومحلات الآجل الذين عليهم أرصدة أو فواتير متأخرة؟',
       });
     }
     if (canPos) {
@@ -765,30 +888,57 @@ export function AiAssistantModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            stopVoiceInput();
             void handleSend();
           }}
           className="border-t border-gray-200 pt-3 flex items-end gap-2"
         >
           <div className="flex-1 min-w-0">
             <label htmlFor={inputId} className="visually-hidden">
-              اكتب طلبك للمساعد الذكي
+              اكتب طلبك للمساعد الذكي أو استخدم الميكروفون
             </label>
             <textarea
               ref={inputRef}
               id={inputId}
+              name="ai_prompt"
               rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
+                  stopVoiceInput();
                   void handleSend();
                 }
               }}
-              placeholder="مثال: اعمل فاتورة بـ 2 كنافة كاش، أو كم مبيعات اليوم، أو أصدر كشف حساب للعميل أحمد..."
-              className="w-full resize-none rounded-2xl border border-gray-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-gray-900 focus:outline-none focus:border-forest"
+              placeholder={
+                listening
+                  ? '🔴 جاري الاستماع لصوتك بالعربية... تكلّم الآن'
+                  : 'مثال: اعمل فاتورة بـ 5 بوكس كنافة، أو كم نقطة التعادل اليوم، أو ذمم الآجل...'
+              }
+              className={`w-full resize-none rounded-2xl border bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-gray-900 focus:outline-none ${
+                listening ? 'border-rose-400 ring-2 ring-rose-100' : 'border-gray-300 focus:border-forest'
+              }`}
             />
           </div>
+
+          {voiceSupported && !sending && (
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              aria-pressed={listening}
+              aria-label={listening ? 'إيقاف التسجيل الصوتي' : 'إدخال أمر صوتي بالعربية'}
+              title={listening ? 'اضغط لإيقاف الاستماع' : 'تكلّم بالأمر الصوتي (عربي)'}
+              className={`btn h-11 px-3 rounded-2xl text-xs font-extrabold shrink-0 transition-colors ${
+                listening
+                  ? 'bg-rose-600 text-white border-rose-600 animate-pulse'
+                  : 'btn-secondary'
+              }`}
+            >
+              <span>{listening ? '⏹️' : '🎤'}</span>
+              <span className="hidden sm:inline">{listening ? 'استماع' : 'صوت'}</span>
+            </button>
+          )}
 
           {sending ? (
             <button

@@ -260,9 +260,34 @@ export function PurchasesPage() {
     setOcrModalOpen(true);
   };
 
-  const handleApplyOcrInvoice = (ocr: EnrichedOcrInvoice) => {
+  const handleApplyOcrInvoice = async (
+    ocr: EnrichedOcrInvoice,
+    options?: { autoCreateSupplier: boolean }
+  ) => {
+    let resolvedSupplierId = ocr.matched_supplier_id || '';
+    let supplierAutoCreated = false;
+
+    if (!resolvedSupplierId && options?.autoCreateSupplier && ocr.supplier_name.trim()) {
+      try {
+        const createdSup = await saveSupplier({
+          tenantId: activeTenant.id,
+          name: ocr.supplier_name.trim(),
+          phone: ocr.supplier_phone || '',
+          vat_number: ocr.supplier_vat_number || '',
+          notes: 'أُضيف تلقائياً عبر ماسح فواتير المشتريات (OCR)',
+        });
+        resolvedSupplierId = createdSup.id;
+        supplierAutoCreated = true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'تعذر إضافة المورد الجديد تلقائياً — يمكنك إضافته يدوياً',
+          'amber'
+        );
+      }
+    }
+
     setPDate(ocr.purchase_date || todayIso);
-    setPSupplierId(ocr.matched_supplier_id || '');
+    setPSupplierId(resolvedSupplierId);
     setPCategory(PURCHASE_CATEGORIES[0]);
     setPVatMode(ocr.vat_mode);
     setPVatRate(String(ocr.vat_mode === 'none' ? 0 : ocr.vat_rate || currInfo.defaultVat || 15));
@@ -270,7 +295,7 @@ export function PurchasesPage() {
     setPPayMethod('transfer');
     const noteParts = [
       ocr.invoice_number ? `فاتورة مورد #${ocr.invoice_number}` : '',
-      !ocr.matched_supplier_id && ocr.supplier_name ? `المورد: ${ocr.supplier_name}` : '',
+      !resolvedSupplierId && ocr.supplier_name ? `المورد: ${ocr.supplier_name}` : '',
       ocr.notes || '',
     ].filter(Boolean);
     setPNotes(noteParts.join(' • ') || 'مستخرجة بماسح OCR الذكي');
@@ -290,7 +315,12 @@ export function PurchasesPage() {
       }))
     );
     setPurchaseModalOpen(true);
-    showToast(`✨ تم تعبئة ${ocr.items.length} بند من الفاتورة — راجعها واضغط اعتماد`, 'forest');
+    showToast(
+      supplierAutoCreated
+        ? `🤝 تمت إضافة المورد «${ocr.supplier_name}» وتعبئة ${ocr.items.length} بند بنجاح`
+        : `✨ تم تعبئة ${ocr.items.length} بند من الفاتورة — راجعها واضغط اعتماد`,
+      'forest'
+    );
   };
 
   const openNewPurchaseModal = () => {
@@ -583,7 +613,9 @@ export function PurchasesPage() {
                 🔍
               </span>
               <input
-                type="text"
+                id="pur-search-inp"
+                name="purchase_search"
+                type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="ابحث برقم الفاتورة أو المورد..."
@@ -1180,6 +1212,9 @@ export function PurchasesPage() {
           </div>
 
           <input
+            id="pur-notes-inp"
+            name="purchase_notes"
+            aria-label="ملاحظات إضافية على الفاتورة"
             type="text"
             value={pNotes}
             onChange={(e) => setPNotes(e.target.value)}

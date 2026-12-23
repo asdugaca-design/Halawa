@@ -19,7 +19,10 @@ interface PurchaseOcrModalProps {
   suppliers: Supplier[];
   purchases: Purchase[];
   hasBomFeature: boolean;
-  onApplyInvoice: (invoice: EnrichedOcrInvoice) => void;
+  onApplyInvoice: (
+    invoice: EnrichedOcrInvoice,
+    options?: { autoCreateSupplier: boolean }
+  ) => void | Promise<void>;
 }
 
 export function PurchaseOcrModal({
@@ -43,6 +46,8 @@ export function PurchaseOcrModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [usedModel, setUsedModel] = useState('');
   const [result, setResult] = useState<EnrichedOcrInvoice | null>(null);
+  const [autoCreateSupplier, setAutoCreateSupplier] = useState(true);
+  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -52,6 +57,8 @@ export function PurchaseOcrModal({
       setErrorMsg('');
       setUsedModel('');
       setResult(null);
+      setAutoCreateSupplier(true);
+      setApplying(false);
     }
   }, [open]);
 
@@ -336,6 +343,31 @@ export function PurchaseOcrModal({
                       📝 ملاحظة النموذج: {result.notes}
                     </p>
                   )}
+                  {!result.matched_supplier_id && result.supplier_name.trim() && (
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-indigo-950">
+                      <input
+                        id="ocr-auto-create-sup"
+                        name="auto_create_supplier"
+                        type="checkbox"
+                        checked={autoCreateSupplier}
+                        onChange={(e) => setAutoCreateSupplier(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-forest rounded shrink-0"
+                      />
+                      <label htmlFor="ocr-auto-create-sup" className="cursor-pointer font-bold leading-relaxed">
+                        🤝 إضافة المورد الجديد تلقائياً إلى قائمة الموردين: <strong>«{result.supplier_name}»</strong>
+                        {result.supplier_phone || result.supplier_vat_number ? (
+                          <span className="block text-[10px] font-mono text-indigo-800 mt-0.5">
+                            {[
+                              result.supplier_phone ? `جوال: ${result.supplier_phone}` : '',
+                              result.supplier_vat_number ? `ضريبي: ${result.supplier_vat_number}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' • ')}
+                          </span>
+                        ) : null}
+                      </label>
+                    </div>
+                  )}
                   {usedModel && (
                     <p className="text-[10px] text-gray-400 font-mono" dir="ltr">
                       Model: {usedModel}
@@ -439,13 +471,26 @@ export function PurchaseOcrModal({
           {result && result.items.length > 0 && !scanning && (
             <button
               type="button"
-              onClick={() => {
-                onApplyInvoice(result);
-                onClose();
+              disabled={applying}
+              onClick={async () => {
+                if (applying) return;
+                setApplying(true);
+                try {
+                  await onApplyInvoice(result, {
+                    autoCreateSupplier: Boolean(
+                      autoCreateSupplier && !result.matched_supplier_id && result.supplier_name.trim()
+                    ),
+                  });
+                  onClose();
+                } finally {
+                  setApplying(false);
+                }
               }}
               className="btn btn-primary btn-md flex-1"
             >
-              ✅ تعبئة الفاتورة ({result.items.length} بند) في نموذج المشتريات للمراجعة والاعتماد
+              {applying
+                ? '⏳ جاري إضافة المورد وتعبئة الفاتورة...'
+                : `✅ تعبئة الفاتورة (${result.items.length} بند) في نموذج المشتريات للمراجعة والاعتماد`}
             </button>
           )}
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md">

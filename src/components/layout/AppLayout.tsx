@@ -639,7 +639,7 @@ export function AppLayout() {
                     key={tab.to}
                     to={tab.to}
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
+                      `inline-flex items-center gap-1 xl:gap-1.5 h-9 px-2 xl:px-2.5 2xl:px-3 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
                         isActive
                           ? 'bg-forest text-white'
                           : 'text-gray-600 hover:bg-gray-100'
@@ -796,14 +796,14 @@ export function AppLayout() {
                         ? 'المساعد الذكي (Cloudflare AI)'
                         : 'المساعد الذكي وماسح الفواتير (متاح في باقة المؤسسات Enterprise)'
                     }
-                    className={`btn h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs font-extrabold border shrink-0 transition-colors ${
+                    className={`btn h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2 xl:px-2.5 rounded-xl text-xs font-extrabold border shrink-0 transition-colors ${
                       hasAiAccess
                         ? 'bg-forest-soft text-forest border-forest/25 hover:bg-forest hover:text-white'
                         : 'bg-stoneBg text-gray-500 border-gray-200 hover:border-amber-400 hover:text-amber-800'
                     }`}
                   >
                     <span>{hasAiAccess ? '✨' : '🔒'}</span>
-                    <span className="hidden md:inline text-[11px]">مساعد AI</span>
+                    <span className="hidden xl:inline text-[11px]">مساعد AI</span>
                   </button>
                 );
               })()}
@@ -814,10 +814,10 @@ export function AppLayout() {
                   onClick={() => setCommandOpen(true)}
                   aria-label="البحث السريع ولوحة الأوامر"
                   title="البحث السريع ولوحة الأوامر (Ctrl+K)"
-                  className="btn btn-secondary h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs shrink-0"
+                  className="btn btn-secondary h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2 2xl:px-2.5 rounded-xl text-xs shrink-0"
                 >
                   <span>🔍</span>
-                  <span className="hidden xl:inline text-[10px] font-mono opacity-75">Ctrl+K</span>
+                  <span className="hidden 2xl:inline text-[10px] font-mono opacity-75">Ctrl+K</span>
                 </button>
               )}
 
@@ -882,7 +882,7 @@ export function AppLayout() {
                       : 'bg-emerald-500'
                   }`}
                 />
-                <span className="hidden lg:inline">
+                <span className="hidden 2xl:inline">
                   {isSyncing
                     ? 'مزامنة...'
                     : !online
@@ -920,10 +920,10 @@ export function AppLayout() {
                     setMoreOpen(false);
                     setPrefsOpen((v) => !v);
                   }}
-                  className="btn btn-secondary h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs shrink-0"
+                  className="btn btn-secondary h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2 2xl:px-2.5 rounded-xl text-xs shrink-0"
                 >
                   <span>🎛️</span>
-                  <span className="hidden xl:inline text-[11px]">العرض</span>
+                  <span className="hidden 2xl:inline text-[11px]">العرض</span>
                 </button>
 
                 {prefsOpen && (
