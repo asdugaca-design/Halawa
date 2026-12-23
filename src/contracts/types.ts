@@ -48,6 +48,10 @@ export interface MenuDesignConfig {
   disableTables?: boolean;
   /** Prompts/highlights dual customer + preparation ticket printing on checkout */
   autoPrintPrepTicket?: boolean;
+  /** Number of operating days per month used for daily break-even calculation (default 30) */
+  workingDaysPerMonth?: number;
+  /** Optional planned monthly fixed overhead budget used for break-even when set > 0 */
+  monthlyFixedOverheadOverride?: number | null;
   wifiInfo: string;
   workingHours: string;
   instagramHandle: string;
@@ -578,6 +582,8 @@ export interface Purchase {
   created_at: string;
 }
 
+export type ExpenseCostType = 'fixed' | 'variable';
+
 export interface Expense {
   id: string;
   client_event_id: string;
@@ -585,6 +591,8 @@ export interface Expense {
   branch_id: string;
   title: string;
   category: string;
+  /** Accounting classification for Break-Even & P&L: fixed (rent/salaries) vs variable (utilities/packaging/delivery) */
+  cost_type?: ExpenseCostType;
   amount: number;
   expense_date: string;
   notes: string;

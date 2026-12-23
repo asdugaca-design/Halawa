@@ -32,6 +32,7 @@ interface AiAssistantModalProps {
 
 const TOOL_LABELS_AR: Record<string, string> = {
   get_sales_summary: 'تحليل المبيعات',
+  get_break_even_report: 'نقطة التعادل و P&L',
   generate_account_statement: 'كشف حساب',
   get_invoices: 'سجل الفواتير',
   get_inventory_status: 'فحص المخزون',

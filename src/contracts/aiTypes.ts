@@ -1,4 +1,4 @@
-import type { Order, OrderItem, OrderType, PaymentMethod } from './types';
+import type { ExpenseCostType, Order, OrderItem, OrderType, PaymentMethod } from './types';
 
 export type AiRole = 'user' | 'assistant' | 'tool';
 
@@ -104,6 +104,7 @@ export interface PendingInvoiceActionPayload {
 export interface PendingExpenseActionPayload {
   title: string;
   category: string;
+  costType?: ExpenseCostType;
   amount: number;
   expenseDate: string;
   notes: string;

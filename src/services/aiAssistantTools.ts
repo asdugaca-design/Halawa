@@ -35,6 +35,10 @@ import {
   type AppSectionKey,
 } from './entitlements';
 import {
+  computeMonthlyPnlAndBreakEven,
+  inferExpenseCostType,
+} from './financialAnalysis';
+import {
   buildCustomizedOrderItem,
   formatDateTime,
   normalizePhoneKey,
@@ -446,16 +450,34 @@ export function getAvailableAiTools(ctx: AiExecutionContext): AiToolDefinition[]
     });
   }
 
+  if (canViewReports(ctx)) {
+    tools.push({
+      name: 'get_break_even_report',
+      description:
+        'حساب نقطة التعادل اليومية والشهرية (Break-Even Point) وهامش المساهمة وقائمة الأرباح والخسائر الشهرية (P&L) مع حالة اليوم مقابل هدف التعادل.',
+      parameters: {
+        type: 'object',
+        properties: {
+          month: {
+            type: 'string',
+            description: 'الشهر بصيغة YYYY-MM (اتركه فارغاً للشهر الحالي)',
+          },
+        },
+      },
+    });
+  }
+
   if (canManageExpenses(ctx)) {
     tools.push({
       name: 'record_expense',
-      description: 'تجهيز تسجيل مصروف تشغيلي جديد (مثل كهرباء، إيجار، مستلزمات، صيانة) مع بطاقة تأكيد للمستخدم.',
+      description: 'تجهيز تسجيل مصروف تشغيلي جديد (مثل كهرباء، إيجار، رواتب، تغليف، صيانة) مع تصنيفه ثابتاً أو متغيراً وبطاقة تأكيد للمستخدم.',
       parameters: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'وصف أو عنوان المصروف' },
           amount: { type: 'number', description: 'المبلغ' },
-          category: { type: 'string', description: 'التصنيف (مثل: إيجار، كهرباء ومياه، رواتب، صيانة، مستلزمات، مصروفات عامة)' },
+          category: { type: 'string', description: 'التصنيف (مثل: إيجار، رواتب، كهرباء ومياه، تغليف وعبوات، توصيل وشحن، صيانة، مصروفات عامة)' },
+          cost_type: { type: 'string', enum: ['fixed', 'variable'], description: 'نوع التكلفة: fixed للثابتة (إيجار/رواتب) أو variable للمتغيرة (كهرباء/تغليف/صيانة)' },
           expense_date: { type: 'string', description: 'التاريخ YYYY-MM-DD (افتراضي اليوم)' },
           notes: { type: 'string', description: 'ملاحظات إضافية' },
         },
@@ -1778,6 +1800,75 @@ export async function executeAiToolCall(
       };
     }
 
+    case 'get_break_even_report': {
+      if (!canViewReports(ctx)) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية الاطلاع على التقارير المالية ونقطة التعادل.' },
+        };
+      }
+      const todayIso = toLocalDateIso();
+      const rawMonth = typeof args.month === 'string' ? args.month.trim() : '';
+      const monthKey = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : todayIso.slice(0, 7);
+
+      const [allOrders, allReturns, allExpenses, allPurchases, allProducts] = await Promise.all([
+        db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.purchases.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.products.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
+
+      const pnl = computeMonthlyPnlAndBreakEven({
+        monthKey,
+        todayIso,
+        orders: allOrders,
+        creditNotes: allReturns,
+        expenses: allExpenses,
+        purchases: allPurchases,
+        products: allProducts,
+        vatMode: tenant.vat_mode,
+        vatRate: tenant.vat_rate,
+        workingDays: tenant.menu_design?.workingDaysPerMonth ?? 30,
+        fixedOverheadOverride: tenant.menu_design?.monthlyFixedOverheadOverride ?? null,
+        decimals: dec,
+      });
+
+      return {
+        toolName: call.name,
+        resultForModel: {
+          ok: true,
+          month: pnl.monthKey,
+          month_label_ar: pnl.monthLabelAr,
+          currency: tenant.currency_symbol,
+          net_revenue_ex_vat: pnl.netRevenueExVat,
+          total_cogs: pnl.totalCogs,
+          gross_profit: pnl.grossProfit,
+          gross_margin_pct: pnl.grossMarginPct,
+          fixed_expenses: pnl.fixedExpenses,
+          variable_expenses: pnl.variableExpenses,
+          operating_net_profit: pnl.operatingNetProfit,
+          net_profit_margin_pct: pnl.netProfitMarginPct,
+          break_even: {
+            working_days: pnl.breakEven.workingDays,
+            effective_fixed_costs: pnl.breakEven.effectiveFixedCosts,
+            contribution_margin_pct: pnl.breakEven.contributionMarginPct,
+            monthly_break_even_sales: pnl.breakEven.monthlyBreakEvenSales,
+            daily_break_even_sales: pnl.breakEven.dailyBreakEvenSales,
+            monthly_status: pnl.breakEven.monthlyStatus,
+            monthly_achieved_pct: pnl.breakEven.monthlyAchievedPct,
+            monthly_gap: pnl.breakEven.monthlyGapToBreakEven,
+            monthly_safety_margin: pnl.breakEven.monthlySafetyMargin,
+            today_net_sales_ex_vat: pnl.breakEven.todayNetSalesExVat,
+            today_net_profit: pnl.breakEven.todayNetProfit,
+            today_status: pnl.breakEven.todayStatus,
+            today_achieved_pct: pnl.breakEven.todayAchievedPct,
+            today_gap: pnl.breakEven.todayGapToBreakEven,
+          },
+        },
+      };
+    }
+
     case 'record_expense': {
       if (!canManageExpenses(ctx)) {
         return {
@@ -1794,6 +1885,10 @@ export async function executeAiToolCall(
         };
       }
       const category = String(args.category || 'مصروفات عامة').trim() || 'مصروفات عامة';
+      const costType = inferExpenseCostType(
+        category,
+        args.cost_type === 'fixed' || args.cost_type === 'variable' ? args.cost_type : undefined
+      );
       const expenseDate =
         typeof args.expense_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.expense_date.trim())
           ? args.expense_date.trim()
@@ -1804,9 +1899,9 @@ export async function executeAiToolCall(
         id: `act_exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         kind: 'record_expense',
         title: `تسجيل مصروف: ${title}`,
-        summary: `${fmt(amount)} • ${category} • ${expenseDate}`,
+        summary: `${fmt(amount)} • ${category} (${costType === 'fixed' ? 'ثابت' : 'متغير'}) • ${expenseDate}`,
         status: 'pending',
-        payload: { title, category, amount, expenseDate, notes },
+        payload: { title, category, costType, amount, expenseDate, notes },
       };
 
       return {
@@ -1818,6 +1913,7 @@ export async function executeAiToolCall(
           title,
           amount,
           category,
+          cost_type: costType,
           expense_date: expenseDate,
         },
       };
@@ -2040,6 +2136,7 @@ export async function executeConfirmedAiAction(
         branchId: branch.id,
         title: action.payload.title,
         category: action.payload.category,
+        cost_type: action.payload.costType,
         amount: action.payload.amount,
         expense_date: action.payload.expenseDate,
         notes: action.payload.notes,

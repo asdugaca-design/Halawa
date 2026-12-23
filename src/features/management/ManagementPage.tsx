@@ -10,6 +10,7 @@ import {
   hasStaffPermission,
   hasSubscriptionFeature,
 } from '../../services/entitlements';
+import { computeMonthlyPnlAndBreakEven } from '../../services/financialAnalysis';
 import {
   exportCsvFile,
   formatDateTime,
@@ -39,9 +40,10 @@ import { CouponsManagerModal } from '../invoices/CouponsManagerModal';
 import { WalletPassStudioModal } from '../qr-studio/WalletPassStudioModal';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { OpenShiftModal } from '../shifts-returns-staff/OpenShiftModal';
+import { BreakEvenDashboardCard, MonthlyPnlReportTab } from './BreakEvenAndPnlSection';
 
 type PeriodKey = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
-type SubTab = 'breakdown' | 'insights' | 'catalog';
+type SubTab = 'breakdown' | 'pnl' | 'insights' | 'catalog';
 type SortKey = 'qty_desc' | 'profit_desc' | 'rev_desc' | 'margin_asc' | 'qty_asc';
 
 function getDateOnly(iso: string): string {
@@ -102,6 +104,11 @@ export function ManagementPage() {
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState(`${todayIso.slice(0, 8)}01`);
   const [customTo, setCustomTo] = useState(todayIso);
+  const [pnlMonthKey, setPnlMonthKey] = useState(todayIso.slice(0, 7));
+  const [previewWorkingDays, setPreviewWorkingDays] = useState<number | null>(null);
+  const [previewFixedOverride, setPreviewFixedOverride] = useState<number | null | undefined>(
+    undefined
+  );
 
   const [subTab, setSubTab] = useState<SubTab>('breakdown');
   const [searchInput, setSearchInput] = useState('');
@@ -133,6 +140,8 @@ export function ManagementPage() {
     setWalletStudioOpen(false);
     setOpenShiftOpen(false);
     setBackupReminderDismissed(false);
+    setPreviewWorkingDays(null);
+    setPreviewFixedOverride(undefined);
     if (!activeTenant) return;
     void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
     void loadOps(activeTenant.id, activeBranch?.id ?? null);
@@ -195,6 +204,79 @@ export function ManagementPage() {
   );
 
   const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
+
+  const effectiveWorkingDays =
+    previewWorkingDays ?? activeTenant?.menu_design?.workingDaysPerMonth ?? 30;
+  const effectiveFixedOverride =
+    previewFixedOverride !== undefined
+      ? previewFixedOverride
+      : activeTenant?.menu_design?.monthlyFixedOverheadOverride ?? null;
+
+  const currentMonthBreakEvenPnl = useMemo(
+    () =>
+      computeMonthlyPnlAndBreakEven({
+        monthKey: todayIso.slice(0, 7),
+        todayIso,
+        orders,
+        creditNotes,
+        expenses,
+        purchases,
+        products,
+        vatMode: activeTenant?.vat_mode || 'exclusive',
+        vatRate: activeTenant?.vat_rate ?? 0,
+        workingDays: effectiveWorkingDays,
+        fixedOverheadOverride: effectiveFixedOverride,
+        decimals: dec,
+      }),
+    [
+      todayIso,
+      orders,
+      creditNotes,
+      expenses,
+      purchases,
+      products,
+      activeTenant?.vat_mode,
+      activeTenant?.vat_rate,
+      effectiveWorkingDays,
+      effectiveFixedOverride,
+      dec,
+    ]
+  );
+
+  const selectedMonthPnl = useMemo(
+    () =>
+      pnlMonthKey === todayIso.slice(0, 7)
+        ? currentMonthBreakEvenPnl
+        : computeMonthlyPnlAndBreakEven({
+            monthKey: pnlMonthKey,
+            todayIso,
+            orders,
+            creditNotes,
+            expenses,
+            purchases,
+            products,
+            vatMode: activeTenant?.vat_mode || 'exclusive',
+            vatRate: activeTenant?.vat_rate ?? 0,
+            workingDays: effectiveWorkingDays,
+            fixedOverheadOverride: effectiveFixedOverride,
+            decimals: dec,
+          }),
+    [
+      pnlMonthKey,
+      todayIso,
+      currentMonthBreakEvenPnl,
+      orders,
+      creditNotes,
+      expenses,
+      purchases,
+      products,
+      activeTenant?.vat_mode,
+      activeTenant?.vat_rate,
+      effectiveWorkingDays,
+      effectiveFixedOverride,
+      dec,
+    ]
+  );
 
   const kpis = useMemo(
     () =>
@@ -981,6 +1063,19 @@ export function ManagementPage() {
         </div>
       </div>
 
+      {/* Daily & Monthly Break-Even Point Card */}
+      <BreakEvenDashboardCard
+        tenant={activeTenant}
+        breakEven={currentMonthBreakEvenPnl.breakEven}
+        canEditConfig={isSuperAdmin || activeStaff?.role === 'owner'}
+        canOpenExpenses={canOpenExpenses}
+        onOpenPnlTab={() => setSubTab('pnl')}
+        onPreviewConfigChange={(days, fixedBudget) => {
+          setPreviewWorkingDays(days);
+          setPreviewFixedOverride(fixedBudget);
+        }}
+      />
+
       {/* Zero-Dependency Lightweight Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-7 bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 space-y-3">
@@ -1078,6 +1173,13 @@ export function ManagementPage() {
           className={`segmented-item ${subTab === 'breakdown' ? 'is-active' : ''}`}
         >
           📈 هندسة المنيو وأرباح الأصناف
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('pnl')}
+          className={`segmented-item ${subTab === 'pnl' ? 'is-active' : ''}`}
+        >
+          📑 الأرباح والخسائر الشهري (P&amp;L)
         </button>
         <button
           type="button"
@@ -1226,7 +1328,18 @@ export function ManagementPage() {
         </div>
       )}
 
-      {/* TAB 2: Categories, Peak Time Slots & Cashiers */}
+      {/* TAB 2: Official Monthly P&L Income Statement */}
+      {subTab === 'pnl' && (
+        <MonthlyPnlReportTab
+          tenant={activeTenant}
+          branch={activeBranch}
+          pnl={selectedMonthPnl}
+          monthKey={pnlMonthKey}
+          onChangeMonthKey={setPnlMonthKey}
+        />
+      )}
+
+      {/* TAB 3: Categories, Peak Time Slots & Cashiers */}
       {subTab === 'insights' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

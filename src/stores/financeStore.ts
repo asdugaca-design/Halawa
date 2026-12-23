@@ -5,6 +5,7 @@ import type {
   CustomerPayment,
   CustomerPaymentMethod,
   Expense,
+  ExpenseCostType,
   Product,
   Purchase,
   PurchaseItem,
@@ -15,6 +16,7 @@ import type {
 } from '../contracts/types';
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { generateUuidV4 } from '../services/crypto';
+import { inferExpenseCostType } from '../services/financialAnalysis';
 import { buildSequentialNumber } from '../services/formatters';
 import { calculateTaxBreakdown, roundMoney } from '../services/mathEngine';
 import { useCatalogStore } from './catalogStore';
@@ -99,6 +101,7 @@ interface FinanceState {
     branchId: string;
     title: string;
     category: string;
+    cost_type?: ExpenseCostType;
     amount: number;
     expense_date: string;
     notes: string;
@@ -810,6 +813,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     branchId,
     title,
     category,
+    cost_type,
     amount,
     expense_date,
     notes,
@@ -820,6 +824,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       throw new Error('⚠️ أدخل مبلغ مصروف صحيحاً أكبر من صفر');
     }
     const minUnit = decimals === 0 ? 1 : Number((1 / Math.pow(10, decimals)).toFixed(decimals));
+    const resolvedCostType = inferExpenseCostType(category, cost_type ?? existing?.cost_type);
     const record: Expense = {
       id: id || generateUuidV4(),
       client_event_id: existing?.client_event_id || generateUuidV4(),
@@ -827,6 +832,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       branch_id: branchId,
       title: title.trim(),
       category,
+      cost_type: resolvedCostType,
       amount: roundMoney(Math.max(minUnit, amount), decimals),
       expense_date,
       notes: notes.trim(),

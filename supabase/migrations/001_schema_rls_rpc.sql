@@ -598,12 +598,14 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
   title text NOT NULL,
   category text NOT NULL DEFAULT 'تشغيلية',
+  cost_type text NOT NULL DEFAULT 'variable' CHECK (cost_type IN ('fixed', 'variable')),
   amount numeric(12, 3) NOT NULL CHECK (amount > 0),
   expense_date date NOT NULL DEFAULT current_date,
   notes text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS expenses_tenant_date_idx ON public.expenses (tenant_id, expense_date DESC);
+CREATE INDEX IF NOT EXISTS expenses_tenant_cost_type_date_idx ON public.expenses (tenant_id, cost_type, expense_date DESC);
 
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

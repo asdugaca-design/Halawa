@@ -10,6 +10,7 @@
 2. من لوحة **SQL Editor** نفّذ ملفات الترحيل بالترتيب (آمنة تماماً لإعادة التشغيل عند أي تحديث):
    - `supabase/migrations/001_schema_rls_rpc.sql` (يشمل جميع الجداول الأساسية، الفهارس، سياسات RLS، دوال RPC الذرية، التسجيل الذاتي `/signup`، Realtime، حاوية الصور `tenant-assets`، ومصفوفة الباقات `plan_matrix`).
    - `supabase/migrations/002_wholesale_credit_accounts.sql` (أسعار الجملة، البيع بالآجل، حدود الائتمان، وجدول تحصيلات العملاء `customer_payments` مع سياسات RLS وتحديث `process_pos_sale`).
+   - `supabase/migrations/003_expenses_cost_type.sql` (تصنيف المصروفات `ثابت / متغير` لحساب نقطة التعادل اليومية والشهرية وقائمة الأرباح والخسائر الشهرية P&L).
 3. فعّل **Realtime** من Database → Replication للجداول التشغيلية:
    - `orders`, `kds_tickets`, `qr_pending_orders`, `waiter_calls`, `public_order_status`, `table_tabs`
 4. من **Connect** أو **Project Settings → API** انسخ:
