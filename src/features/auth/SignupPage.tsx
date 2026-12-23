@@ -102,7 +102,7 @@ export function SignupPage() {
   const cloudReady = isSupabaseConfigured();
   const selectedCurrency = CURRENCY_MAP[currencyCode] || CURRENCY_MAP.SAR;
   const originHost =
-    typeof window !== 'undefined' ? window.location.origin : 'https://pos-coffe.pages.dev';
+    typeof window !== 'undefined' ? window.location.origin : '';
 
   // Live debounced phone availability check (Phone = Username)
   useEffect(() => {

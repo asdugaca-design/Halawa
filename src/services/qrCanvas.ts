@@ -154,7 +154,7 @@ export async function renderStyledQrCanvas(params: {
   preloadedLogoImg?: HTMLImageElement | null;
 }): Promise<HTMLCanvasElement> {
   const { cfg, tenant, size = 360 } = params;
-  const safeUrl = String(params.url || '').trim() || 'https://pos-coffe.pages.dev/';
+  const safeUrl = String(params.url || '').trim() || (typeof window !== 'undefined' ? window.location.origin + '/' : '/');
   const QR = await import('qrcode');
   const qr = QR.create(safeUrl, {
     errorCorrectionLevel: cfg.centerLogo !== 'none' ? 'H' : 'M',
