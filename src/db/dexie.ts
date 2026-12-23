@@ -497,13 +497,14 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
 
     const existingDemoTenant = await db.tenants.get(DEMO_IDS.TENANT_ALASALAH);
     const sweetsMigrated = await db.app_meta.get('demo_sweets_no_tables_v3');
+    const b2bSeeded = await db.app_meta.get('demo_sweets_b2b_ledger_v4');
     const needsLegacyDemoUpgrade =
       Boolean(existingDemoTenant) &&
       !sweetsMigrated &&
       (existingDemoTenant?.name_ar === 'مطعم ومقهى الأصالة' ||
         existingDemoTenant?.business_type === 'مطعم وكافيه' ||
         !existingDemoTenant?.menu_design?.disableTables);
-    if (existingDemoTenant && !needsLegacyDemoUpgrade) return;
+    if (existingDemoTenant && !needsLegacyDemoUpgrade && b2bSeeded) return;
 
     // Avoid Dexie `&slug` ConstraintError if a real production tenant already owns 'alasalah' or 'rashfa'
     const conflictAlasalah = await db.tenants.where('slug').equals('alasalah').first();
@@ -1103,8 +1104,8 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
     ];
 
     const suppliers: Supplier[] = [
-      { id: DEMO_IDS.SUP_1, tenant_id: DEMO_IDS.TENANT_ALASALAH, name: 'شركة الشام للمكسرات والفستق الحلبي', phone: '0501234567', vat_number: '300145678900003', notes: 'توريد مكسرات وسمن بلدي يومياً', created_at: nowIso },
-      { id: DEMO_IDS.SUP_2, tenant_id: DEMO_IDS.TENANT_ALASALAH, name: 'مؤسسة الإتقان لعلب وصواني الحلويات', phone: '0559876543', vat_number: '310987654300003', notes: 'سداد خلال 14 يوماً', created_at: nowIso },
+      { id: DEMO_IDS.SUP_1, tenant_id: DEMO_IDS.TENANT_ALASALAH, name: 'شركة الشام للمكسرات والفستق الحلبي', phone: '0501234567', vat_number: '300145678900003', opening_balance: 350, payment_terms_days: 14, credit_limit: 15000, notes: 'توريد مكسرات وسمن بلدي يومياً', created_at: nowIso },
+      { id: DEMO_IDS.SUP_2, tenant_id: DEMO_IDS.TENANT_ALASALAH, name: 'مؤسسة الإتقان لعلب وصواني الحلويات', phone: '0559876543', vat_number: '310987654300003', opening_balance: 0, payment_terms_days: 21, credit_limit: 10000, notes: 'سداد خلال 21 يوماً', created_at: nowIso },
     ];
 
     const todayStr = toLocalDateIso(now);
@@ -1165,6 +1166,228 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
       },
     ];
 
+    const dueIn7 = toLocalDateIso(now + 86400000 * 7);
+    const past20 = toLocalDateIso(now - 86400000 * 20);
+    const past5 = toLocalDateIso(now - 86400000 * 5);
+
+    const b2bCustomers = [
+      {
+        id: '99999999-9999-4999-8999-999999999101',
+        tenant_id: DEMO_IDS.TENANT_ALASALAH,
+        name: 'محلات قصر الضيافة للحلويات',
+        phone: '0504441122',
+        customer_type: 'wholesale' as const,
+        credit_enabled: true,
+        credit_limit: 8000,
+        payment_terms_days: 15,
+        opening_balance: 400,
+        vat_number: '310444112200003',
+        notes: 'توريد صواني بقلاوة وكنافة كل سبت وثلاثاء',
+        loyalty_points: 120,
+        redeemed_points: 0,
+        total_spent: 1850,
+        visits_count: 6,
+        last_order_at: new Date(now - 86400000 * 2).toISOString(),
+        created_at: new Date(now - 86400000 * 40).toISOString(),
+      },
+      {
+        id: '99999999-9999-4999-8999-999999999102',
+        tenant_id: DEMO_IDS.TENANT_ALASALAH,
+        name: 'كافيه ومخبز روعة',
+        phone: '0553338899',
+        customer_type: 'wholesale' as const,
+        credit_enabled: true,
+        credit_limit: 5000,
+        payment_terms_days: 14,
+        opening_balance: 0,
+        vat_number: '310333889900003',
+        notes: 'توريد بسبوسة ومعمول يومي',
+        loyalty_points: 80,
+        redeemed_points: 0,
+        total_spent: 920,
+        visits_count: 4,
+        last_order_at: nowIso,
+        created_at: new Date(now - 86400000 * 25).toISOString(),
+      },
+    ];
+
+    const b2bCreditOrders: Order[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999201',
+        client_event_id: '99999999-9999-4999-8999-999999999211',
+        tenant_id: DEMO_IDS.TENANT_ALASALAH,
+        branch_id: DEMO_IDS.BRANCH_MAIN_1,
+        shift_id: DEMO_IDS.SHIFT_1,
+        invoice_number: 'INV-1002',
+        pager_number: '',
+        source: 'POS',
+        order_type: 'takeaway',
+        table_number: '',
+        customer_id: b2bCustomers[0].id,
+        customer_name: b2bCustomers[0].name,
+        customer_phone: b2bCustomers[0].phone,
+        pricing_tier: 'wholesale',
+        notes: 'توريد جملة أسبوعي — آجل',
+        items: [
+          {
+            cart_key: `${DEMO_IDS.PROD_1}_ws`,
+            product_id: DEMO_IDS.PROD_1,
+            name_ar: 'بقلاوة فستق ملكي (500 جم)',
+            name_en: 'Royal Pistachio Baklava (500g)',
+            emoji: '🥮',
+            qty: 20,
+            unit_price: 28,
+            unit_cost: 14.5,
+            modifiers: [],
+            removals: [],
+            item_note: '',
+          },
+        ],
+        subtotal: 560,
+        discount_amount: 0,
+        coupon_code: null,
+        loyalty_points_redeemed: 0,
+        vat_amount: 84,
+        vat_mode: 'exclusive',
+        total: 644,
+        total_cost: 290,
+        payment_method: 'credit',
+        cash_paid: 0,
+        card_paid: 0,
+        credit_amount: 644,
+        due_date: past5,
+        cash_received: 0,
+        cash_change: 0,
+        cashier_staff_id: DEMO_IDS.STAFF_OWNER_1,
+        cashier_name: 'المدير العام (المالك)',
+        zatca_icv: null,
+        zatca_uuid: null,
+        zatca_hash: null,
+        zatca_pih: null,
+        zatca_status: 'pending_report',
+        created_at: new Date(now - 86400000 * 20).toISOString(),
+      },
+      {
+        id: '99999999-9999-4999-8999-999999999202',
+        client_event_id: '99999999-9999-4999-8999-999999999212',
+        tenant_id: DEMO_IDS.TENANT_ALASALAH,
+        branch_id: DEMO_IDS.BRANCH_MAIN_1,
+        shift_id: DEMO_IDS.SHIFT_1,
+        invoice_number: 'INV-1003',
+        pager_number: '',
+        source: 'POS',
+        order_type: 'takeaway',
+        table_number: '',
+        customer_id: b2bCustomers[1].id,
+        customer_name: b2bCustomers[1].name,
+        customer_phone: b2bCustomers[1].phone,
+        pricing_tier: 'wholesale',
+        notes: 'توريد كافيه ومخبز روعة',
+        items: [
+          {
+            cart_key: `${DEMO_IDS.PROD_2}_ws`,
+            product_id: DEMO_IDS.PROD_2,
+            name_ar: 'كنافة نابلسية بالجبن',
+            name_en: 'Nabulsi Cheese Kunafa',
+            emoji: '🍮',
+            qty: 15,
+            unit_price: 22,
+            unit_cost: 10.5,
+            modifiers: [],
+            removals: [],
+            item_note: '',
+          },
+        ],
+        subtotal: 330,
+        discount_amount: 0,
+        coupon_code: null,
+        loyalty_points_redeemed: 0,
+        vat_amount: 49.5,
+        vat_mode: 'exclusive',
+        total: 379.5,
+        total_cost: 157.5,
+        payment_method: 'credit',
+        cash_paid: 100,
+        card_paid: 0,
+        credit_amount: 279.5,
+        due_date: dueIn7,
+        cash_received: 100,
+        cash_change: 0,
+        cashier_staff_id: DEMO_IDS.STAFF_OWNER_1,
+        cashier_name: 'المدير العام (المالك)',
+        zatca_icv: null,
+        zatca_uuid: null,
+        zatca_hash: null,
+        zatca_pih: null,
+        zatca_status: 'pending_report',
+        created_at: new Date(now - 86400000 * 3).toISOString(),
+      },
+    ];
+
+    const b2bCustomerPayments = [
+      {
+        id: '99999999-9999-4999-8999-999999999301',
+        client_event_id: '99999999-9999-4999-8999-999999999311',
+        tenant_id: DEMO_IDS.TENANT_ALASALAH,
+        branch_id: DEMO_IDS.BRANCH_MAIN_1,
+        shift_id: null,
+        customer_id: b2bCustomers[0].id,
+        customer_name: b2bCustomers[0].name,
+        customer_phone: b2bCustomers[0].phone,
+        amount: 300,
+        method: 'transfer' as const,
+        payment_date: toLocalDateIso(now - 86400000 * 2),
+        reference_note: 'حوالة بنكية — دفعة على الحساب',
+        actor_staff_id: DEMO_IDS.STAFF_OWNER_1,
+        actor_name: 'المدير العام (المالك)',
+        created_at: new Date(now - 86400000 * 2).toISOString(),
+      },
+    ];
+
+    const b2bCreditPurchase: Purchase = {
+      id: '99999999-9999-4999-8999-999999999401',
+      client_event_id: '99999999-9999-4999-8999-999999999411',
+      tenant_id: DEMO_IDS.TENANT_ALASALAH,
+      branch_id: DEMO_IDS.BRANCH_MAIN_1,
+      reference_number: 'PUR-1002',
+      purchase_date: past20,
+      due_date: past5,
+      supplier_id: DEMO_IDS.SUP_2,
+      supplier_name: 'مؤسسة الإتقان لعلب وصواني الحلويات',
+      category: 'تغليف ومستهلكات',
+      vat_mode: 'exclusive',
+      vat_rate: 15,
+      items: [
+        {
+          name: 'علبة حلويات فاخرة (500 جم)',
+          unit: 'حبة',
+          qty: 300,
+          unit_cost: 1.2,
+          line_total: 360,
+          linked_material_id: DEMO_IDS.MAT_CUP,
+          linked_product_id: null,
+          update_product_cost: false,
+        },
+      ],
+      subtotal: 360,
+      vat_amount: 54,
+      total: 414,
+      paid_amount: 150,
+      remaining_amount: 264,
+      payment_status: 'partial',
+      payments: [
+        {
+          id: 'pay_b2b_1',
+          date: past20,
+          amount: 150,
+          method: 'transfer',
+          note: 'دفعة مقدمة مع الطلب',
+        },
+      ],
+      notes: 'توريد علب وتغليف شهري للمعمل (آجل)',
+      created_at: new Date(now - 86400000 * 20).toISOString(),
+    };
+
     await db.transaction(
       'rw',
       [
@@ -1177,6 +1400,8 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         db.product_recipes,
         db.shifts,
         db.orders,
+        db.customers,
+        db.customer_payments,
         db.suppliers,
         db.purchases,
         db.expenses,
@@ -1184,54 +1409,63 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         db.app_meta,
       ],
       async () => {
-        await db.tenants.bulkPut(tenants);
-        await db.branches.bulkPut(branches);
-        await db.staff_members.bulkPut(staff);
-        await db.categories.bulkPut(categories);
-        await db.raw_materials.bulkPut(rawMaterials);
-        await db.products.bulkPut(products);
-        if (needsLegacyDemoUpgrade) {
-          // Clear old burger recipes & replace legacy seeded burger sample order/purchase
-          await db.product_recipes.where('tenant_id').equals(DEMO_IDS.TENANT_ALASALAH).delete();
-          const legacyOrders = await db.orders
-            .where('tenant_id')
-            .equals(DEMO_IDS.TENANT_ALASALAH)
-            .toArray();
-          const oldSeedOrder = legacyOrders.find(
-            (o) =>
-              o.invoice_number === 'INV-1001' &&
-              o.items.some((i) => /برجر|بطاطس/.test(i.name_ar))
-          );
-          if (oldSeedOrder) {
-            await db.orders.delete(oldSeedOrder.id);
-            await db.orders.put({
-              ...sampleOrders[0],
-              shift_id: oldSeedOrder.shift_id || sampleOrders[0].shift_id,
-            });
+        if (!existingDemoTenant || needsLegacyDemoUpgrade) {
+          await db.tenants.bulkPut(tenants);
+          await db.branches.bulkPut(branches);
+          await db.staff_members.bulkPut(staff);
+          await db.categories.bulkPut(categories);
+          await db.raw_materials.bulkPut(rawMaterials);
+          await db.products.bulkPut(products);
+          if (needsLegacyDemoUpgrade) {
+            await db.product_recipes.where('tenant_id').equals(DEMO_IDS.TENANT_ALASALAH).delete();
+            const legacyOrders = await db.orders
+              .where('tenant_id')
+              .equals(DEMO_IDS.TENANT_ALASALAH)
+              .toArray();
+            const oldSeedOrder = legacyOrders.find(
+              (o) =>
+                o.invoice_number === 'INV-1001' &&
+                o.items.some((i) => /برجر|بطاطس/.test(i.name_ar))
+            );
+            if (oldSeedOrder) {
+              await db.orders.delete(oldSeedOrder.id);
+              await db.orders.put({
+                ...sampleOrders[0],
+                shift_id: oldSeedOrder.shift_id || sampleOrders[0].shift_id,
+              });
+            }
+            const legacyPurchases = await db.purchases
+              .where('tenant_id')
+              .equals(DEMO_IDS.TENANT_ALASALAH)
+              .toArray();
+            const oldSeedPurchase = legacyPurchases.find(
+              (p) =>
+                p.reference_number === 'PUR-1001' &&
+                p.items.some((i) => /لحم أنجوس/.test(i.name))
+            );
+            if (oldSeedPurchase) {
+              await db.purchases.delete(oldSeedPurchase.id);
+              await db.purchases.put(purchases[0]);
+            }
           }
-          const legacyPurchases = await db.purchases
-            .where('tenant_id')
-            .equals(DEMO_IDS.TENANT_ALASALAH)
-            .toArray();
-          const oldSeedPurchase = legacyPurchases.find(
-            (p) =>
-              p.reference_number === 'PUR-1001' &&
-              p.items.some((i) => /لحم أنجوس/.test(i.name))
-          );
-          if (oldSeedPurchase) {
-            await db.purchases.delete(oldSeedPurchase.id);
-            await db.purchases.put(purchases[0]);
+          await db.product_recipes.bulkPut(recipes);
+          if (!needsLegacyDemoUpgrade) {
+            await db.shifts.put(shift1);
+            await db.orders.bulkPut(sampleOrders);
+            await db.purchases.bulkPut(purchases);
+            await db.expenses.bulkPut(expenses);
           }
+          await db.suppliers.bulkPut(suppliers);
+          await db.coupons.bulkPut(coupons);
         }
-        await db.product_recipes.bulkPut(recipes);
-        if (!needsLegacyDemoUpgrade) {
-          await db.shifts.put(shift1);
-          await db.orders.bulkPut(sampleOrders);
-          await db.purchases.bulkPut(purchases);
-          await db.expenses.bulkPut(expenses);
+        if (!b2bSeeded) {
+          await db.customers.bulkPut(b2bCustomers);
+          await db.orders.bulkPut(b2bCreditOrders);
+          await db.customer_payments.bulkPut(b2bCustomerPayments);
+          await db.suppliers.bulkPut(suppliers);
+          await db.purchases.put(b2bCreditPurchase);
+          await db.app_meta.put({ key: 'demo_sweets_b2b_ledger_v4', value: true });
         }
-        await db.suppliers.bulkPut(suppliers);
-        await db.coupons.bulkPut(coupons);
         await db.app_meta.put({ key: 'demo_sweets_catalog_v2', value: true });
         await db.app_meta.put({ key: 'demo_sweets_no_tables_v3', value: true });
         // Never overwrite customized Super Admin local config when re-seeding demo tenants

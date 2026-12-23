@@ -179,7 +179,7 @@ describe('Batch 2: Wholesale Pricing, Credit Sales (AR), Credit Limits & Shift C
       useFinanceStore.getState().customerPayments
     );
     expect(afterSaleMetrics.expected_cash).toBe(Number((beforeMetrics.expected_cash + 20).toFixed(2)));
-    expect(afterSaleMetrics.credit_sales).toBe(expectedCreditPortion);
+    expect(Number(((afterSaleMetrics.credit_sales ?? 0) - (beforeMetrics.credit_sales ?? 0)).toFixed(2))).toBe(expectedCreditPortion);
 
     // Deleting a customer with outstanding balance must be blocked
     const delBlocked = await useCatalogStore.getState().deleteCustomer(shop.id, tenant.id);

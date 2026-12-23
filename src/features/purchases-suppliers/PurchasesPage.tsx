@@ -38,6 +38,10 @@ import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { AccountStatementModal } from '../ai-assistant/AccountStatementModal';
+import {
+  AccountingVoucherModal,
+  type AccountingVoucherData,
+} from '../management/AccountingVoucherModal';
 import { PurchaseOcrModal } from './PurchaseOcrModal';
 
 const PURCHASE_CATEGORIES = [
@@ -126,6 +130,7 @@ export function PurchasesPage() {
 
   // Supplier Account Statement & Bulk FIFO Payment Voucher Modals
   const [statementDoc, setStatementDoc] = useState<AccountStatementDocument | null>(null);
+  const [voucherData, setVoucherData] = useState<AccountingVoucherData | null>(null);
   const [bulkPaySupplier, setBulkPaySupplier] = useState<Supplier | null>(null);
   const [bulkPayAmount, setBulkPayAmount] = useState('');
   const [bulkPayMethod, setBulkPayMethod] = useState<'cash' | 'transfer' | 'card'>('transfer');
@@ -1845,6 +1850,27 @@ export function PurchasesPage() {
                     allowFallbackToWaMe: false,
                   });
                 }
+                const prevBal = computeSupplierBalanceSummary({
+                  supplier: bulkPaySupplier,
+                  purchases,
+                  decimals: dec,
+                  todayIso,
+                }).currentBalance;
+                setVoucherData({
+                  type: 'payment',
+                  voucherNumber: `PAY-${Date.now().toString().slice(-6)}`,
+                  date: bulkPayDate,
+                  partyName: bulkPaySupplier.name,
+                  partyPhone: bulkPaySupplier.phone,
+                  partyVat: bulkPaySupplier.vat_number,
+                  amount: res.totalAllocated,
+                  method: bulkPayMethod,
+                  affectedRefs: res.affectedReferences,
+                  previousBalance: prevBal,
+                  newBalance: updatedSummary.currentBalance,
+                  note: bulkPayNote,
+                  actorName: activeStaff?.name || 'مالك النظام',
+                });
                 setBulkPaySupplier(null);
               } finally {
                 setSavingBulkPay(false);
@@ -1924,6 +1950,14 @@ export function PurchasesPage() {
         open={Boolean(statementDoc)}
         onClose={() => setStatementDoc(null)}
         statement={statementDoc}
+      />
+
+      <AccountingVoucherModal
+        open={Boolean(voucherData)}
+        onClose={() => setVoucherData(null)}
+        tenant={activeTenant}
+        branchName={activeBranch?.name}
+        voucher={voucherData}
       />
 
       {/* BOM Cost Drift Alert Modal — warns owner when rising material prices squeeze product margins */}

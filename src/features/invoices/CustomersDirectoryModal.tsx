@@ -42,6 +42,10 @@ import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { AccountStatementModal } from '../ai-assistant/AccountStatementModal';
+import {
+  AccountingVoucherModal,
+  type AccountingVoucherData,
+} from '../management/AccountingVoucherModal';
 import { CustomerWalletModal } from '../menu/CustomerWalletModal';
 
 interface CustomersDirectoryModalProps {
@@ -110,6 +114,7 @@ export function CustomersDirectoryModal({
 
   const [walletPreviewCustomer, setWalletPreviewCustomer] = useState<MergedCustomerRow | null>(null);
   const [statementDoc, setStatementDoc] = useState<AccountStatementDocument | null>(null);
+  const [voucherData, setVoucherData] = useState<AccountingVoucherData | null>(null);
 
   // Add / Edit Customer Form state
   const [formOpen, setFormOpen] = useState(false);
@@ -440,6 +445,21 @@ export function CustomersDirectoryModal({
         tenant.id
       );
       showToast(`✅ تم تسجيل سند قبض بمبلغ ${fmt(amt)} للعميل ${paymentTargetRow.name}`, 'forest');
+      const prevBal = paymentTargetRow.summary.currentBalance;
+      setVoucherData({
+        type: 'receipt',
+        voucherNumber: `RCV-${(res.payment?.id || Date.now().toString()).slice(0, 8).toUpperCase()}`,
+        date: payDate,
+        partyName: paymentTargetRow.name,
+        partyPhone: paymentTargetRow.phone,
+        partyVat: paymentTargetRow.customerRecord?.vat_number,
+        amount: amt,
+        method: payMethod,
+        previousBalance: prevBal,
+        newBalance: roundMoney(Math.max(0, prevBal - amt), dec),
+        note: payNote,
+        actorName: activeStaff?.name || 'مالك النظام',
+      });
       setPaymentTargetRow(null);
     } finally {
       setSavingPayment(false);
@@ -1355,6 +1375,29 @@ export function CustomersDirectoryModal({
                           <p className="text-[10px] text-gray-500 truncate">{p.reference_note}</p>
                         )}
                       </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVoucherData({
+                              type: 'receipt',
+                              voucherNumber: `RCV-${p.id.slice(0, 8).toUpperCase()}`,
+                              date: p.payment_date,
+                              partyName: paymentTargetRow.name,
+                              partyPhone: paymentTargetRow.phone,
+                              partyVat: paymentTargetRow.customerRecord?.vat_number,
+                              amount: p.amount,
+                              method: p.method,
+                              note: p.reference_note,
+                              actorName: p.actor_name,
+                            })
+                          }
+                          className="btn btn-soft btn-icon-sm"
+                          title="طباعة سند القبض"
+                          aria-label={`طباعة سند قبض ${fmt(p.amount)}`}
+                        >
+                          🖨️
+                        </button>
                       {canDeletePayments && (
                         <button
                           type="button"
@@ -1376,6 +1419,7 @@ export function CustomersDirectoryModal({
                           🗑️
                         </button>
                       )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1390,6 +1434,14 @@ export function CustomersDirectoryModal({
         open={Boolean(statementDoc)}
         onClose={() => setStatementDoc(null)}
         statement={statementDoc}
+      />
+
+      <AccountingVoucherModal
+        open={Boolean(voucherData)}
+        onClose={() => setVoucherData(null)}
+        tenant={tenant}
+        branchName={branch?.name}
+        voucher={voucherData}
       />
 
       {walletPreviewCustomer && (
