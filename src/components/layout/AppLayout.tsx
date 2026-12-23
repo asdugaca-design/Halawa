@@ -702,7 +702,7 @@ export function AppLayout() {
                     key={tab.to}
                     to={tab.to}
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1 h-9 px-1.5 xl:px-2.5 2xl:px-3 rounded-xl text-[11px] xl:text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
+                      `inline-flex items-center gap-1 h-9 px-1.5 xl:px-2 2xl:px-3 rounded-xl text-[11px] xl:text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors ${
                         isActive
                           ? 'bg-forest text-white'
                           : 'text-gray-600 hover:bg-gray-100'

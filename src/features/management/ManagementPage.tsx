@@ -1103,12 +1103,16 @@ export function ManagementPage() {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-white">صافي الربح النهائي</span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-white/20">
+            <span dir="ltr" className="inline-block px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-white/20">
               {kpis.profitMarginPct}%
             </span>
           </div>
-          <p className="text-xl font-extrabold mt-1">{fmt(kpis.netProfit)}</p>
-          <p className="text-[11px] text-white mt-0.5">المبيعات − COGS − المصروفات</p>
+          <p className="text-xl font-extrabold mt-1">
+            <span dir="ltr" className="inline-block">
+              {fmt(kpis.netProfit)}
+            </span>
+          </p>
+          <p className="text-[11px] text-white mt-0.5">المبيعات − COGS − المصروفات − الهالك</p>
         </div>
       </div>
 
@@ -1133,7 +1137,11 @@ export function ManagementPage() {
           <span className="text-xs font-extrabold text-gray-700 block">
             🏛️ صافي الإقرار الضريبي التقديري (VAT)
           </span>
-          <p className="text-lg font-extrabold text-amber-700">{fmt(kpis.netVatDue)}</p>
+          <p className="text-lg font-extrabold text-amber-700">
+            <span dir="ltr" className="inline-block">
+              {fmt(kpis.netVatDue)}
+            </span>
+          </p>
           <p className="text-[11px] text-gray-500">
             مخرجات: {fmt(kpis.outputVat)} − مدخلات: {fmt(kpis.inputVat)}
           </p>
@@ -1143,7 +1151,11 @@ export function ManagementPage() {
           <span className="text-xs font-extrabold text-gray-700 block">
             💵 التدفق النقدي التشغيلي الفعلي
           </span>
-          <p className="text-lg font-extrabold text-forest">{fmt(kpis.netOperatingCashflow)}</p>
+          <p className="text-lg font-extrabold text-forest">
+            <span dir="ltr" className="inline-block">
+              {fmt(kpis.netOperatingCashflow)}
+            </span>
+          </p>
           <p className="text-[11px] text-gray-500">
             التحصيلات − دفعات المشتريات − المصروفات
           </p>
