@@ -509,7 +509,7 @@ export function InvoicesPage() {
             <span>سجل الفواتير والعملاء</span>
           </h1>
           <p className="text-xs text-gray-500">
-            بحث فوري برقم الفاتورة، اسم العميل، الجوال، أو البيجر مع طباعة وإصدار مرتجع وتصدير Excel
+            بحث فوري برقم الفاتورة، اسم العميل، الجوال، أو الصنف مع الطباعة والمرتجع وتصدير إكسل
           </p>
         </div>
 
@@ -539,7 +539,7 @@ export function InvoicesPage() {
 
           <button type="button" onClick={handleExportCsv} className="btn btn-secondary btn-md">
             <span>⬇️</span>
-            <span>تصدير Excel</span>
+            <span>تصدير إكسل</span>
           </button>
         </div>
       </div>
@@ -611,7 +611,7 @@ export function InvoicesPage() {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="ابحث برقم الفاتورة، اسم العميل، رقم الجوال، البيجر، أو الصنف..."
+                placeholder="ابحث برقم الفاتورة، اسم العميل، رقم الجوال، أو الصنف..."
                 className="w-full h-10 pr-10 pl-3.5 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
               />
             </div>

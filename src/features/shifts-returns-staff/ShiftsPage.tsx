@@ -578,7 +578,7 @@ export function ShiftsPage() {
             <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-extrabold text-base text-gray-900">
-                  📜 سجل الورديات وتقارير الإغلاق (Z-Reports)
+                  📜 سجل الورديات وتقارير إغلاق الصندوق
                 </h3>
                 <p className="text-xs text-gray-500">
                   يُحفظ سجل كل وردية مع العهدة الافتتاحية، المبيعات النقدية والشبكة، المرتجعات، والعجز أو الزيادة
@@ -593,7 +593,7 @@ export function ShiftsPage() {
                   onClick={handleExportShifts}
                   className="btn btn-soft btn-sm"
                 >
-                  ⬇️ تصدير Excel
+                  ⬇️ تصدير إكسل
                 </button>
               </div>
             </div>
@@ -605,11 +605,11 @@ export function ShiftsPage() {
                     <th className="py-3 px-4">رقم الوردية</th>
                     <th className="py-3 px-3">الكاشير / الفتح والإغلاق</th>
                     <th className="py-3 px-3">العهدة الافتتاحية</th>
-                    <th className="py-3 px-3">مبيعات نقدي / شبكة</th>
+                    <th className="py-3 px-3">مبيعات كاش / مدى</th>
                     <th className="py-3 px-3">المتوقع بالصندوق</th>
                     <th className="py-3 px-3">الجرد الفعلي</th>
                     <th className="py-3 px-3 text-center">العجز / الزيادة</th>
-                    <th className="py-3 px-4 text-center">تقرير Z</th>
+                    <th className="py-3 px-4 text-center">تقرير الإغلاق</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs sm:text-sm">

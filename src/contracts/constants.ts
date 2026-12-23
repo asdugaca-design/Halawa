@@ -74,19 +74,19 @@ export interface FeatureCatalogItem {
 }
 
 export const SAAS_FEATURE_CATALOG: readonly FeatureCatalogItem[] = [
-  { key: 'qrMenu', icon: '📱', name: 'منيو الزبون التفاعلي (QR)', minPlan: 'free' },
-  { key: 'menuDesigner', icon: '🎨', name: 'استوديو تصميم المنيو وطباعة PDF', minPlan: 'basic' },
-  { key: 'kdsPager', icon: '👨‍🍳', name: 'شاشة التحضير المباشرة (KDS)', minPlan: 'basic' },
-  { key: 'inventoryBom', icon: '📦', name: 'المخزون والوصفات (BOM) والنواقص', minPlan: 'pro' },
+  { key: 'qrMenu', icon: '📱', name: 'المنيو الإلكتروني بالباركود', minPlan: 'free' },
+  { key: 'menuDesigner', icon: '🎨', name: 'تصميم المنيو وطباعته PDF', minPlan: 'basic' },
+  { key: 'kdsPager', icon: '🧁', name: 'شاشة تحضير المعمل المباشرة', minPlan: 'basic' },
+  { key: 'inventoryBom', icon: '📦', name: 'مخزون المواد الخام والمقادير والنواقص', minPlan: 'pro' },
   { key: 'purchases', icon: '🛒', name: 'المشتريات والموردون والذمم الآجلة', minPlan: 'basic' },
   { key: 'expenses', icon: '💸', name: 'المصروفات التشغيلية', minPlan: 'free' },
-  { key: 'shiftsReturns', icon: '🔐', name: 'الورديات (Z-Report) والمرتجعات', minPlan: 'free' },
-  { key: 'couponsLoyalty', icon: '🎟️', name: 'أكواد الخصم (الكوبونات) ونقاط الولاء', minPlan: 'pro' },
-  { key: 'walletPass', icon: '💳', name: 'بطاقة المحفظة وإشعار القرب (Wallet & GPS)', minPlan: 'pro' },
-  { key: 'feedbacks', icon: '⭐', name: 'تقييمات وملاحظات الزبائن (CSAT)', minPlan: 'basic' },
-  { key: 'cloudZatca', icon: '☁️', name: 'المزامنة السحابية (Supabase) و ZATCA Phase 2', minPlan: 'pro' },
-  { key: 'escPos', icon: '🖨️', name: 'الطباعة الحرارية المباشرة (ESC/POS)', minPlan: 'pro' },
-  { key: 'aiAssistant', icon: '✨', name: 'المساعد الذكي وماسح الفواتير (AI & OCR)', minPlan: 'enterprise' },
+  { key: 'shiftsReturns', icon: '🔐', name: 'الصندوق والورديات والمرتجعات', minPlan: 'free' },
+  { key: 'couponsLoyalty', icon: '🎟️', name: 'أكواد الخصم ونقاط الولاء', minPlan: 'pro' },
+  { key: 'walletPass', icon: '💳', name: 'بطاقة الولاء الرقمية للجوال', minPlan: 'pro' },
+  { key: 'feedbacks', icon: '⭐', name: 'تقييمات وملاحظات العملاء', minPlan: 'basic' },
+  { key: 'cloudZatca', icon: '🏛️', name: 'المزامنة السحابية والفوترة الإلكترونية (هيئة الزكاة)', minPlan: 'pro' },
+  { key: 'escPos', icon: '🖨️', name: 'الطباعة الحرارية المباشرة للطابعات', minPlan: 'pro' },
+  { key: 'aiAssistant', icon: '✨', name: 'المساعد الذكي وتصوير فواتير المشتريات', minPlan: 'enterprise' },
 ] as const;
 
 export interface PlanDefinition {
@@ -205,7 +205,7 @@ export interface StaffPermissions {
 
 export const PERMISSION_LABELS_AR: Record<keyof StaffPermissions, string> = {
   canSell: 'البيع في الكاشير',
-  canViewKds: 'شاشة التحضير (KDS)',
+  canViewKds: 'شاشة تحضير المعمل',
   canDiscount: 'تطبيق خصم يدوي',
   canSellCredit: 'البيع بالآجل وتحصيل الذمم',
   canRefund: 'إصدار مرتجع / دائن',

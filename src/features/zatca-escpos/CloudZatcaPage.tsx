@@ -1349,7 +1349,7 @@ export function CloudZatcaPage() {
             }}
             className={`segmented-item ${tab === 'zatca' ? 'is-active' : ''}`}
           >
-            {hasCloudZatca ? `🏛️ ZATCA Phase 2 (${combinedZatcaDocs.length})` : '🔒 ZATCA Phase 2'}
+            {hasCloudZatca ? `🏛️ الفوترة الإلكترونية (${combinedZatcaDocs.length})` : '🔒 الفوترة الإلكترونية (الزكاة والضريبة)'}
           </button>
           <button
             type="button"
@@ -1362,7 +1362,7 @@ export function CloudZatcaPage() {
             }}
             className={`segmented-item ${tab === 'escpos' ? 'is-active' : ''}`}
           >
-            {hasEscPos ? '🖨️ طباعة ESC/POS' : '🔒 طباعة ESC/POS'}
+            {hasEscPos ? '🖨️ الطابعات الحرارية والدرج' : '🔒 الطابعات الحرارية والدرج'}
           </button>
           <button
             type="button"
@@ -1380,7 +1380,7 @@ export function CloudZatcaPage() {
           <div className="space-y-1 min-w-0">
             <h2 className="font-extrabold text-sm sm:text-base text-emerald-950 flex items-center gap-2">
               <span>🛡️</span>
-              <span>حفظ البيانات والنسخ الاحتياطي الآمن (Backup &amp; Restore)</span>
+              <span>حفظ البيانات والنسخ الاحتياطي الآمن</span>
             </h2>
             <p className="text-xs text-emerald-900 font-semibold leading-relaxed">
               جميع الفواتير والأصناف والوصفات والمخزون والعملاء محفوظة لحظياً على جهازك وفي السحابة (Supabase). يمكنك تنزيل نسخة احتياطية كاملة بضغطة زر والاحتفاظ بها في أي وقت.

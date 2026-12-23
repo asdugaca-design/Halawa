@@ -384,7 +384,7 @@ export function SaasHubPage() {
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold">{nameAr || activeTenant.name_ar}</h1>
           <p className="text-xs sm:text-sm text-white/90">
-            تخصيص الهوية البصرية لحظياً، الضريبة، الطاولات، الأقسام، والأصناف والوصفات BOM
+            تخصيص بيانات المنشأة، الشعار، ضريبة القيمة المضافة، الأقسام، والأصناف ومقاديرها
           </p>
         </div>
 
@@ -422,7 +422,7 @@ export function SaasHubPage() {
           onClick={() => setTab('brand')}
           className={`segmented-item ${tab === 'brand' ? 'is-active' : ''}`}
         >
-          🎨 الهوية والضريبة + معاينة ZATCA
+          🎨 بيانات المنشأة والضريبة والفاتورة
         </button>
         <button
           type="button"
@@ -843,7 +843,7 @@ export function SaasHubPage() {
 
           {/* Live Thermal ZATCA Preview (5 cols) */}
           <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-gray-200 space-y-3 text-center text-xs">
-            <p className="font-extrabold text-gray-700">معاينة الفاتورة الضريبية وباركود ZATCA (TLV)</p>
+            <p className="font-extrabold text-gray-700">معاينة الفاتورة الضريبية المبسّطة وباركود هيئة الزكاة والضريبة</p>
             <div className="max-w-xs mx-auto bg-white border border-dashed border-gray-300 rounded-2xl p-4 space-y-2.5">
               <div
                 className="w-12 h-12 rounded-xl text-white mx-auto flex items-center justify-center text-2xl overflow-hidden"

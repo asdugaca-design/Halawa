@@ -135,23 +135,23 @@ export function CommandPaletteModal({
       title: string;
       sub: string;
     }> = [
-      { id: 'nav-pos', section: 'pos', to: '/pos', icon: '🖥️', title: 'فتح شاشة الكاشير (POS)', sub: 'التنقل السريع' },
-      { id: 'nav-inv', section: 'invoices', to: '/invoices', icon: '🧾', title: 'فتح سجل الفواتير والعملاء', sub: 'التنقل السريع' },
+      { id: 'nav-pos', section: 'pos', to: '/pos', icon: '🖥️', title: 'فتح شاشة الكاشير', sub: 'التنقل السريع' },
+      { id: 'nav-inv', section: 'invoices', to: '/invoices', icon: '🧾', title: 'سجل الفواتير والعملاء والآجل', sub: 'التنقل السريع' },
       {
         id: 'nav-kds',
         section: 'kds',
         to: '/kds',
-        icon: '👨‍🍳',
-        title: canManageInventory ? 'شاشة التحضير (KDS) والمخزون' : 'شاشة التحضير (KDS)',
+        icon: '🧁',
+        title: canManageInventory ? 'المعمل والمخزون والمقادير' : 'شاشة التحضير المباشرة',
         sub: 'التنقل السريع',
       },
-      { id: 'nav-mgmt', section: 'management', to: '/management', icon: '📊', title: 'لوحة الأرباح والإدارة', sub: 'التنقل السريع' },
-      { id: 'nav-shifts', section: 'shifts', to: '/shifts', icon: '🔐', title: 'الورديات وصندوق الكاشير والمرتجعات', sub: 'التنقل السريع' },
-      { id: 'nav-purch', section: 'purchases', to: '/purchases', icon: '🛒', title: 'إدارة المشتريات والموردين', sub: 'المحاسبة' },
+      { id: 'nav-mgmt', section: 'management', to: '/management', icon: '📊', title: 'الحسابات والذمم والأرباح', sub: 'التنقل السريع' },
+      { id: 'nav-shifts', section: 'shifts', to: '/shifts', icon: '🔐', title: 'الصندوق والورديات والمرتجعات', sub: 'التنقل السريع' },
+      { id: 'nav-purch', section: 'purchases', to: '/purchases', icon: '🛒', title: 'المشتريات والموردون وكشوف الحساب', sub: 'المحاسبة' },
       { id: 'nav-exp', section: 'expenses', to: '/expenses', icon: '💸', title: 'المصروفات التشغيلية', sub: 'المحاسبة' },
-      { id: 'nav-hub', section: 'saas-hub', to: '/saas-hub', icon: '🏢', title: 'مركز المنشأة والهوية والمنيو', sub: 'الإعدادات' },
-      { id: 'nav-cloud', section: 'cloud-zatca', to: '/cloud-zatca', icon: '☁️', title: 'السحابة (Supabase) و ZATCA و ESC/POS', sub: 'الربط التقني' },
-      { id: 'nav-qr', section: 'qr-studio', to: '/qr-studio', icon: '🔳', title: 'باركود المنيو وإعدادات المتجر', sub: 'الإعدادات' },
+      { id: 'nav-hub', section: 'saas-hub', to: '/saas-hub', icon: '🏢', title: 'بيانات المنشأة والأصناف والمنيو', sub: 'الإعدادات' },
+      { id: 'nav-cloud', section: 'cloud-zatca', to: '/cloud-zatca', icon: '🏛️', title: 'الفوترة الإلكترونية والطباعة وواتساب', sub: 'الربط التقني' },
+      { id: 'nav-qr', section: 'qr-studio', to: '/qr-studio', icon: '🔳', title: 'باركود المنيو والنسخ الاحتياطي', sub: 'الإعدادات' },
     ];
 
     const list: CommandItem[] = [];
@@ -481,7 +481,7 @@ export function CommandPaletteModal({
 
         <div className="px-4 py-2 bg-stoneBg border-t border-gray-100 flex items-center justify-between text-[10px] font-bold text-gray-600">
           <span>↑↓ للتنقل • Enter للتنفيذ • Ctrl+K للفتح السريع</span>
-          <span>حلويات POS SaaS • لوحة الأوامر السريعة</span>
+          <span>نظام حلويات • البحث والوصول السريع</span>
         </div>
         </div>
       ) : null}

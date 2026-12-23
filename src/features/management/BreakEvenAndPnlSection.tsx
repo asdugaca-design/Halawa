@@ -509,7 +509,7 @@ export function MonthlyPnlReportTab({
   const handleShareWhatsApp = () => {
     const be = pnl.breakEven;
     const lines = [
-      `📑 *قائمة الأرباح والخسائر (P&L) — ${tenant.name_ar}*`,
+      `📑 *قائمة الأرباح والخسائر الشهرية — ${tenant.name_ar}*`,
       `الفترة: ${pnl.monthLabelAr} (${pnl.monthKey})`,
       '----------------',
       `صافي الإيرادات (قبل الضريبة): ${fmt(pnl.netRevenueExVat)}`,
@@ -573,7 +573,7 @@ export function MonthlyPnlReportTab({
             🖨️ طباعة P&amp;L (A4)
           </button>
           <button type="button" onClick={handleExportCsv} className="btn btn-secondary btn-sm">
-            ⬇️ تصدير Excel / CSV
+            ⬇️ تصدير إكسل
           </button>
           <button type="button" onClick={handleShareWhatsApp} className="btn btn-soft btn-sm">
             💬 واتساب

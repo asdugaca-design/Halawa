@@ -122,7 +122,7 @@ export function ManagementPage() {
   );
   const [wasteModalOpen, setWasteModalOpen] = useState(false);
 
-  const [subTab, setSubTab] = useState<SubTab>('breakdown');
+  const [subTab, setSubTab] = useState<SubTab>('accounting');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [catFilter, setCatFilter] = useState('ALL');
@@ -1283,21 +1283,21 @@ export function ManagementPage() {
           onClick={() => setSubTab('breakdown')}
           className={`segmented-item ${subTab === 'breakdown' ? 'is-active' : ''}`}
         >
-          📈 هندسة المنيو وأرباح الأصناف
+          📈 أرباح الأصناف والمبيعات
         </button>
         <button
           type="button"
           onClick={() => setSubTab('pnl')}
           className={`segmented-item ${subTab === 'pnl' ? 'is-active' : ''}`}
         >
-          📑 الأرباح والخسائر الشهري (P&amp;L)
+          📑 الأرباح والخسائر الشهرية
         </button>
         <button
           type="button"
           onClick={() => setSubTab('insights')}
           className={`segmented-item ${subTab === 'insights' ? 'is-active' : ''}`}
         >
-          👥 أداء الأقسام والذروة والكاشيرين
+          👥 أداء الأقسام والموظفين
         </button>
         {canManageCatalog && (
           <button
@@ -1305,7 +1305,7 @@ export function ManagementPage() {
             onClick={() => setSubTab('catalog')}
             className={`segmented-item ${subTab === 'catalog' ? 'is-active' : ''}`}
           >
-            ⚡ التعديل السريع للأسعار ({products.length})
+            ⚡ تعديل الأسعار السريع ({products.length})
           </button>
         )}
       </div>

@@ -122,7 +122,7 @@ export function WorkshopAccountingPanel({
   );
 
   const methodAr = (m: string) =>
-    m === 'cash' ? 'نقدي' : m === 'card' ? 'بطاقة / مدى' : m === 'transfer' ? 'تحويل بنكي' : 'مختلط';
+    m === 'cash' ? 'كاش (نقدي)' : m === 'card' ? 'مدى / شبكة' : m === 'transfer' ? 'تحويل بنكي' : 'مختلط';
 
   const handleExportCashbookCsv = () => {
     exportCsvFile(
@@ -148,7 +148,7 @@ export function WorkshopAccountingPanel({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-2xl p-4 border border-emerald-200 space-y-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-gray-600">لك عند المحلات (ذمم مدينة)</span>
+            <span className="font-bold text-gray-600">مستحقات لك عند المحلات</span>
             <Link to="/invoices?tab=customers" className="text-[11px] font-extrabold text-forest hover:underline">
               العملاء ←
             </Link>
@@ -165,7 +165,7 @@ export function WorkshopAccountingPanel({
 
         <div className="bg-white rounded-2xl p-4 border border-amber-200 space-y-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-gray-600">عليك للموردين (ذمم دائنة)</span>
+            <span className="font-bold text-gray-600">مستحقات عليك للموردين</span>
             <Link to="/purchases" className="text-[11px] font-extrabold text-amber-800 hover:underline">
               الموردون ←
             </Link>
@@ -181,7 +181,7 @@ export function WorkshopAccountingPanel({
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-gray-200 space-y-1">
-          <span className="text-xs font-bold text-gray-600 block">صافي المركز الائتماني (لك − عليك)</span>
+          <span className="text-xs font-bold text-gray-600 block">صافي المركز المالي (لك − عليك)</span>
           <p
             className={`text-xl font-extrabold ${
               netCreditPosition >= 0 ? 'text-forest' : 'text-rose-700'
@@ -233,7 +233,7 @@ export function WorkshopAccountingPanel({
           <span className="text-gray-400 font-bold">=</span>
           <div className="px-3 py-1.5 rounded-xl bg-stoneBg border border-gray-200">
             <span className="text-gray-500 block text-[10px]">
-              {vatSummary.netVatDue >= 0 ? 'صافي مستحق للهيئة' : 'رصيد دائن / قابل للاسترداد'}
+              {vatSummary.netVatDue >= 0 ? 'صافي مستحق لهيئة الزكاة والضريبة' : 'رصيد دائن / قابل للاسترداد'}
             </span>
             <strong className={`font-extrabold ${vatSummary.netVatDue >= 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
               {fmt(Math.abs(vatSummary.netVatDue))}
@@ -246,7 +246,7 @@ export function WorkshopAccountingPanel({
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
         <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-extrabold text-base text-gray-900">⏳ تقرير أعمار الديون (Aging Report)</h2>
+            <h2 className="font-extrabold text-base text-gray-900">⏳ تقرير أعمار الديون والمتأخرات</h2>
             <p className="text-xs text-gray-500">
               توزيع المبالغ المستحقة حسب أيام التأخير لتسهيل متابعة التحصيل والسداد
             </p>
@@ -361,7 +361,7 @@ export function WorkshopAccountingPanel({
               <option value="out">الخارج فقط (صرف)</option>
             </select>
             <button type="button" onClick={handleExportCashbookCsv} className="btn btn-secondary btn-sm">
-              ⬇️ CSV
+              ⬇️ تصدير إكسل
             </button>
             <button
               type="button"

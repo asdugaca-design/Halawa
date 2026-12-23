@@ -534,7 +534,7 @@ export function QrStudioPage() {
       <div className="bg-white rounded-2xl p-4 border border-gray-200 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold text-gray-900">
-            🔳 استوديو باركود المنيو والإعدادات والنسخ الاحتياطي (QR Studio)
+            🔳 باركود المنيو والنسخ الاحتياطي وإعدادات المتجر
           </h1>
           <p className="text-xs text-gray-500">
             خصّص بطاقة QR للمنيو وبطاقة المحفظة وإعدادات المتجر والنسخ الاحتياطي للمنشأة
@@ -1547,7 +1547,7 @@ export function QrStudioPage() {
       <Modal
         open={feedbacksOpen}
         onClose={() => setFeedbacksOpen(false)}
-        title="⭐ تقييمات وملاحظات الزبائن (CSAT)"
+        title="⭐ تقييمات وملاحظات العملاء"
         maxWidthClass="max-w-lg"
       >
         <div className="space-y-3 text-xs">

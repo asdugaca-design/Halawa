@@ -70,10 +70,10 @@ interface NavDef {
 
 const PRIMARY_TABS: NavDef[] = [
   { to: '/pos', section: 'pos', icon: '🖥️', label: 'الكاشير' },
-  { to: '/invoices', section: 'invoices', icon: '🧾', label: 'الفواتير' },
-  { to: '/kds', section: 'kds', icon: '👨‍🍳', label: 'المطبخ والمخزون' },
-  { to: '/management', section: 'management', icon: '📊', label: 'الإدارة والأرباح' },
-  { to: '/shifts', section: 'shifts', icon: '🔐', label: 'الورديات' },
+  { to: '/invoices', section: 'invoices', icon: '🧾', label: 'الفواتير والعملاء' },
+  { to: '/kds', section: 'kds', icon: '🧁', label: 'المعمل والمخزون' },
+  { to: '/management', section: 'management', icon: '📊', label: 'الحسابات والأرباح' },
+  { to: '/shifts', section: 'shifts', icon: '🔐', label: 'الصندوق والورديات' },
 ];
 
 export function AppLayout() {
@@ -504,11 +504,11 @@ export function AppLayout() {
   const activeBranches = branches.filter((b) => b.active);
   const planBadgeMap = { free: 'FREE', basic: 'BASIC', pro: 'PRO', enterprise: 'ENT' };
   const moreDefs: NavDef[] = [
-    { to: '/saas-hub', section: 'saas-hub', icon: '🏢', label: 'المنشأة والمنيو' },
+    { to: '/saas-hub', section: 'saas-hub', icon: '🏢', label: 'المنشأة والأصناف' },
     { to: '/purchases', section: 'purchases', icon: '🛒', label: 'المشتريات والموردون' },
-    { to: '/expenses', section: 'expenses', icon: '💸', label: 'المصروفات التشغيلية' },
-    { to: '/cloud-zatca', section: 'cloud-zatca', icon: '☁️', label: 'السحابة و ZATCA' },
-    { to: '/qr-studio', section: 'qr-studio', icon: '🔳', label: 'باركود المنيو والإعدادات' },
+    { to: '/expenses', section: 'expenses', icon: '💸', label: 'المصروفات' },
+    { to: '/cloud-zatca', section: 'cloud-zatca', icon: '🏛️', label: 'الفوترة الإلكترونية والطباعة' },
+    { to: '/qr-studio', section: 'qr-studio', icon: '🔳', label: 'باركود المنيو والنسخ الاحتياطي' },
   ];
   const moreItems = moreDefs.filter((item) =>
     canStaffAccessSection(item.section, isSuperAdmin, activeStaff)
@@ -525,10 +525,8 @@ export function AppLayout() {
   ).map((tab) =>
     tab.section === 'kds'
       ? !canManageInventory
-        ? { ...tab, icon: isSweetsShop ? '🧁' : tab.icon, label: isSweetsShop ? 'شاشة التحضير' : 'شاشة المطبخ (KDS)' }
-        : isSweetsShop
-          ? { ...tab, icon: '🧁', label: 'التحضير والمخزون' }
-          : tab
+        ? { ...tab, icon: '🧁', label: 'شاشة التحضير' }
+        : { ...tab, icon: '🧁', label: isSweetsShop ? 'المعمل والمخزون' : 'المطبخ والمخزون' }
       : tab
   );
 

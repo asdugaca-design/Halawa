@@ -32,7 +32,7 @@ interface AiAssistantModalProps {
 
 const TOOL_LABELS_AR: Record<string, string> = {
   get_sales_summary: 'تحليل المبيعات',
-  get_break_even_report: 'نقطة التعادل و P&L',
+  get_break_even_report: 'نقطة التعادل والأرباح والخسائر',
   get_credit_receivables: 'الذمم الآجلة',
   get_financial_position_and_aging: 'المركز المالي وأعمار الديون',
   get_preorders_and_production: 'الحجوزات وإنتاج المعمل',
@@ -639,7 +639,7 @@ export function AiAssistantModal({
                                 }}
                                 className="btn btn-secondary btn-sm !h-8"
                               >
-                                📥 CSV
+                                📥 تصدير إكسل
                               </button>
                               <button
                                 type="button"
@@ -843,7 +843,7 @@ export function AiAssistantModal({
                                   <strong className="text-gray-900">{act.payload.supplierName}</strong>
                                 </div>
                                 <div className="flex justify-between">
-                                  <span className="text-gray-600">مبلغ الصرف (FIFO):</span>
+                                  <span className="text-gray-600">مبلغ الصرف (تلقائي لأقدم الفواتير):</span>
                                   <strong className="text-amber-800">{fmt(act.payload.amount)}</strong>
                                 </div>
                                 <div className="flex justify-between text-[11px] text-gray-600">

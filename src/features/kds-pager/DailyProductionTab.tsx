@@ -51,7 +51,7 @@ const ANOMALY_BADGE: Record<
     cls: 'bg-rose-50 text-rose-700 border-rose-200',
   },
   unlogged_production: {
-    label: '🟠 مبيعات بلا تسجيل طبخة',
+    label: '🟠 مبيعات بلا تسجيل إنتاج',
     cls: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   high_remaining: {
@@ -308,7 +308,7 @@ export function DailyProductionTab({
           </button>
           {reconciliation.rows.length > 0 && (
             <button type="button" onClick={handleExportCsv} className="btn btn-soft btn-sm">
-              ⬇️ تصدير المطابقة CSV
+              ⬇️ تصدير إكسل
             </button>
           )}
           {canManage && (
@@ -318,7 +318,7 @@ export function DailyProductionTab({
               className="btn btn-primary btn-md"
             >
               <span>🔥</span>
-              <span>تسجيل طبخة / إنتاج جديد</span>
+              <span>تسجيل دفعة إنتاج جديدة</span>
             </button>
           )}
         </div>
@@ -332,7 +332,7 @@ export function DailyProductionTab({
             {reconciliation.totals.totalProduced}
           </p>
           <p className="text-[11px] text-gray-500 mt-0.5">
-            {reconciliation.totals.batchesCount} طبخة مسجّلة
+            {reconciliation.totals.batchesCount} دفعة مسجّلة
           </p>
         </div>
 
@@ -421,7 +421,7 @@ export function DailyProductionTab({
               {reconciliation.rows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-gray-400 font-bold">
-                    لا توجد طبخات أو مبيعات مسجلة في تاريخ {selectedDate}. ابدأ بتسجيل أول طبخة للمعمل!
+                    لا توجد دفعات إنتاج أو مبيعات مسجلة في تاريخ {selectedDate}. ابدأ بتسجيل أول دفعة إنتاج للمعمل!
                   </td>
                 </tr>
               ) : (
@@ -495,9 +495,9 @@ export function DailyProductionTab({
                               type="button"
                               onClick={() => openNewBatchModal(row.productId)}
                               className="btn btn-soft btn-xs"
-                              title="تسجيل طبخة لهذا الصنف"
+                              title="تسجيل دفعة إنتاج لهذا الصنف"
                             >
-                              + طبخة
+                              + إنتاج
                             </button>
                           )}
                         </div>
@@ -515,7 +515,7 @@ export function DailyProductionTab({
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
           <h2 className="text-sm font-extrabold text-gray-900">
-            🔥 سجل طبخات المعمل المسجّلة ({dayBatches.length})
+            🔥 سجل دفعات الإنتاج المسجّلة ({dayBatches.length})
           </h2>
           <span className="text-[11px] text-gray-500">
             يحسب التكلفة الحقيقية للوحدة بعد احتساب فاقد الفرن الفعلي
@@ -530,7 +530,7 @@ export function DailyProductionTab({
         >
           <table className="w-full text-right border-collapse">
             <caption id={batchesCaptionId} className="sr-only">
-              سجل دفعات وطبخات الإنتاج بتاريخ {selectedDate}
+              سجل دفعات الإنتاج بتاريخ {selectedDate}
             </caption>
             <thead className="sticky top-0 z-10 bg-stoneBg">
               <tr className="text-gray-600 text-xs font-extrabold border-b border-gray-200">
@@ -549,7 +549,7 @@ export function DailyProductionTab({
               {dayBatches.length === 0 ? (
                 <tr>
                   <td colSpan={canManage ? 9 : 8} className="py-8 text-center text-gray-400 font-bold">
-                    لم تُسجَّل أي طبخات بعد لهذا التاريخ.
+                    لم تُسجَّل أي دفعات إنتاج بعد لهذا التاريخ.
                   </td>
                 </tr>
               ) : (
@@ -620,8 +620,8 @@ export function DailyProductionTab({
                               })
                             }
                             className="btn btn-soft btn-icon-sm"
-                            aria-label={`طباعة ملصقات علب لطبخة ${b.product_name}`}
-                            title="طباعة ملصقات العلب (Stickers) بتاريخ إنتاج هذه الطبخة"
+                            aria-label={`طباعة ملصقات علب لدفعة ${b.product_name}`}
+                            title="طباعة ملصقات العلب بتاريخ إنتاج هذه الدفعة"
                           >
                             🏷️
                           </button>
@@ -629,18 +629,18 @@ export function DailyProductionTab({
                             type="button"
                             onClick={() =>
                               openConfirm({
-                                title: 'حذف سجل الطبخة',
+                                title: 'حذف سجل الدفعة',
                                 message: `هل تريد حذف سجل إنتاج "${b.product_name}" (${b.actual_qty} ${b.unit})؟`,
                                 confirmLabel: 'حذف السجل',
                                 danger: true,
                                 onConfirm: async () => {
                                   await deleteProductionBatch(b.id, tenant.id);
-                                  showToast('تم حذف سجل الطبخة', 'forest');
+                                  showToast('تم حذف سجل الدفعة', 'forest');
                                 },
                               })
                             }
                             className="btn btn-ghost btn-icon-sm text-rose-600"
-                            aria-label={`حذف طبخة ${b.product_name}`}
+                            aria-label={`حذف دفعة ${b.product_name}`}
                             title="حذف السجل"
                           >
                             🗑️
@@ -662,7 +662,7 @@ export function DailyProductionTab({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
-              🔥 تسجيل طبخة / إنتاج يومي بالمعمل
+              🔥 تسجيل دفعة إنتاج يومية بالمعمل
             </h2>
             <p className="text-xs text-gray-500">
               احسب فاقد الفرن الفعلي والتكلفة الحقيقية للكيلو أو الصينية بعد الخبز
@@ -679,7 +679,7 @@ export function DailyProductionTab({
         </div>
         <form onSubmit={handleSubmitBatch} aria-labelledby={formHeadingId} className="space-y-3.5 text-sm">
           <h2 id={formHeadingId} className="sr-only">
-            نموذج تسجيل طبخة إنتاج يومي
+            نموذج تسجيل دفعة إنتاج يومية
           </h2>
 
           <div>
@@ -786,7 +786,7 @@ export function DailyProductionTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="prod-batch-cost" className="block text-xs font-extrabold text-gray-700 mb-1">
-                تكلفة الخامات للطبخة ({tenant.currency_symbol})
+                تكلفة المواد الخام للدفعة ({tenant.currency_symbol})
               </label>
               <input
                 id="prod-batch-cost"
@@ -810,7 +810,7 @@ export function DailyProductionTab({
 
             <div>
               <label htmlFor="prod-batch-date" className="block text-xs font-extrabold text-gray-700 mb-1">
-                تاريخ الطبخة *
+                تاريخ الإنتاج *
               </label>
               <input
                 id="prod-batch-date"
@@ -887,14 +887,14 @@ export function DailyProductionTab({
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="مثال: طبخة الصباح - فرن رقم 2"
+              placeholder="مثال: دفعة الصباح - فرن رقم 2"
               className="w-full min-h-[44px] px-3 bg-stoneBg border border-gray-300 rounded-xl text-base font-bold"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button type="submit" disabled={saving} className="btn btn-primary btn-md flex-1">
-              {saving ? 'جاري التسجيل...' : '✓ اعتماد وتسجيل الطبخة'}
+              {saving ? 'جاري التسجيل...' : '✓ اعتماد وتسجيل دفعة الإنتاج'}
             </button>
             <button
               type="button"

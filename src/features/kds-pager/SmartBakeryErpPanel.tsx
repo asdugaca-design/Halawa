@@ -263,7 +263,7 @@ export function SmartBakeryErpPanel({
               }}
               className="btn btn-soft btn-sm"
             >
-              ⬇️ CSV
+              ⬇️ تصدير إكسل
             </button>
           )}
         </div>

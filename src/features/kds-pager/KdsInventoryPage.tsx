@@ -755,17 +755,17 @@ export function KdsInventoryPage() {
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold text-gray-900">
             {canViewKdsBoard && canManageInventory
-              ? '👨‍🍳 المخزون والوصفات (BOM) وشاشة التحضير (KDS)'
+              ? '🧁 المعمل والمخزون والمقادير وشاشة التحضير'
               : canViewKdsBoard
-                ? '👨‍🍳 شاشة تحضير المعمل (KDS)'
-                : '📦 المخزون والمواد الخام ووصفات الأصناف (BOM)'}
+                ? '🧁 شاشة تحضير المعمل المباشرة'
+                : '📦 مخزون المواد الخام ومقادير الأصناف'}
           </h1>
           <p className="text-xs text-gray-500">
             {canViewKdsBoard && canManageInventory
-              ? 'ربط الأصناف بالمواد الخام، خصم تلقائي عند البيع مع تنبيه النواقص، وشاشة تحضير المعمل المباشرة'
+              ? 'ربط الأصناف بمقاديرها، خصم تلقائي من المخزون عند البيع مع تنبيه النواقص، ومتابعة التحضير اليومي'
               : canViewKdsBoard
-                ? 'متابعة تذاكر التحضير المباشرة وتحديث حالة الطلبات حتى التسليم'
-                : 'متابعة أرصدة المواد الخام وتنبيه النواقص وربط الأصناف بوصفاتها وتكلفتها'}
+                ? 'متابعة طلبات التحضير المباشرة وتحديث حالتها حتى التسليم'
+                : 'متابعة أرصدة المواد الخام وتنبيه النواقص وربط الأصناف بمقاديرها وتكلفتها'}
           </p>
         </div>
 
@@ -802,7 +802,7 @@ export function KdsInventoryPage() {
             onClick={() => switchTab('kds')}
             className={`segmented-item ${tab === 'kds' ? 'is-active' : ''}`}
           >
-            👨‍🍳 شاشة تحضير المعمل ({pending.length + preparing.length})
+            🧁 شاشة التحضير ({pending.length + preparing.length})
           </button>
         )}
         {(canManageInventory || canViewKdsBoard) && (
@@ -812,14 +812,14 @@ export function KdsInventoryPage() {
               onClick={() => switchTab('production')}
               className={`segmented-item ${tab === 'production' ? 'is-active' : ''}`}
             >
-              🔥 إنتاج المعمل اليوم ({todayBatchesCount})
+              🔥 الإنتاج اليومي ({todayBatchesCount})
             </button>
             <button
               type="button"
               onClick={() => switchTab('forecast')}
               className={`segmented-item ${tab === 'forecast' ? 'is-active' : ''}`}
             >
-              🔮 التنبؤ الذكي والشراء التلقائي
+              🔮 توقّع الإنتاج والطلبات
             </button>
           </>
         )}
@@ -830,21 +830,21 @@ export function KdsInventoryPage() {
               onClick={() => switchTab('inventory')}
               className={`segmented-item ${tab === 'inventory' ? 'is-active' : ''}`}
             >
-              📦 المخزون وتنبيه النواقص ({lowMaterials.length})
+              📦 مخزون المواد الخام ({lowMaterials.length})
             </button>
             <button
               type="button"
               onClick={() => switchTab('batches')}
               className={`segmented-item ${tab === 'batches' ? 'is-active' : ''}`}
             >
-              ⏳ دفعات الصلاحية FEFO ({batchSummary.expiredCount + batchSummary.criticalCount})
+              ⏳ تواريخ الصلاحية ({batchSummary.expiredCount + batchSummary.criticalCount})
             </button>
             <button
               type="button"
               onClick={() => switchTab('recipes')}
               className={`segmented-item ${tab === 'recipes' ? 'is-active' : ''}`}
             >
-              📋 وصفات الأصناف (BOM)
+              📋 مقادير الأصناف وتكلفتها
             </button>
           </>
         )}

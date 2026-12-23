@@ -700,7 +700,7 @@ export function PurchasesPage() {
             }}
             className="btn btn-secondary btn-md"
           >
-            ⬇️ تصدير Excel
+            ⬇️ تصدير إكسل
           </button>
           <button type="button" onClick={() => openSupModal(null)} className="btn btn-secondary btn-md">
             🤝 + مورد جديد
@@ -715,7 +715,7 @@ export function PurchasesPage() {
                 : 'ماسح الفواتير الذكي متاح في باقة المؤسسات (Enterprise)'
             }
           >
-            {hasAiFeature ? '📷 مسح فاتورة (OCR)' : '🔒 مسح فاتورة (AI)'}
+            {hasAiFeature ? '📷 تصوير فاتورة مشتريات' : '🔒 تصوير فاتورة بالذكاء الاصطناعي'}
           </button>
           <button type="button" onClick={openNewPurchaseModal} className="btn btn-primary btn-md">
             ➕ فاتورة مشتريات جديدة
@@ -731,7 +731,7 @@ export function PurchasesPage() {
           <p className="text-[11px] text-gray-600 mt-0.5">من {purchases.length} فاتورة</p>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-gray-200">
-          <span className="text-xs font-bold text-gray-500">ضريبة المدخلات (Input VAT)</span>
+          <span className="text-xs font-bold text-gray-500">ضريبة المشتريات القابلة للخصم</span>
           <p className="text-xl font-extrabold text-blue-700 mt-1">{fmt(kpis.vat)}</p>
           <p className="text-[11px] text-gray-600 mt-0.5">تُخصم من ضريبة المخرجات بالإقرار</p>
         </div>
@@ -1528,7 +1528,7 @@ export function PurchasesPage() {
               >
                 <option value="transfer">🏦 تحويل بنكي</option>
                 <option value="cash">💵 نقدي من الخزنة</option>
-                <option value="card">💳 بطاقة</option>
+                <option value="card">💳 مدى / شبكة</option>
               </select>
             </div>
             <div className="bg-forest-soft rounded-xl px-3 py-1.5 border border-forest/20 flex flex-col justify-center">
@@ -1898,7 +1898,7 @@ export function PurchasesPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
             <h2 className="text-base font-extrabold text-gray-900">
-              💵 سند صرف عام (توزيع تلقائي FIFO) — {bulkPaySupplier.name}
+              💵 سند صرف عام (تسوية أقدم الفواتير تلقائياً) — {bulkPaySupplier.name}
             </h2>
             <p className="text-xs text-gray-500">
               يتم توزيع المبلغ تلقائياً على أقدم فواتير المورد غير المسددة
@@ -2069,7 +2069,7 @@ export function PurchasesPage() {
       <Modal
         open={costDriftItems.length > 0}
         onClose={() => setCostDriftItems([])}
-        title="⚠️ تنبيه تغيّر تكلفة الوصفات (BOM Cost Drift)"
+        title="⚠️ تنبيه تغيّر تكلفة المقادير والوصفات"
         subtitle="تحديث أسعار المواد الخام في فاتورة المشتريات أثّر على تكلفة وهوامش ربح الأصناف التالية"
         maxWidthClass="max-w-lg"
       >
