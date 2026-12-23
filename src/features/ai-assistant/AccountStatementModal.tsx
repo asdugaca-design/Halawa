@@ -163,7 +163,7 @@ export function AccountStatementModal({
                       {isTable
                         ? 'سعر الوحدة'
                         : statement.kind === 'customer'
-                          ? 'فاتورة'
+                          ? 'فاتورة / مدين'
                           : statement.kind === 'supplier'
                             ? 'قيمة الفاتورة'
                             : 'مدين (صرف)'}
@@ -171,7 +171,7 @@ export function AccountStatementModal({
                     {!isTable && (
                       <th scope="col" className="px-2.5 py-2 whitespace-nowrap">
                         {statement.kind === 'customer'
-                          ? 'مرتجع'
+                          ? 'تحصيل / مرتجع'
                           : statement.kind === 'supplier'
                             ? 'دفعة مسددة'
                             : 'دائن (إيراد)'}
@@ -209,7 +209,7 @@ export function AccountStatementModal({
           )}
 
           <p className="text-[10px] text-center text-gray-500 pt-2 border-t border-dashed border-gray-200">
-            تم توليد كشف الحساب عبر المساعد الذكي — حلويات POS ({statement.currencySymbol})
+            كشف حساب رسمي — حلويات POS ({statement.currencySymbol})
           </p>
         </div>
       </div>

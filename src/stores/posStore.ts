@@ -24,6 +24,10 @@ import type {
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { generateUuidV4 } from '../services/crypto';
 import {
+  addDaysIso,
+  computeCustomerBalanceSummary,
+} from '../services/creditLedger';
+import {
   buildCustomizedOrderItem,
   buildNextPagerNumber,
   buildSequentialNumber,
@@ -77,12 +81,17 @@ interface PosState {
   orderType: OrderType;
   tableNumber: string;
   guestsCount: number;
+  selectedCustomerId: string | null;
+  pricingTier: 'retail' | 'wholesale';
   customerName: string;
   customerPhone: string;
   notes: string;
   paymentMethod: PaymentMethod;
   cashPaid: number;
   cardPaid: number;
+  creditDownPayment: number;
+  creditDownMethod: 'cash' | 'card';
+  creditDueDate: string;
   cashReceived: number;
   discountMode: 'fixed' | 'percent';
   discountInput: number;
@@ -131,6 +140,11 @@ interface PosState {
   setGuestsCount: (count: number) => void;
   setCustomerName: (name: string) => void;
   setCustomerPhone: (phone: string) => void;
+  selectCustomerForOrder: (customer: Customer | null, products?: Product[], decimals?: number) => void;
+  setPricingTier: (tier: 'retail' | 'wholesale', products?: Product[], decimals?: number) => void;
+  setCreditDownPayment: (amount: number, grandTotal?: number, decimals?: number) => void;
+  setCreditDownMethod: (method: 'cash' | 'card') => void;
+  setCreditDueDate: (dueDate: string) => void;
   setNotes: (notes: string) => void;
   setPaymentMethod: (method: PaymentMethod, grandTotal?: number, decimals?: number) => void;
   setSplitCash: (cash: number, grandTotal: number, decimals?: number) => void;
@@ -157,12 +171,17 @@ export const usePosStore = create<PosState>((set, get) => ({
   orderType: 'dine_in',
   tableNumber: '1',
   guestsCount: 1,
+  selectedCustomerId: null,
+  pricingTier: 'retail',
   customerName: '',
   customerPhone: '',
   notes: '',
   paymentMethod: 'cash',
   cashPaid: 0,
   cardPaid: 0,
+  creditDownPayment: 0,
+  creditDownMethod: 'cash',
+  creditDueDate: '',
   cashReceived: 0,
   discountMode: 'fixed',
   discountInput: 0,
@@ -179,13 +198,21 @@ export const usePosStore = create<PosState>((set, get) => ({
   activeCurrencyDecimals: 3,
 
   addProductToCart: (product, modifiers = [], removals = [], itemNote = '') => {
+    const state = get();
+    const useWholesale =
+      state.pricingTier === 'wholesale' &&
+      product.wholesale_price != null &&
+      product.wholesale_price > 0;
+    const effectiveProduct = useWholesale
+      ? { ...product, price: product.wholesale_price as number }
+      : product;
     const newEntry = buildCustomizedOrderItem(
-      product,
+      effectiveProduct,
       modifiers,
       removals,
       itemNote,
       1,
-      get().activeCurrencyDecimals
+      state.activeCurrencyDecimals
     );
     set((state) => {
       const idx = state.cart.findIndex((c) => c.cart_key === newEntry.cart_key);
@@ -309,7 +336,12 @@ export const usePosStore = create<PosState>((set, get) => ({
       pendingLoyaltyPoints: 0,
       cashPaid: 0,
       cardPaid: 0,
+      creditDownPayment: 0,
+      creditDownMethod: 'cash',
+      creditDueDate: '',
       cashReceived: 0,
+      selectedCustomerId: null,
+      pricingTier: 'retail',
       customerName: '',
       customerPhone: '',
       notes: '',
@@ -327,12 +359,17 @@ export const usePosStore = create<PosState>((set, get) => ({
       orderType: 'dine_in',
       tableNumber: '1',
       guestsCount: 1,
+      selectedCustomerId: null,
+      pricingTier: 'retail',
       customerName: '',
       customerPhone: '',
       notes: '',
       paymentMethod: 'cash',
       cashPaid: 0,
       cardPaid: 0,
+      creditDownPayment: 0,
+      creditDownMethod: 'cash',
+      creditDueDate: '',
       cashReceived: 0,
       discountMode: 'fixed',
       discountInput: 0,
@@ -667,15 +704,82 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({ guestsCount: Math.max(1, Math.min(99, Math.floor(Number(count) || 1))) }),
   setCustomerName: (customerName) => set({ customerName }),
   setCustomerPhone: (customerPhone) => set({ customerPhone }),
+  selectCustomerForOrder: (customer, products = [], decimals) => {
+    const dec = decimals ?? get().activeCurrencyDecimals;
+    if (!customer) {
+      set({
+        selectedCustomerId: null,
+        customerName: '',
+        customerPhone: '',
+        creditDownPayment: 0,
+        creditDueDate: '',
+      });
+      if (get().pricingTier === 'wholesale') {
+        get().setPricingTier('retail', products, dec);
+      }
+      if (get().paymentMethod === 'credit') {
+        set({ paymentMethod: 'cash' });
+      }
+      return;
+    }
+    const nextTier: 'retail' | 'wholesale' =
+      customer.customer_type === 'wholesale' ? 'wholesale' : 'retail';
+    const dueIso = addDaysIso(toLocalDateIso(), customer.payment_terms_days ?? 30);
+    set({
+      selectedCustomerId: customer.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      creditDueDate: dueIso,
+      pendingLoyaltyPoints: 0,
+    });
+    if (get().pricingTier !== nextTier) {
+      get().setPricingTier(nextTier, products, dec);
+    }
+  },
+  setPricingTier: (tier, products = [], decimals) => {
+    const dec = decimals ?? get().activeCurrencyDecimals;
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    set((state) => ({
+      pricingTier: tier,
+      cart:
+        prodMap.size === 0
+          ? state.cart
+          : state.cart.map((item) => {
+              const p = prodMap.get(item.product_id);
+              if (!p) return item;
+              const basePrice =
+                tier === 'wholesale' && p.wholesale_price != null && p.wholesale_price > 0
+                  ? p.wholesale_price
+                  : p.price;
+              const modPrice = (item.modifiers || []).reduce(
+                (s, m) => s + (Number(m.price) || 0),
+                0
+              );
+              return {
+                ...item,
+                unit_price: roundMoney(basePrice + modPrice, dec),
+              };
+            }),
+    }));
+  },
+  setCreditDownPayment: (amount, grandTotal = 0, decimals = 2) => {
+    const safe = roundMoney(Math.max(0, Number.isFinite(amount) ? amount : 0), decimals);
+    const clamped = grandTotal > 0 ? Math.min(grandTotal, safe) : safe;
+    set({ creditDownPayment: clamped });
+  },
+  setCreditDownMethod: (creditDownMethod) => set({ creditDownMethod }),
+  setCreditDueDate: (creditDueDate) => set({ creditDueDate }),
   setNotes: (notes) => set({ notes }),
 
   setPaymentMethod: (paymentMethod, grandTotal = 0, decimals = 2) => {
     if (paymentMethod === 'split') {
       const halfCash = roundMoney(grandTotal / 2, decimals);
       const remCard = roundMoney(Math.max(0, grandTotal - halfCash), decimals);
-      set({ paymentMethod, cashPaid: halfCash, cardPaid: remCard, cashReceived: 0 });
+      set({ paymentMethod, cashPaid: halfCash, cardPaid: remCard, cashReceived: 0, creditDownPayment: 0 });
+    } else if (paymentMethod === 'credit') {
+      set({ paymentMethod, cashReceived: 0, cashPaid: 0, cardPaid: 0 });
     } else {
-      set({ paymentMethod, cashReceived: 0 });
+      set({ paymentMethod, cashReceived: 0, creditDownPayment: 0 });
     }
   },
 
@@ -793,10 +897,68 @@ export const usePosStore = create<PosState>((set, get) => ({
 
       let cashPaid = 0;
       let cardPaid = 0;
+      let creditAmount = 0;
+      let dueDate: string | null = null;
+      let resolvedCreditCustomer: Customer | undefined = existingCustPre;
       let cashReceived = 0;
       let cashChange = 0;
 
-      if (state.paymentMethod === 'cash') {
+      if (state.paymentMethod === 'credit') {
+        if (!resolvedCreditCustomer && state.selectedCustomerId) {
+          const byId = await db.customers.get(state.selectedCustomerId);
+          if (byId && byId.tenant_id === tenant.id) {
+            resolvedCreditCustomer = byId;
+          }
+        }
+        if (!resolvedCreditCustomer || !resolvedCreditCustomer.credit_enabled) {
+          set({ isSubmittingSale: false });
+          return {
+            ok: false,
+            error:
+              '⚠️ البيع بالآجل مسموح فقط لعميل/محل معتمد لديه خيار «الآجل» — اختر عميلاً معتمداً أو فعّل الآجل من دليل العملاء.',
+          };
+        }
+        const downPaid = roundMoney(
+          Math.min(totals.grandTotal, Math.max(0, Number(state.creditDownPayment) || 0)),
+          dec
+        );
+        if (state.creditDownMethod === 'card') {
+          cardPaid = downPaid;
+        } else {
+          cashPaid = downPaid;
+        }
+        creditAmount = roundMoney(Math.max(0, totals.grandTotal - downPaid), dec);
+
+        if ((resolvedCreditCustomer.credit_limit || 0) > 0 && creditAmount > 0) {
+          const [custAllOrders, custAllReturns, custAllPays] = await Promise.all([
+            db.orders.where('tenant_id').equals(tenant.id).toArray(),
+            db.credit_notes.where('tenant_id').equals(tenant.id).toArray(),
+            db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+          ]);
+          const balSummary = computeCustomerBalanceSummary({
+            customer: resolvedCreditCustomer,
+            orders: custAllOrders,
+            creditNotes: custAllReturns,
+            payments: custAllPays,
+            decimals: dec,
+            todayIso: todayLocalIso,
+          });
+          const projected = roundMoney(balSummary.currentBalance + creditAmount, dec);
+          const limit = roundMoney(resolvedCreditCustomer.credit_limit || 0, dec);
+          if (projected > limit + Math.pow(10, -dec) / 2) {
+            set({ isSubmittingSale: false });
+            return {
+              ok: false,
+              error: `⚠️ تجاوز الحد الائتماني للعميل «${resolvedCreditCustomer.name}»: الرصيد الحالي (${balSummary.currentBalance}) + الفاتورة (${creditAmount}) = ${projected} يتجاوز الحد المعتمد (${limit}).`,
+            };
+          }
+        }
+
+        dueDate =
+          state.creditDueDate && /^\d{4}-\d{2}-\d{2}$/.test(state.creditDueDate)
+            ? state.creditDueDate
+            : addDaysIso(todayLocalIso, resolvedCreditCustomer.payment_terms_days ?? 30);
+      } else if (state.paymentMethod === 'cash') {
         cashPaid = totals.grandTotal;
         if (totals.grandTotal <= 0) {
           cashReceived = 0;
@@ -993,8 +1155,9 @@ export const usePosStore = create<PosState>((set, get) => ({
         source,
         order_type: state.orderType,
         table_number: state.orderType === 'dine_in' ? state.tableNumber || '1' : '',
-        customer_name: state.customerName.trim(),
-        customer_phone: state.customerPhone.trim(),
+        customer_id: resolvedCreditCustomer?.id || existingCustPre?.id || state.selectedCustomerId || null,
+        customer_name: state.customerName.trim() || resolvedCreditCustomer?.name || '',
+        customer_phone: state.customerPhone.trim() || resolvedCreditCustomer?.phone || '',
         notes: state.notes.trim(),
         items: state.cart.map((i) => ({ ...i })),
         subtotal: totals.rawSubtotal,
@@ -1008,6 +1171,9 @@ export const usePosStore = create<PosState>((set, get) => ({
         payment_method: state.paymentMethod,
         cash_paid: cashPaid,
         card_paid: cardPaid,
+        credit_amount: creditAmount,
+        due_date: dueDate,
+        pricing_tier: state.pricingTier,
         cash_received: cashReceived,
         cash_change: cashChange,
         cashier_staff_id: staff.id,
@@ -1112,8 +1278,9 @@ export const usePosStore = create<PosState>((set, get) => ({
 
       // Customer loyalty update (1 point per 10 currency units spent)
       let updatedCustomer: Customer | null = null;
-      if (phoneKeyPre) {
-        const existingCust = existingCustPre;
+      const effectivePhoneKey = phoneKeyPre || (resolvedCreditCustomer ? normalizePhoneKey(resolvedCreditCustomer.phone) : '');
+      if (effectivePhoneKey || resolvedCreditCustomer) {
+        const existingCust = resolvedCreditCustomer || existingCustPre;
         const earned = Math.max(0, Math.floor(orderRecord.total / 10));
         const redeemed = safeLoyaltyPoints;
 
@@ -1132,7 +1299,7 @@ export const usePosStore = create<PosState>((set, get) => ({
             id: generateUuidV4(),
             tenant_id: tenant.id,
             name: orderRecord.customer_name || 'عميل مميز',
-            phone: phoneKeyPre,
+            phone: effectivePhoneKey,
             loyalty_points: Math.max(0, earned - redeemed),
             redeemed_points: redeemed,
             total_spent: orderRecord.total,
@@ -1283,7 +1450,13 @@ export const usePosStore = create<PosState>((set, get) => ({
         pendingLoyaltyPoints: 0,
         cashPaid: 0,
         cardPaid: 0,
+        creditDownPayment: 0,
+        creditDownMethod: 'cash',
+        creditDueDate: '',
         cashReceived: 0,
+        selectedCustomerId: null,
+        pricingTier: 'retail',
+        paymentMethod: state.paymentMethod === 'credit' ? 'cash' : state.paymentMethod,
         customerName: '',
         customerPhone: '',
         notes: '',

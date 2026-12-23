@@ -18,6 +18,7 @@ import {
   roundMoney,
 } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StaffPinModal } from '../auth/StaffPinModal';
@@ -53,6 +54,9 @@ export function ShiftsPage() {
   const deleteCashMovement = useOpsStore((s) => s.deleteCashMovement);
   const closeShift = useOpsStore((s) => s.closeShift);
   const submitCreditNote = useOpsStore((s) => s.submitCreditNote);
+
+  const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
@@ -139,8 +143,9 @@ export function ShiftsPage() {
     setPreviewCreditNote(null);
     if (activeTenant && !posLocked) {
       void loadOps(activeTenant.id, activeBranch?.id ?? null);
+      void loadFinance(activeTenant.id, activeBranch?.id ?? null);
     }
-  }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, posLocked, loadOps]);
+  }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, posLocked, loadOps, loadFinance]);
 
   const activeOpenShift = useMemo(
     () => selectActiveOpenShift(shifts, activeBranch?.id ?? null),
@@ -168,8 +173,11 @@ export function ShiftsPage() {
   const varianceTolerance = Math.pow(10, -dec) / 2;
 
   const openMetrics = useMemo(
-    () => (activeOpenShift ? computeShiftMetrics(activeOpenShift, orders, creditNotes, dec) : null),
-    [activeOpenShift, orders, creditNotes, dec]
+    () =>
+      activeOpenShift
+        ? computeShiftMetrics(activeOpenShift, orders, creditNotes, dec, customerPayments)
+        : null,
+    [activeOpenShift, orders, creditNotes, dec, customerPayments]
   );
 
   if (!activeTenant || !activeBranch || !activeStaff) return null;
@@ -241,13 +249,15 @@ export function ShiftsPage() {
         'العهدة الافتتاحية',
         'مبيعات نقدي',
         'مبيعات شبكة',
+        'مبيعات آجل',
+        'تحصيلات آجل نقدي',
         'مرتجعات',
         'المتوقع بالدرج',
         'الجرد الفعلي',
         'العجز / الزيادة',
       ],
       shifts.map((s) => {
-        const m = computeShiftMetrics(s, orders, creditNotes, dec);
+        const m = computeShiftMetrics(s, orders, creditNotes, dec, customerPayments);
         return [
           s.shift_number,
           s.status === 'open' ? 'مفتوحة' : 'مغلقة',
@@ -257,6 +267,8 @@ export function ShiftsPage() {
           formatAmountNumber(m.opening_cash, activeTenant.currency_code),
           formatAmountNumber(m.cash_sales, activeTenant.currency_code),
           formatAmountNumber(m.card_sales, activeTenant.currency_code),
+          formatAmountNumber(m.credit_sales || 0, activeTenant.currency_code),
+          formatAmountNumber(m.credit_cash_collections || 0, activeTenant.currency_code),
           formatAmountNumber(m.cash_refunds + m.card_refunds, activeTenant.currency_code),
           formatAmountNumber(m.expected_cash, activeTenant.currency_code),
           s.actual_cash !== null ? formatAmountNumber(s.actual_cash, activeTenant.currency_code) : '--',
@@ -607,7 +619,7 @@ export function ShiftsPage() {
                     </tr>
                   ) : (
                     pagedShifts.map((sh) => {
-                      const m = computeShiftMetrics(sh, orders, creditNotes, dec);
+                      const m = computeShiftMetrics(sh, orders, creditNotes, dec, customerPayments);
                       const diff = sh.status === 'closed' ? sh.variance ?? 0 : null;
                       return (
                         <tr key={sh.id} className="hover:bg-stoneBg/60">
@@ -633,6 +645,11 @@ export function ShiftsPage() {
                           <td className="py-3 px-3 whitespace-nowrap text-xs">
                             <p className="font-bold text-emerald-700">💵 {fmt(m.cash_sales)}</p>
                             <p className="text-[11px] text-blue-700">💳 {fmt(m.card_sales)}</p>
+                            {(m.credit_sales || 0) > 0 && (
+                              <p className="text-[11px] text-amber-800 font-bold">
+                                📋 {fmt(m.credit_sales || 0)}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-3 font-extrabold text-gray-900 whitespace-nowrap">
                             {fmt(m.expected_cash)}
@@ -937,6 +954,7 @@ export function ShiftsPage() {
         shift={zReportShift}
         orders={orders}
         creditNotes={creditNotes}
+        customerPayments={customerPayments}
         tenant={activeTenant}
       />
 

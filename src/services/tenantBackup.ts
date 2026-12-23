@@ -4,6 +4,7 @@ import type {
   Coupon,
   CreditNote,
   Customer,
+  CustomerPayment,
   Expense,
   Feedback,
   KdsTicket,
@@ -36,6 +37,7 @@ export interface TenantBackupBundle {
   credit_notes: CreditNote[];
   coupons: Coupon[];
   customers: Customer[];
+  customer_payments?: CustomerPayment[];
   suppliers: Supplier[];
   purchases: Purchase[];
   expenses: Expense[];
@@ -85,6 +87,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     credit_notes,
     coupons,
     customers,
+    customer_payments,
     suppliers,
     purchases,
     expenses,
@@ -103,6 +106,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.credit_notes,
       db.coupons,
       db.customers,
+      db.customer_payments,
       db.suppliers,
       db.purchases,
       db.expenses,
@@ -121,6 +125,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         cns,
         cps,
         custs,
+        custPays,
         sups,
         purs,
         exps,
@@ -137,6 +142,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.credit_notes.where('tenant_id').equals(tid).toArray(),
         db.coupons.where('tenant_id').equals(tid).toArray(),
         db.customers.where('tenant_id').equals(tid).toArray(),
+        db.customer_payments.where('tenant_id').equals(tid).toArray(),
         db.suppliers.where('tenant_id').equals(tid).toArray(),
         db.purchases.where('tenant_id').equals(tid).toArray(),
         db.expenses.where('tenant_id').equals(tid).toArray(),
@@ -154,6 +160,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         credit_notes: cns,
         coupons: cps,
         customers: custs,
+        customer_payments: custPays,
         suppliers: sups,
         purchases: purs,
         expenses: exps,
@@ -176,6 +183,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     credit_notes,
     coupons,
     customers,
+    customer_payments,
     suppliers,
     purchases,
     expenses,
@@ -538,6 +546,16 @@ export async function restoreTenantBackupBundle(
     id: mapId(cu.id),
     tenant_id: tid,
   }));
+  const knownCustomerIds = new Set(customers.map((c) => c.id));
+  const customerPayments: CustomerPayment[] = (bundle.customer_payments || []).map((cp) => ({
+    ...cp,
+    id: mapId(cp.id),
+    client_event_id: mapClientEvent(cp.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(cp.branch_id),
+    shift_id: mapExistingOptionalId(cp.shift_id, knownShiftIds),
+    customer_id: mapExistingOptionalId(cp.customer_id, knownCustomerIds) || mapId(cp.customer_id),
+  }));
   const suppliers: Supplier[] = (bundle.suppliers || []).map((sup) => ({
     ...sup,
     id: mapId(sup.id),
@@ -605,6 +623,7 @@ export async function restoreTenantBackupBundle(
       db.table_tabs,
       db.coupons,
       db.customers,
+      db.customer_payments,
       db.suppliers,
       db.purchases,
       db.expenses,
@@ -627,6 +646,7 @@ export async function restoreTenantBackupBundle(
       await db.table_tabs.where('tenant_id').equals(tid).delete();
       await db.coupons.where('tenant_id').equals(tid).delete();
       await db.customers.where('tenant_id').equals(tid).delete();
+      await db.customer_payments.where('tenant_id').equals(tid).delete();
       await db.suppliers.where('tenant_id').equals(tid).delete();
       await db.purchases.where('tenant_id').equals(tid).delete();
       await db.expenses.where('tenant_id').equals(tid).delete();
@@ -643,6 +663,7 @@ export async function restoreTenantBackupBundle(
       if (creditNotes.length) await db.credit_notes.bulkPut(creditNotes);
       if (coupons.length) await db.coupons.bulkPut(coupons);
       if (customers.length) await db.customers.bulkPut(customers);
+      if (customerPayments.length) await db.customer_payments.bulkPut(customerPayments);
       if (suppliers.length) await db.suppliers.bulkPut(suppliers);
       if (purchases.length) await db.purchases.bulkPut(purchases);
       if (expenses.length) await db.expenses.bulkPut(expenses);
@@ -975,6 +996,7 @@ export async function resetTenantDemoDataset(params: {
       db.table_tabs,
       db.coupons,
       db.customers,
+      db.customer_payments,
       db.suppliers,
       db.purchases,
       db.expenses,
@@ -989,6 +1011,7 @@ export async function resetTenantDemoDataset(params: {
       await db.product_recipes.where('tenant_id').equals(tid).delete();
       await db.coupons.where('tenant_id').equals(tid).delete();
       await db.customers.where('tenant_id').equals(tid).delete();
+      await db.customer_payments.where('tenant_id').equals(tid).delete();
       await db.suppliers.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
 

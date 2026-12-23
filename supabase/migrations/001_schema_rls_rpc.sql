@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   emoji text NOT NULL DEFAULT '🍽️',
   image_url text NOT NULL DEFAULT '',
   price numeric(12, 3) NOT NULL DEFAULT 0 CHECK (price >= 0),
+  wholesale_price numeric(12, 3) CHECK (wholesale_price IS NULL OR wholesale_price >= 0),
   cost numeric(12, 3) NOT NULL DEFAULT 0 CHECK (cost >= 0),
   calories integer,
   tags jsonb NOT NULL DEFAULT '{"spicy":false,"isNew":false,"veg":false}'::jsonb,
@@ -237,6 +238,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   source text NOT NULL DEFAULT 'POS' CHECK (source IN ('POS', 'QR')),
   order_type text NOT NULL DEFAULT 'dine_in' CHECK (order_type IN ('dine_in', 'takeaway')),
   table_number text NOT NULL DEFAULT '',
+  customer_id uuid,
   customer_name text NOT NULL DEFAULT '',
   customer_phone text NOT NULL DEFAULT '',
   notes text NOT NULL DEFAULT '',
@@ -248,9 +250,12 @@ CREATE TABLE IF NOT EXISTS public.orders (
   vat_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (vat_amount >= 0),
   total numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total >= 0),
   total_cost numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_cost >= 0),
-  payment_method text NOT NULL CHECK (payment_method IN ('cash', 'card', 'split')),
+  payment_method text NOT NULL CHECK (payment_method IN ('cash', 'card', 'split', 'credit')),
   cash_paid numeric(12, 3) NOT NULL DEFAULT 0 CHECK (cash_paid >= 0),
   card_paid numeric(12, 3) NOT NULL DEFAULT 0 CHECK (card_paid >= 0),
+  credit_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (credit_amount >= 0),
+  due_date date,
+  pricing_tier text NOT NULL DEFAULT 'retail' CHECK (pricing_tier IN ('retail', 'wholesale')),
   cash_received numeric(12, 3) NOT NULL DEFAULT 0 CHECK (cash_received >= 0),
   cash_change numeric(12, 3) NOT NULL DEFAULT 0 CHECK (cash_change >= 0),
   cashier_staff_id uuid REFERENCES public.staff_members(id) ON DELETE SET NULL,
@@ -425,9 +430,53 @@ CREATE TABLE IF NOT EXISTS public.customers (
   visits_count integer NOT NULL DEFAULT 0 CHECK (visits_count >= 0),
   last_order_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
+  customer_type text NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('retail', 'wholesale')),
+  credit_enabled boolean NOT NULL DEFAULT false,
+  credit_limit numeric(12, 3) NOT NULL DEFAULT 0 CHECK (credit_limit >= 0),
+  payment_terms_days integer NOT NULL DEFAULT 0 CHECK (payment_terms_days >= 0 AND payment_terms_days <= 365),
+  opening_balance numeric(12, 3) NOT NULL DEFAULT 0 CHECK (opening_balance >= 0),
+  vat_number text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
   UNIQUE (tenant_id, phone)
 );
 CREATE INDEX IF NOT EXISTS customers_tenant_id_idx ON public.customers (tenant_id);
+CREATE INDEX IF NOT EXISTS customers_tenant_credit_idx ON public.customers (tenant_id, customer_type) WHERE credit_enabled = true;
+
+-- Idempotent FK link from orders.customer_id -> customers.id (after customers table exists)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.orders'::regclass AND conname = 'orders_customer_id_fkey'
+  ) THEN
+    ALTER TABLE public.orders
+      ADD CONSTRAINT orders_customer_id_fkey
+      FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS orders_customer_id_idx ON public.orders (tenant_id, customer_id) WHERE customer_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.customer_payments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  shift_id uuid REFERENCES public.shifts(id) ON DELETE SET NULL,
+  customer_id uuid NOT NULL REFERENCES public.customers(id) ON DELETE RESTRICT,
+  customer_name text NOT NULL DEFAULT '',
+  customer_phone text NOT NULL DEFAULT '',
+  amount numeric(12, 3) NOT NULL CHECK (amount > 0),
+  method text NOT NULL CHECK (method IN ('cash', 'card', 'transfer')),
+  payment_date date NOT NULL DEFAULT current_date,
+  reference_note text NOT NULL DEFAULT '',
+  actor_staff_id uuid REFERENCES public.staff_members(id) ON DELETE SET NULL,
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS customer_payments_tenant_customer_idx ON public.customer_payments (tenant_id, customer_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS customer_payments_tenant_branch_idx ON public.customer_payments (tenant_id, branch_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS customer_payments_shift_id_idx ON public.customer_payments (shift_id) WHERE shift_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS customer_payments_actor_staff_id_idx ON public.customer_payments (actor_staff_id) WHERE actor_staff_id IS NOT NULL;
 
 -- Idempotent case-insensitive uniqueness & zero-decimal currency headroom (SYP/IQD)
 CREATE UNIQUE INDEX IF NOT EXISTS tenants_lower_slug_uidx ON public.tenants (lower(slug));
@@ -873,6 +922,7 @@ ALTER TABLE public.waiter_calls ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.table_tabs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.customer_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
@@ -1390,7 +1440,7 @@ DECLARE
   tenant_tables text[] := ARRAY[
     'branches', 'categories', 'products', 'raw_materials', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
-    'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'suppliers',
+    'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
     'purchases', 'expenses', 'feedbacks'
   ];
 BEGIN
@@ -1418,6 +1468,8 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canSell''))'
       WHEN tbl = 'credit_notes' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canRefund''))'
+      WHEN tbl = 'customer_payments' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canSellCredit''))'
       WHEN tbl = 'stock_movements' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canSell'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canRefund''))'
       ELSE 'true'
@@ -1433,6 +1485,8 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
+      WHEN tbl = 'customer_payments' THEN
+        '(SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
       ELSE 'true'
     END;
 

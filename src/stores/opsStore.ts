@@ -443,9 +443,10 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         return { ok: false, error: 'أدخل مبلغاً صحيحاً وسبب الحركة' };
       }
 
-      const [shiftOrders, shiftNotes] = await Promise.all([
+      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
         db.orders.where('shift_id').equals(shiftId).toArray(),
         db.credit_notes.where('shift_id').equals(shiftId).toArray(),
+        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
       ]);
 
       const mv: CashMovement = {
@@ -459,7 +460,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
 
       const nextMovements = [mv, ...(shift.cash_movements || [])];
       const draftShift: Shift = { ...shift, cash_movements: nextMovements };
-      const metrics = computeShiftMetrics(draftShift, shiftOrders, shiftNotes, dec);
+      const metrics = computeShiftMetrics(draftShift, shiftOrders, shiftNotes, dec, shiftPays);
       const updatedShift: Shift = { ...draftShift, expected_cash: metrics.expected_cash };
 
       await writeWithOutbox({
@@ -493,16 +494,17 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       }
       const prevLen = (shift.cash_movements || []).length;
       const dec = getCurrencyInfo(currencyCode).decimals;
-      const [shiftOrders, shiftNotes] = await Promise.all([
+      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
         db.orders.where('shift_id').equals(shiftId).toArray(),
         db.credit_notes.where('shift_id').equals(shiftId).toArray(),
+        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
       ]);
       const nextMovements = (shift.cash_movements || []).filter((m) => m.id !== movementId);
       if (nextMovements.length === prevLen) {
         return { ok: false, error: 'حركة الصندوق غير موجودة' };
       }
       const draftShift: Shift = { ...shift, cash_movements: nextMovements };
-      const metrics = computeShiftMetrics(draftShift, shiftOrders, shiftNotes, dec);
+      const metrics = computeShiftMetrics(draftShift, shiftOrders, shiftNotes, dec, shiftPays);
       const updatedShift: Shift = { ...draftShift, expected_cash: metrics.expected_cash };
 
       await writeWithOutbox({
@@ -538,13 +540,14 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         return { ok: false, error: 'الوردية غير مفتوحة أو غير موجودة' };
       }
 
-      const [shiftOrders, shiftNotes] = await Promise.all([
+      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
         db.orders.where('shift_id').equals(shiftId).toArray(),
         db.credit_notes.where('shift_id').equals(shiftId).toArray(),
+        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
       ]);
 
       const dec = getCurrencyInfo(currencyCode).decimals;
-      const metrics = computeShiftMetrics(shift, shiftOrders, shiftNotes, dec);
+      const metrics = computeShiftMetrics(shift, shiftOrders, shiftNotes, dec, shiftPays);
       const actual = roundMoney(Math.max(0, actualCash), dec);
       let diff = roundMoney(actual - metrics.expected_cash, dec);
       const tolerance = Math.pow(10, -dec) / 2;

@@ -24,6 +24,11 @@ import { useFinanceStore } from '../stores/financeStore';
 import { useOpsStore } from '../stores/opsStore';
 import { usePosStore } from '../stores/posStore';
 import {
+  buildCustomerCreditStatementDocument,
+  computeCustomerBalanceSummary,
+  getOrderCreditPortion,
+} from './creditLedger';
+import {
   canStaffAccessSection,
   checkSectionSubscriptionAccess,
   hasStaffPermission,
@@ -323,7 +328,7 @@ export function getAvailableAiTools(ctx: AiExecutionContext): AiToolDefinition[]
             type: 'string',
             enum: ['today', 'yesterday', 'last_7_days', 'this_month', 'all_time'],
           },
-          payment_method: { type: 'string', enum: ['all', 'cash', 'card', 'split'] },
+          payment_method: { type: 'string', enum: ['all', 'cash', 'card', 'split', 'credit'] },
           limit: { type: 'number', description: 'الحد الأقصى للنتائج (افتراضي 8)' },
         },
       },
@@ -622,9 +627,14 @@ export async function executeAiToolCall(
 
       let cashSales = 0;
       let cardSales = 0;
+      let creditSales = 0;
       const itemSalesMap = new Map<string, { name: string; qty: number; revenue: number }>();
       for (const o of orders) {
-        if (o.payment_method === 'split') {
+        if (o.payment_method === 'credit') {
+          cashSales = roundMoney(cashSales + (Number(o.cash_paid) || 0), dec);
+          cardSales = roundMoney(cardSales + (Number(o.card_paid) || 0), dec);
+          creditSales = roundMoney(creditSales + getOrderCreditPortion(o, dec), dec);
+        } else if (o.payment_method === 'split') {
           cashSales = roundMoney(cashSales + (Number(o.cash_paid) || 0), dec);
           cardSales = roundMoney(cardSales + (Number(o.card_paid) || 0), dec);
         } else if (o.payment_method === 'cash') {
@@ -660,6 +670,7 @@ export async function executeAiToolCall(
         output_vat: kpis.outputVat,
         cash_sales: cashSales,
         card_sales: cardSales,
+        credit_sales: creditSales,
         avg_invoice: kpis.avgTicketWithVat,
         total_pieces_sold: kpis.totalPiecesSold,
         top_products: topProducts,
@@ -855,10 +866,11 @@ export async function executeAiToolCall(
           };
         }
         const range = resolvePeriodRange(args.period || 'all_time', args.from_date, args.to_date);
-        const [allCustomers, allOrders, allReturns] = await Promise.all([
+        const [allCustomers, allOrders, allReturns, allCustomerPayments] = await Promise.all([
           db.customers.where('tenant_id').equals(tenant.id).toArray(),
           db.orders.where('tenant_id').equals(tenant.id).toArray(),
           db.credit_notes.where('tenant_id').equals(tenant.id).toArray(),
+          db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
         ]);
 
         const normQ = normalizeArabicSearch(query);
@@ -880,6 +892,7 @@ export async function executeAiToolCall(
         const custOrders = allOrders
           .filter((o) => {
             if (!isDateInRange(o.created_at, range)) return false;
+            if (matchedCustomer && o.customer_id === matchedCustomer.id) return true;
             const op = normalizePhoneKey(o.customer_phone || '');
             const on = normalizeArabicSearch(o.customer_name || '');
             if (targetPhoneKey && op && (op === targetPhoneKey || op.includes(targetPhoneKey))) return true;
@@ -898,6 +911,49 @@ export async function executeAiToolCall(
                 name: c.name,
                 phone: c.phone,
               })),
+            },
+          };
+        }
+
+        // If this is a wholesale/credit customer or has credit invoices/payments, issue the full debit/credit ledger statement
+        const hasCreditLedger = Boolean(
+          matchedCustomer &&
+            (matchedCustomer.credit_enabled ||
+              (Number(matchedCustomer.opening_balance) || 0) > 0 ||
+              allCustomerPayments.some((p) => p.customer_id === matchedCustomer.id) ||
+              custOrders.some((o) => getOrderCreditPortion(o, dec) > 0))
+        );
+        if (matchedCustomer && hasCreditLedger) {
+          const statement = buildCustomerCreditStatementDocument({
+            tenant,
+            branchName: branch.name,
+            customer: matchedCustomer,
+            orders: custOrders,
+            creditNotes: allReturns,
+            payments: allCustomerPayments.filter((p) => isDateInRange(p.payment_date, range)),
+          });
+          const summary = computeCustomerBalanceSummary({
+            customer: matchedCustomer,
+            orders: custOrders,
+            creditNotes: allReturns,
+            payments: allCustomerPayments.filter((p) => isDateInRange(p.payment_date, range)),
+            decimals: dec,
+          });
+          return {
+            toolName: call.name,
+            statement,
+            resultForModel: {
+              ok: true,
+              statement_ready: true,
+              customer: matchedCustomer.name,
+              customer_type: matchedCustomer.customer_type || 'retail',
+              phone: matchedCustomer.phone,
+              credit_enabled: Boolean(matchedCustomer.credit_enabled),
+              credit_invoiced: summary.totalCreditInvoiced,
+              total_collected: summary.totalCollected,
+              current_balance: summary.currentBalance,
+              overdue_amount: summary.overdueAmount,
+              credit_limit: summary.creditLimit,
             },
           };
         }
@@ -1359,14 +1415,17 @@ export async function executeAiToolCall(
     }
 
     case 'get_shift_status': {
-      const [shifts, orders, returns] = await Promise.all([
+      const [shifts, orders, returns, custPayments] = await Promise.all([
         db.shifts.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+        db.customer_payments.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
       ]);
       shifts.sort((a, b) => b.opened_at.localeCompare(a.opened_at));
       const openShift = shifts.find((s) => s.status === 'open') || null;
-      const openMetrics = openShift ? computeShiftMetrics(openShift, orders, returns, dec) : null;
+      const openMetrics = openShift
+        ? computeShiftMetrics(openShift, orders, returns, dec, custPayments)
+        : null;
 
       return {
         toolName: call.name,
@@ -1382,6 +1441,8 @@ export async function executeAiToolCall(
                 orders_count: openMetrics?.orders_count,
                 cash_sales: openMetrics?.cash_sales,
                 card_sales: openMetrics?.card_sales,
+                credit_sales: openMetrics?.credit_sales ?? 0,
+                credit_cash_collections: openMetrics?.credit_cash_collections ?? 0,
                 net_sales_with_vat: openMetrics?.net_sales_with_vat,
                 expected_cash_in_drawer: openMetrics?.expected_cash,
               }
@@ -1440,7 +1501,12 @@ export async function executeAiToolCall(
         };
       }
 
-      const customers = await db.customers.where('tenant_id').equals(tenant.id).toArray();
+      const [customers, allOrders, allReturns, allCustPayments] = await Promise.all([
+        db.customers.where('tenant_id').equals(tenant.id).toArray(),
+        db.orders.where('tenant_id').equals(tenant.id).toArray(),
+        db.credit_notes.where('tenant_id').equals(tenant.id).toArray(),
+        db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
       const filtered = customers
         .filter(
           (c) =>
@@ -1455,13 +1521,27 @@ export async function executeAiToolCall(
         resultForModel: {
           ok: true,
           total: filtered.length,
-          customers: filtered.slice(0, 15).map((c) => ({
-            name: c.name,
-            phone: c.phone,
-            visits_count: c.visits_count,
-            total_spent: c.total_spent,
-            loyalty_points: c.loyalty_points,
-          })),
+          customers: filtered.slice(0, 15).map((c) => {
+            const bal = computeCustomerBalanceSummary({
+              customer: c,
+              orders: allOrders,
+              creditNotes: allReturns,
+              payments: allCustPayments,
+              decimals: dec,
+            });
+            return {
+              name: c.name,
+              phone: c.phone,
+              customer_type: c.customer_type || 'retail',
+              credit_enabled: Boolean(c.credit_enabled),
+              credit_balance: bal.currentBalance,
+              overdue_amount: bal.overdueAmount,
+              credit_limit: bal.creditLimit,
+              visits_count: c.visits_count,
+              total_spent: c.total_spent,
+              loyalty_points: c.loyalty_points,
+            };
+          }),
         },
       };
     }

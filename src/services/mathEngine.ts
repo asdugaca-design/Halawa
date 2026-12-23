@@ -9,6 +9,7 @@ import { bytesToBase64, sha256Bytes } from './crypto';
 import type {
   CreditNote,
   CreditNoteItem,
+  CustomerPayment,
   Order,
   OrderItem,
   ProductRecipe,
@@ -440,7 +441,8 @@ export function computeShiftMetrics(
   shift: Shift,
   orders: Order[],
   creditNotes: CreditNote[],
-  decimals = 2
+  decimals = 2,
+  customerPayments: CustomerPayment[] = []
 ): ShiftSnapshot {
   if (shift.status === 'closed' && shift.z_snapshot) {
     return shift.z_snapshot;
@@ -448,9 +450,11 @@ export function computeShiftMetrics(
 
   const shiftOrders = orders.filter((o) => o.shift_id === shift.id);
   const shiftReturns = creditNotes.filter((r) => r.shift_id === shift.id);
+  const shiftPayments = customerPayments.filter((p) => p.shift_id === shift.id);
 
   let cashSales = 0;
   let cardSales = 0;
+  let creditSales = 0;
   let totalVatCollected = 0;
   let totalDiscounts = 0;
   let totalSalesWithVat = 0;
@@ -460,13 +464,34 @@ export function computeShiftMetrics(
     totalSalesWithVat = roundMoney(totalSalesWithVat + tot, decimals);
     totalVatCollected = roundMoney(totalVatCollected + (Number(o.vat_amount) || 0), decimals);
     totalDiscounts = roundMoney(totalDiscounts + (Number(o.discount_amount) || 0), decimals);
-    if (o.payment_method === 'split') {
+    if (o.payment_method === 'credit') {
+      const cPaid = roundMoney(Math.max(0, Number(o.cash_paid) || 0), decimals);
+      const kPaid = roundMoney(Math.max(0, Number(o.card_paid) || 0), decimals);
+      const cred =
+        typeof o.credit_amount === 'number'
+          ? roundMoney(Math.max(0, o.credit_amount), decimals)
+          : roundMoney(Math.max(0, tot - cPaid - kPaid), decimals);
+      cashSales = roundMoney(cashSales + cPaid, decimals);
+      cardSales = roundMoney(cardSales + kPaid, decimals);
+      creditSales = roundMoney(creditSales + cred, decimals);
+    } else if (o.payment_method === 'split') {
       cashSales = roundMoney(cashSales + (Number(o.cash_paid) || 0), decimals);
       cardSales = roundMoney(cardSales + (Number(o.card_paid) || 0), decimals);
     } else if (o.payment_method === 'cash') {
       cashSales = roundMoney(cashSales + tot, decimals);
     } else {
       cardSales = roundMoney(cardSales + tot, decimals);
+    }
+  }
+
+  let creditCashCollections = 0;
+  let creditCardCollections = 0;
+  for (const pay of shiftPayments) {
+    const amt = roundMoney(Math.max(0, Number(pay.amount) || 0), decimals);
+    if (pay.method === 'cash') {
+      creditCashCollections = roundMoney(creditCashCollections + amt, decimals);
+    } else {
+      creditCardCollections = roundMoney(creditCardCollections + amt, decimals);
     }
   }
 
@@ -489,7 +514,7 @@ export function computeShiftMetrics(
 
   const openingCash = roundMoney(shift.opening_cash, decimals);
   const expectedCash = roundMoney(
-    openingCash + cashSales + totalCashIn - cashRefunds - totalCashOut,
+    openingCash + cashSales + creditCashCollections + totalCashIn - cashRefunds - totalCashOut,
     decimals
   );
 
@@ -499,6 +524,9 @@ export function computeShiftMetrics(
     opening_cash: openingCash,
     cash_sales: cashSales,
     card_sales: cardSales,
+    credit_sales: creditSales,
+    credit_cash_collections: creditCashCollections,
+    credit_card_collections: creditCardCollections,
     total_sales_with_vat: totalSalesWithVat,
     net_sales_with_vat: roundMoney(totalSalesWithVat - cashRefunds - cardRefunds, decimals),
     total_vat_collected: roundMoney(totalVatCollected - totalRefundVat, decimals),

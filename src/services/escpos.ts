@@ -476,7 +476,28 @@ export function buildEscPosReceiptBytes(
   );
   bytes.push(0x1b, 0x45, 0x00);
 
-  if (order.payment_method === 'split') {
+  if (order.payment_method === 'credit') {
+    const downPaid = roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), getCurrencyInfo(tenant.currency_code).decimals);
+    const creditDue =
+      typeof order.credit_amount === 'number'
+        ? order.credit_amount
+        : Math.max(0, roundMoney(order.total - downPaid, getCurrencyInfo(tenant.currency_code).decimals));
+    if (downPaid > 0) {
+      bytes.push(
+        ...encodeLine(
+          padPair('Down Payment:', formatAmountNumber(downPaid, tenant.currency_code), width)
+        )
+      );
+    }
+    bytes.push(
+      ...encodeLine(
+        padPair('Credit Due:', formatAmountNumber(creditDue, tenant.currency_code), width)
+      )
+    );
+    if (order.due_date) {
+      bytes.push(...encodeLine(padPair('Due Date:', order.due_date, width)));
+    }
+  } else if (order.payment_method === 'split') {
     bytes.push(
       ...encodeLine(
         padPair('Cash Part:', formatAmountNumber(order.cash_paid, tenant.currency_code), width)
@@ -527,7 +548,8 @@ export function buildEscPosReceiptBytes(
   const shouldKickDrawer =
     cfg.drawerKick &&
     (order.payment_method === 'cash' ||
-      (order.payment_method === 'split' && (Number(order.cash_paid) || 0) > 0));
+      ((order.payment_method === 'split' || order.payment_method === 'credit') &&
+        (Number(order.cash_paid) || 0) > 0));
   if (shouldKickDrawer) {
     bytes.push(...Array.from(buildEscPosDrawerKickBytes()));
   }
@@ -867,6 +889,12 @@ export function buildEscPosZReportBytes(
   bytes.push(...encodeLine(padPair('Opening Cash:', formatAmountNumber(metrics.opening_cash, code), width)));
   bytes.push(...encodeLine(padPair('Cash Sales:', formatAmountNumber(metrics.cash_sales, code), width)));
   bytes.push(...encodeLine(padPair('Card Sales:', formatAmountNumber(metrics.card_sales, code), width)));
+  if ((metrics.credit_sales || 0) > 0) {
+    bytes.push(...encodeLine(padPair('Credit Sales:', formatAmountNumber(metrics.credit_sales || 0, code), width)));
+  }
+  if ((metrics.credit_cash_collections || 0) > 0) {
+    bytes.push(...encodeLine(padPair('Credit Cash In:', formatAmountNumber(metrics.credit_cash_collections || 0, code), width)));
+  }
   bytes.push(...encodeLine(padPair('Cash In/Out:', `+${formatAmountNumber(metrics.total_cash_in, code)}/-${formatAmountNumber(metrics.total_cash_out, code)}`, width)));
   bytes.push(...encodeLine(padPair('Refunds:', `-${formatAmountNumber(metrics.cash_refunds + metrics.card_refunds, code)}`, width)));
   bytes.push(...encodeLine(padPair('VAT Collected:', formatAmountNumber(metrics.total_vat_collected, code), width)));

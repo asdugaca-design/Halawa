@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import type { VatMode } from '../contracts/constants';
 import type {
+  Customer,
+  CustomerPayment,
+  CustomerPaymentMethod,
   Expense,
   Product,
   Purchase,
@@ -23,9 +26,24 @@ interface FinanceState {
   suppliers: Supplier[];
   purchases: Purchase[];
   expenses: Expense[];
+  customerPayments: CustomerPayment[];
 
   loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
   clearFinance: () => void;
+
+  saveCustomerPayment: (params: {
+    tenantId: string;
+    branchId: string;
+    customer: Customer;
+    amount: number;
+    method: CustomerPaymentMethod;
+    paymentDate: string;
+    referenceNote: string;
+    actorStaffId: string | null;
+    actorName: string;
+    decimals?: number;
+  }) => Promise<{ ok: boolean; payment?: CustomerPayment; error?: string }>;
+  deleteCustomerPayment: (paymentId: string, tenantId: string) => Promise<void>;
 
   saveSupplier: (params: {
     id?: string;
@@ -130,15 +148,17 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   suppliers: [],
   purchases: [],
   expenses: [],
+  customerPayments: [],
 
   loadFinance: async (tenantId, branchId) => {
     const seq = ++financeLoadSeq;
     set({ loading: true });
     try {
-      const [suppliers, purchases, expenses] = await Promise.all([
+      const [suppliers, purchases, expenses, customerPayments] = await Promise.all([
         db.suppliers.where('tenant_id').equals(tenantId).toArray(),
         db.purchases.where('tenant_id').equals(tenantId).toArray(),
         db.expenses.where('tenant_id').equals(tenantId).toArray(),
+        db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
       ]);
 
       if (seq !== financeLoadSeq) return;
@@ -148,6 +168,9 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         .sort((a, b) => b.purchase_date.localeCompare(a.purchase_date) || b.created_at.localeCompare(a.created_at));
       const fExpenses = (branchId ? expenses.filter((e) => e.branch_id === branchId) : expenses)
         .sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+      customerPayments.sort(
+        (a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at)
+      );
 
       set({
         loading: false,
@@ -155,6 +178,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         suppliers,
         purchases: fPurchases,
         expenses: fExpenses,
+        customerPayments,
       });
     } catch {
       if (seq === financeLoadSeq) {
@@ -165,7 +189,85 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
 
   clearFinance: () => {
     financeLoadSeq += 1;
-    set({ loading: false, loadedKey: null, suppliers: [], purchases: [], expenses: [] });
+    set({
+      loading: false,
+      loadedKey: null,
+      suppliers: [],
+      purchases: [],
+      expenses: [],
+      customerPayments: [],
+    });
+  },
+
+  saveCustomerPayment: async ({
+    tenantId,
+    branchId,
+    customer,
+    amount,
+    method,
+    paymentDate,
+    referenceNote,
+    actorStaffId,
+    actorName,
+    decimals = 2,
+  }) => {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
+      return { ok: false, error: '⚠️ أدخل مبلغ تحصيل صحيحاً أكبر من صفر.' };
+    }
+    const cleanAmt = roundMoney(amount, decimals);
+    if (cleanAmt <= 0) {
+      return { ok: false, error: '⚠️ المبلغ أقل من الحد الأدنى المسموح.' };
+    }
+
+    const openShift = await db.shifts
+      .where('[tenant_id+branch_id+status]')
+      .equals([tenantId, branchId, 'open'])
+      .first();
+
+    const nowIso = new Date().toISOString();
+    const record: CustomerPayment = {
+      id: generateUuidV4(),
+      client_event_id: generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      shift_id: openShift?.id ?? null,
+      customer_id: customer.id,
+      customer_name: customer.name,
+      customer_phone: customer.phone,
+      amount: cleanAmt,
+      method,
+      payment_date: paymentDate || nowIso.slice(0, 10),
+      reference_note: referenceNote.trim() || 'سداد دفعة من حساب الآجل',
+      actor_staff_id: actorStaffId,
+      actor_name: actorName || 'النظام',
+      created_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.customer_payments,
+      record,
+      tenantId,
+      entityType: 'customer_payment',
+    });
+
+    set((state) => ({
+      customerPayments: [record, ...state.customerPayments],
+    }));
+    void useSyncStore.getState().refreshStats();
+    return { ok: true, payment: record };
+  },
+
+  deleteCustomerPayment: async (paymentId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.customer_payments,
+      id: paymentId,
+      tenantId,
+      entityType: 'customer_payment',
+    });
+    set((state) => ({
+      customerPayments: state.customerPayments.filter((p) => p.id !== paymentId),
+    }));
+    void useSyncStore.getState().refreshStats();
   },
 
   saveSupplier: async ({ id, tenantId, name, phone, vat_number, notes }) => {

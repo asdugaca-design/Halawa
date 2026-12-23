@@ -187,6 +187,7 @@ export interface StaffPermissions {
   canSell: boolean;
   canViewKds: boolean;
   canDiscount: boolean;
+  canSellCredit?: boolean;
   canRefund: boolean;
   canManageShift: boolean;
   canViewReports: boolean;
@@ -198,8 +199,9 @@ export interface StaffPermissions {
 
 export const PERMISSION_LABELS_AR: Record<keyof StaffPermissions, string> = {
   canSell: 'البيع في الكاشير',
-  canViewKds: 'شاشة المطبخ (KDS) والبيجر',
+  canViewKds: 'شاشة التحضير (KDS) والبيجر',
   canDiscount: 'تطبيق خصم يدوي',
+  canSellCredit: 'البيع بالآجل وتحصيل الذمم',
   canRefund: 'إصدار مرتجع / دائن',
   canManageShift: 'فتح/إغلاق الوردية والصندوق',
   canViewReports: 'التقارير والأرباح',
@@ -213,6 +215,7 @@ export const KDS_ONLY_PERMISSIONS: StaffPermissions = {
   canSell: false,
   canViewKds: true,
   canDiscount: false,
+  canSellCredit: false,
   canRefund: false,
   canManageShift: false,
   canViewReports: false,
@@ -227,6 +230,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<StaffRole, StaffPermissions> = {
     canSell: true,
     canViewKds: true,
     canDiscount: true,
+    canSellCredit: true,
     canRefund: true,
     canManageShift: true,
     canViewReports: true,
@@ -239,6 +243,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<StaffRole, StaffPermissions> = {
     canSell: true,
     canViewKds: true,
     canDiscount: true,
+    canSellCredit: true,
     canRefund: true,
     canManageShift: true,
     canViewReports: true,
@@ -251,6 +256,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<StaffRole, StaffPermissions> = {
     canSell: true,
     canViewKds: true,
     canDiscount: false,
+    canSellCredit: false,
     canRefund: false,
     canManageShift: true,
     canViewReports: false,

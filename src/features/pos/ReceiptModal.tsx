@@ -3,6 +3,7 @@ import { Modal } from '../../components/ui';
 import type { DisplayLangMode } from '../../contracts/constants';
 import type { Order, Tenant } from '../../contracts/types';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
+import { getOrderCreditPortion } from '../../services/creditLedger';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime, shareOrderWhatsApp, triggerElementPrint } from '../../services/formatters';
 import {
@@ -236,13 +237,21 @@ export function ReceiptModal({
             <div className="flex justify-between">
               <span>طريقة الدفع:</span>
               <span className="font-semibold">
-                {order.payment_method === 'split'
+                {order.payment_method === 'credit'
+                  ? '📋 آجل (ذمم عملاء)'
+                  : order.payment_method === 'split'
                   ? `مقسّم (نقدي ${formatAmountNumber(order.cash_paid, tenant.currency_code)} + شبكة ${formatAmountNumber(order.card_paid, tenant.currency_code)})`
                   : order.payment_method === 'cash'
                   ? 'نقدي (Cash)'
                   : 'شبكة / مدى'}
               </span>
             </div>
+            {order.pricing_tier === 'wholesale' && (
+              <div className="flex justify-between text-indigo-800 font-bold">
+                <span>فئة التسعير:</span>
+                <span>🏪 أسعار الجملة (محلات)</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>المصدر:</span>
               <span className="font-semibold">
@@ -357,6 +366,32 @@ export function ReceiptModal({
                   <span>المدفوع شبكة:</span>
                   <span className="font-bold">{fmt(order.card_paid)}</span>
                 </div>
+              </div>
+            )}
+            {order.payment_method === 'credit' && (
+              <div className="pt-1.5 mt-1 border-t border-dashed border-amber-300 text-[11px] space-y-0.5 bg-amber-50/70 rounded-lg p-2">
+                {roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), dec) > 0 && (
+                  <div className="flex justify-between text-emerald-800 font-bold">
+                    <span>
+                      دفعة مقدمة ({Number(order.cash_paid) > 0 ? 'نقدي' : 'شبكة'}):
+                    </span>
+                    <span>
+                      {fmt(roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), dec))}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-amber-950 font-extrabold">
+                  <span>المتبقي بالآجل (على الحساب):</span>
+                  <span>{fmt(getOrderCreditPortion(order, dec))}</span>
+                </div>
+                {order.due_date && (
+                  <div className="flex justify-between text-amber-900 font-bold">
+                    <span>تاريخ الاستحقاق:</span>
+                    <span className="font-mono" dir="ltr">
+                      {order.due_date}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>

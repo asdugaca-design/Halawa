@@ -18,6 +18,7 @@ import type {
   Coupon,
   CreditNote,
   Customer,
+  CustomerPayment,
   Expense,
   Feedback,
   HeldOrder,
@@ -65,6 +66,7 @@ export class NuzumPOSDatabase extends Dexie {
   waiter_calls!: Table<WaiterCall, string>;
   coupons!: Table<Coupon, string>;
   customers!: Table<Customer, string>;
+  customer_payments!: Table<CustomerPayment, string>;
   suppliers!: Table<Supplier, string>;
   purchases!: Table<Purchase, string>;
   expenses!: Table<Expense, string>;
@@ -153,6 +155,37 @@ export class NuzumPOSDatabase extends Dexie {
       waiter_calls: 'id, tenant_id, branch_id, status, created_at, [tenant_id+branch_id]',
       coupons: 'id, tenant_id, active, [tenant_id+code]',
       customers: 'id, tenant_id, [tenant_id+phone]',
+      suppliers: 'id, tenant_id',
+      purchases: 'id, &client_event_id, tenant_id, branch_id, purchase_date, payment_status, [tenant_id+branch_id]',
+      expenses: 'id, &client_event_id, tenant_id, branch_id, expense_date, [tenant_id+branch_id]',
+      feedbacks: 'id, tenant_id, created_at',
+      audit_logs: 'id, tenant_id, event_type, created_at',
+      held_orders: 'id, tenant_id, branch_id, held_at, [tenant_id+branch_id]',
+      table_tabs: 'id, tenant_id, branch_id, status, table_number, updated_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      sync_outbox: '++id, &client_event_id, tenant_id, status, entity_type, next_retry_at, created_at',
+      app_meta: 'key',
+    });
+
+    // Version 4: add Customer Credit Collection Payments ledger (wholesale & credit sales)
+    this.version(4).stores({
+      tenants: 'id, &slug, subscription_status, plan_id',
+      branches: 'id, tenant_id, active',
+      staff_members: 'id, tenant_id, branch_id, auth_user_id, role, active, [tenant_id+username]',
+      plan_matrix: 'plan_id',
+      categories: 'id, tenant_id, sort_order, active',
+      products: 'id, tenant_id, category_id, barcode, available, [tenant_id+available]',
+      raw_materials: 'id, tenant_id, branch_id, [tenant_id+branch_id]',
+      product_recipes: 'id, tenant_id, product_id, material_id, [product_id+material_id]',
+      stock_movements: 'id, tenant_id, branch_id, material_id, created_at, [tenant_id+branch_id]',
+      shifts: 'id, tenant_id, branch_id, status, opened_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      orders: 'id, &client_event_id, tenant_id, branch_id, shift_id, invoice_number, created_at, [tenant_id+created_at], [tenant_id+branch_id]',
+      credit_notes: 'id, &client_event_id, tenant_id, branch_id, shift_id, original_order_id, created_at, [tenant_id+branch_id]',
+      qr_pending_orders: 'id, &client_event_id, tenant_id, branch_id, status, created_at, [tenant_id+branch_id]',
+      kds_tickets: 'id, tenant_id, branch_id, order_id, status, created_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      waiter_calls: 'id, tenant_id, branch_id, status, created_at, [tenant_id+branch_id]',
+      coupons: 'id, tenant_id, active, [tenant_id+code]',
+      customers: 'id, tenant_id, [tenant_id+phone]',
+      customer_payments: 'id, &client_event_id, tenant_id, branch_id, customer_id, shift_id, payment_date, created_at, [tenant_id+customer_id], [tenant_id+branch_id]',
       suppliers: 'id, tenant_id',
       purchases: 'id, &client_event_id, tenant_id, branch_id, purchase_date, payment_status, [tenant_id+branch_id]',
       expenses: 'id, &client_event_id, tenant_id, branch_id, expense_date, [tenant_id+branch_id]',

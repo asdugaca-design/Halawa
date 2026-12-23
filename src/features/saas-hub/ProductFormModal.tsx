@@ -65,6 +65,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
   const [emoji, setEmoji] = useState('🍔');
   const [barcode, setBarcode] = useState('');
   const [price, setPrice] = useState('25');
+  const [wholesalePrice, setWholesalePrice] = useState('');
   const [cost, setCost] = useState('10');
   const [calories, setCalories] = useState('');
   const [description, setDescription] = useState('');
@@ -91,6 +92,11 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
       setEmoji(product.emoji || '🍔');
       setBarcode(product.barcode || '');
       setPrice(String(product.price));
+      setWholesalePrice(
+        product.wholesale_price != null && product.wholesale_price > 0
+          ? String(product.wholesale_price)
+          : ''
+      );
       setCost(String(product.cost));
       setCalories(product.calories != null ? String(product.calories) : '');
       setDescription(product.description || '');
@@ -132,6 +138,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
       setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🍰' : '🍔');
       setBarcode('');
       setPrice('25');
+      setWholesalePrice('');
       setCost('10');
       setCalories('');
       setDescription('');
@@ -263,10 +270,10 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
         ? recipeRows
             .filter((r) => branchMaterialIds.has(r.material_id))
             .map((r) => {
-              const q = Number(r.qty_input ?? r.qty_per_unit);
+              const q = Number(r.qty_per_unit);
               return {
                 material_id: r.material_id,
-                qty_per_unit: Number.isFinite(q) && q > 0 ? roundMoney(Math.min(100_000, q), 3) : 0,
+                qty_per_unit: Number.isFinite(q) && q > 0 ? roundMoney(Math.min(100_000, q), 4) : 0,
               };
             })
             .filter((r) => r.qty_per_unit > 0)
@@ -275,6 +282,15 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
             .filter((r) => r.product_id === product.id && branchMaterialIds.has(r.material_id))
             .map((r) => ({ material_id: r.material_id, qty_per_unit: r.qty_per_unit }))
         : [];
+
+      const rawWholesale = wholesalePrice.trim() === '' ? null : Number(wholesalePrice);
+      if (
+        rawWholesale !== null &&
+        (!Number.isFinite(rawWholesale) || rawWholesale < 0 || rawWholesale > 1_000_000)
+      ) {
+        showToast('⚠️ أدخل سعر جملة صحيحاً أو اتركه فارغاً.', 'amber');
+        return;
+      }
 
       const record: Product = {
         id: product?.id || generateUuidV4(),
@@ -287,6 +303,8 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
         emoji: emoji.trim() || '🍽️',
         image_url: imageUrl,
         price: roundMoney(rawPrice, dec),
+        wholesale_price:
+          rawWholesale !== null && rawWholesale > 0 ? roundMoney(rawWholesale, dec) : null,
         cost: roundMoney(rawCost, dec),
         calories: safeCalories,
         tags: { spicy: tagSpicy, isNew: tagNew, veg: tagVeg },
@@ -384,7 +402,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
             </select>
           </div>
           <div>
-            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">السعر *</label>
+            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">السعر (قطاعي) *</label>
             <input
               id="prod-price-inp"
               type="number"
@@ -395,6 +413,20 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
+            />
+          </div>
+          <div>
+            <label htmlFor="prod-wholesale-inp" className="font-bold text-gray-700 block mb-1">سعر الجملة (محلات)</label>
+            <input
+              id="prod-wholesale-inp"
+              type="number"
+              min="0"
+              step="any"
+              dir="ltr"
+              value={wholesalePrice}
+              onChange={(e) => setWholesalePrice(e.target.value)}
+              placeholder="اختياري"
+              className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-blue-700"
             />
           </div>
           <div>

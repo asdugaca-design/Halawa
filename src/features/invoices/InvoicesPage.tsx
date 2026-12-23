@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
 import type { CreditNote, Order } from '../../contracts/types';
+import {
+  computeCustomerBalanceSummary,
+  getOrderCreditPortion,
+} from '../../services/creditLedger';
 import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
 import {
   exportCsvFile,
@@ -21,6 +25,7 @@ import {
 } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { usePosStore } from '../../stores/posStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -74,6 +79,9 @@ export function InvoicesPage() {
   const customers = useCatalogStore((s) => s.customers);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
 
+  const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const loadFinance = useFinanceStore((s) => s.loadFinance);
+
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
   const showToast = useUiStore((s) => s.showToast);
 
@@ -110,8 +118,9 @@ export function InvoicesPage() {
     if (activeTenant) {
       void loadOps(activeTenant.id, activeBranch?.id ?? null);
       void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
+      void loadFinance(activeTenant.id, activeBranch?.id ?? null);
     }
-  }, [activeTenant?.id, activeBranch?.id, loadOps, loadCatalog]);
+  }, [activeTenant?.id, activeBranch?.id, loadOps, loadCatalog, loadFinance]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -128,6 +137,7 @@ export function InvoicesPage() {
       if (!matchesDateRange(ord.created_at, dateRange)) return false;
       if (paymentFilter !== 'ALL' && ord.payment_method !== paymentFilter) return false;
       if (typeFilter === 'with_customer' && !(ord.customer_name || ord.customer_phone)) return false;
+      if (typeFilter === 'wholesale' && ord.pricing_tier !== 'wholesale') return false;
       if ((typeFilter === 'POS' || typeFilter === 'QR') && ord.source !== typeFilter) return false;
       if ((typeFilter === 'dine_in' || typeFilter === 'takeaway') && ord.order_type !== typeFilter) {
         return false;
@@ -169,6 +179,7 @@ export function InvoicesPage() {
     let totalGross = 0;
     let totalCash = 0;
     let totalCard = 0;
+    let totalCredit = 0;
     let totalVat = 0;
     let totalReturned = 0;
 
@@ -183,7 +194,11 @@ export function InvoicesPage() {
       totalVat = roundMoney(totalVat + vat, dec);
       totalReturned = roundMoney(totalReturned + ret.returnedAmount, dec);
 
-      if (ord.payment_method === 'split') {
+      if (ord.payment_method === 'credit') {
+        totalCash = roundMoney(totalCash + (Number(ord.cash_paid) || 0), dec);
+        totalCard = roundMoney(totalCard + (Number(ord.card_paid) || 0), dec);
+        totalCredit = roundMoney(totalCredit + getOrderCreditPortion(ord, dec), dec);
+      } else if (ord.payment_method === 'split') {
         totalCash = roundMoney(totalCash + (Number(ord.cash_paid) || 0), dec);
         totalCard = roundMoney(totalCard + (Number(ord.card_paid) || 0), dec);
       } else if (ord.payment_method === 'cash') {
@@ -198,12 +213,29 @@ export function InvoicesPage() {
       totalGross,
       totalCash,
       totalCard,
+      totalCredit,
       totalVat,
       totalReturned,
       netBeforeVat: Math.max(0, roundMoney(totalGross - totalVat, dec)),
       netAfterReturns: Math.max(0, roundMoney(totalGross - totalReturned, dec)),
     };
   }, [filteredOrders, creditNotes, dec]);
+
+  const totalOpenReceivables = useMemo(() => {
+    return roundMoney(
+      customers.reduce((sum, c) => {
+        const s = computeCustomerBalanceSummary({
+          customer: c,
+          orders,
+          creditNotes,
+          payments: customerPayments,
+          decimals: dec,
+        });
+        return sum + s.currentBalance;
+      }, 0),
+      dec
+    );
+  }, [customers, orders, creditNotes, customerPayments, dec]);
 
   if (!activeTenant || !activeBranch || (!activeStaff && !isSuperAdmin)) return null;
 
@@ -332,7 +364,9 @@ export function InvoicesPage() {
           ord.customer_phone || '',
           ord.source === 'QR' ? 'منيو QR' : 'كاشير POS',
           ord.order_type === 'dine_in' ? `طاولة ${ord.table_number || '1'}` : 'سفري',
-          ord.payment_method === 'split'
+          ord.payment_method === 'credit'
+            ? `آجل (متبقي ${formatAmountNumber(getOrderCreditPortion(ord, dec), activeTenant.currency_code)})`
+            : ord.payment_method === 'split'
             ? `مقسّم (نقدي ${formatAmountNumber(ord.cash_paid, activeTenant.currency_code)} + شبكة ${formatAmountNumber(ord.card_paid, activeTenant.currency_code)})`
             : ord.payment_method === 'cash'
             ? 'نقدي'
@@ -411,8 +445,13 @@ export function InvoicesPage() {
             onClick={() => setCustomersModalOpen(true)}
             className="btn btn-secondary btn-md"
           >
-            <span>👥</span>
-            <span>دليل العملاء</span>
+            <span>🏪</span>
+            <span>العملاء والآجل</span>
+            {totalOpenReceivables > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
+                {formatAmountNumber(totalOpenReceivables, activeTenant.currency_code)}
+              </span>
+            )}
           </button>
 
           <button type="button" onClick={handleExportCsv} className="btn btn-secondary btn-md">
@@ -446,6 +485,9 @@ export function InvoicesPage() {
           <p className="text-[11px] text-gray-500 mt-0.5">
             نقدي: {formatAmountNumber(kpis.totalCash, activeTenant.currency_code)} • شبكة:{' '}
             {formatAmountNumber(kpis.totalCard, activeTenant.currency_code)}
+            {kpis.totalCredit > 0
+              ? ` • آجل: ${formatAmountNumber(kpis.totalCredit, activeTenant.currency_code)}`
+              : ''}
           </p>
         </div>
 
@@ -505,6 +547,7 @@ export function InvoicesPage() {
                 <option value="cash">💵 نقدي (Cash)</option>
                 <option value="card">💳 شبكة / مدى</option>
                 <option value="split">🔀 مقسّم</option>
+                <option value="credit">📋 آجل (ذمم)</option>
               </select>
             </div>
 
@@ -519,6 +562,7 @@ export function InvoicesPage() {
                 className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest"
               >
                 <option value="ALL">كل الطلبات والمصادر</option>
+                <option value="wholesale">🏪 فواتير الجملة</option>
                 <option value="with_customer">👤 طلبات مسجّل لها عميل/جوال</option>
                 <option value="POS">🖥️ شاشة الكاشير (POS)</option>
                 <option value="QR">📱 منيو الزبون (QR)</option>
@@ -662,7 +706,18 @@ export function InvoicesPage() {
                       </td>
 
                       <td className="py-3 px-3 text-center whitespace-nowrap">
-                        {ord.payment_method === 'split' ? (
+                        {ord.payment_method === 'credit' ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                              📋 آجل
+                            </span>
+                            {ord.due_date && (
+                              <p className="text-[10px] text-amber-800 font-bold">
+                                استحقاق {ord.due_date}
+                              </p>
+                            )}
+                          </div>
+                        ) : ord.payment_method === 'split' ? (
                           <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold">
                             🔀 مقسّم
                           </span>
@@ -673,6 +728,11 @@ export function InvoicesPage() {
                         ) : (
                           <span className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-extrabold">
                             💳 شبكة
+                          </span>
+                        )}
+                        {ord.pricing_tier === 'wholesale' && (
+                          <span className="block mt-0.5 text-[10px] font-extrabold text-indigo-700">
+                            🏪 جملة
                           </span>
                         )}
                       </td>
@@ -860,7 +920,9 @@ export function InvoicesPage() {
         orders={orders}
         creditNotes={creditNotes}
         customers={customers}
+        customerPayments={customerPayments}
         tenant={activeTenant}
+        branch={activeBranch}
         onFilterByCustomer={(q) => {
           setSearchInput(q);
           setDebouncedQuery(q.trim().toLowerCase());

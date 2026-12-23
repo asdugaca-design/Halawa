@@ -8,6 +8,7 @@ import type {
   Coupon,
   CreditNote,
   Customer,
+  CustomerPayment,
   Expense,
   Feedback,
   KdsTicket,
@@ -239,6 +240,7 @@ export async function pullTenantCloudData(
     waiterRes,
     couponsRes,
     custRes,
+    custPayRes,
     supRes,
     purRes,
     expRes,
@@ -354,6 +356,15 @@ export async function pullTenantCloudData(
     fetchPaginated<Customer>((from, to) =>
       client.from('customers').select('*').eq('tenant_id', tenantId).order('id').range(from, to)
     ),
+    fetchPaginated<CustomerPayment>((from, to) =>
+      client
+        .from('customer_payments')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     fetchPaginated<Supplier>((from, to) =>
       client.from('suppliers').select('*').eq('tenant_id', tenantId).order('id').range(from, to)
     ),
@@ -425,6 +436,7 @@ export async function pullTenantCloudData(
       db.waiter_calls,
       db.coupons,
       db.customers,
+      db.customer_payments,
       db.suppliers,
       db.purchases,
       db.expenses,
@@ -659,6 +671,17 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: custRes.complete,
+        });
+      }
+
+      if (!custPayRes.error && custPayRes.data) {
+        await reconcileTenantTable({
+          table: db.customer_payments,
+          tenantId,
+          cloudRows: custPayRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: custPayRes.complete,
         });
       }
 

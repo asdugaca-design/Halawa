@@ -163,6 +163,10 @@ export function hasStaffPermission(
         staff.permissions?.canManagePurchases
     );
   }
+  // Credit sales default to managers when not explicitly configured, and false for cashiers
+  if (permKey === 'canSellCredit' && typeof staff.permissions?.canSellCredit !== 'boolean') {
+    return staff.role === 'manager';
+  }
   return Boolean(staff.permissions?.[permKey]);
 }
 

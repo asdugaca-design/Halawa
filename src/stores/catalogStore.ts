@@ -96,6 +96,21 @@ interface CatalogState {
     featureAllowed: boolean
   ) => { ok: true; coupon: Coupon } | { ok: false; error: string };
   findCustomerByPhone: (phone: string) => Customer | undefined;
+  saveCustomer: (params: {
+    id?: string;
+    tenantId: string;
+    name: string;
+    phone: string;
+    customer_type?: 'retail' | 'wholesale';
+    credit_enabled?: boolean;
+    credit_limit?: number;
+    payment_terms_days?: number;
+    opening_balance?: number;
+    vat_number?: string;
+    notes?: string;
+    decimals?: number;
+  }) => Promise<{ ok: boolean; customer?: Customer; error?: string }>;
+  deleteCustomer: (customerId: string, tenantId: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 let catalogLoadSeq = 0;
@@ -797,5 +812,121 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     const key = normalizePhoneKey(phone);
     if (!key) return undefined;
     return get().customers.find((c) => normalizePhoneKey(c.phone) === key);
+  },
+
+  saveCustomer: async ({
+    id,
+    tenantId,
+    name,
+    phone,
+    customer_type = 'retail',
+    credit_enabled = false,
+    credit_limit = 0,
+    payment_terms_days = 30,
+    opening_balance = 0,
+    vat_number = '',
+    notes = '',
+    decimals = 2,
+  }) => {
+    const cleanName = name.trim();
+    const cleanPhone = normalizePhoneKey(phone);
+    if (!cleanName) {
+      return { ok: false, error: '⚠️ يرجى إدخال اسم العميل أو المحل.' };
+    }
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return { ok: false, error: '⚠️ يرجى إدخال رقم جوال صحيح للعميل (7 أرقام على الأقل).' };
+    }
+
+    const allCusts = await db.customers.where('tenant_id').equals(tenantId).toArray();
+    const existing = id
+      ? allCusts.find((c) => c.id === id)
+      : allCusts.find((c) => normalizePhoneKey(c.phone) === cleanPhone);
+
+    const dupPhone = allCusts.find(
+      (c) => c.id !== existing?.id && normalizePhoneKey(c.phone) === cleanPhone
+    );
+    if (dupPhone) {
+      return { ok: false, error: `⚠️ رقم الجوال مسجل مسبقاً للعميل «${dupPhone.name}».` };
+    }
+
+    const safeLimit = roundMoney(Math.max(0, Number.isFinite(credit_limit) ? credit_limit : 0), decimals);
+    const safeOpening = roundMoney(
+      Math.max(0, Number.isFinite(opening_balance) ? opening_balance : 0),
+      decimals
+    );
+    const safeTerms = Math.max(0, Math.min(365, Math.floor(Number(payment_terms_days) || 0)));
+
+    const record: Customer = {
+      id: existing?.id || id || generateUuidV4(),
+      tenant_id: tenantId,
+      name: cleanName,
+      phone: cleanPhone,
+      customer_type,
+      credit_enabled: Boolean(credit_enabled),
+      credit_limit: safeLimit,
+      payment_terms_days: safeTerms,
+      opening_balance: safeOpening,
+      vat_number: vat_number.trim(),
+      notes: notes.trim(),
+      loyalty_points: existing?.loyalty_points ?? 0,
+      redeemed_points: existing?.redeemed_points ?? 0,
+      total_spent: existing?.total_spent ?? 0,
+      visits_count: existing?.visits_count ?? 0,
+      last_order_at: existing?.last_order_at ?? null,
+      created_at: existing?.created_at || new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.customers,
+      record,
+      tenantId,
+      entityType: 'customer',
+    });
+
+    set((state) => {
+      const exists = state.customers.some((c) => c.id === record.id);
+      const next = exists
+        ? state.customers.map((c) => (c.id === record.id ? record : c))
+        : [record, ...state.customers];
+      return { customers: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return { ok: true, customer: record };
+  },
+
+  deleteCustomer: async (customerId, tenantId) => {
+    const existing = await db.customers.get(customerId);
+    if (!existing || existing.tenant_id !== tenantId) {
+      return { ok: false, error: 'العميل غير موجود.' };
+    }
+    const [custOrders, custNotes, custPays] = await Promise.all([
+      db.orders.where('tenant_id').equals(tenantId).toArray(),
+      db.credit_notes.where('tenant_id').equals(tenantId).toArray(),
+      db.customer_payments.where('[tenant_id+customer_id]').equals([tenantId, customerId]).toArray(),
+    ]);
+    const { computeCustomerBalanceSummary } = await import('../services/creditLedger');
+    const summary = computeCustomerBalanceSummary({
+      customer: existing,
+      orders: custOrders,
+      creditNotes: custNotes,
+      payments: custPays,
+    });
+    if (summary.currentBalance > 0) {
+      return {
+        ok: false,
+        error: `⚠️ لا يمكن حذف العميل «${existing.name}» لوجود رصيد آجل مستحق (${summary.currentBalance}).`,
+      };
+    }
+    await deleteWithOutbox({
+      table: db.customers,
+      id: customerId,
+      tenantId,
+      entityType: 'customer',
+    });
+    set((state) => ({
+      customers: state.customers.filter((c) => c.id !== customerId),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return { ok: true };
   },
 }));

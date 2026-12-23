@@ -185,6 +185,8 @@ export interface ProductModifier {
   name_ar: string;
   name_en: string;
   price: number;
+  /** Optional wholesale unit price automatically applied to wholesale/B2B shop customers */
+  wholesale_price?: number | null;
   cost: number;
 }
 
@@ -211,6 +213,8 @@ export interface Product {
   emoji: string;
   image_url: string;
   price: number;
+  /** Optional wholesale unit price automatically applied to wholesale/B2B shop customers */
+  wholesale_price?: number | null;
   cost: number;
   calories: number | null;
   tags: ProductTags;
@@ -275,6 +279,9 @@ export interface ShiftSnapshot {
   opening_cash: number;
   cash_sales: number;
   card_sales: number;
+  credit_sales?: number;
+  credit_cash_collections?: number;
+  credit_card_collections?: number;
   total_sales_with_vat: number;
   net_sales_with_vat: number;
   total_vat_collected: number;
@@ -323,7 +330,7 @@ export interface OrderItem {
 
 export type OrderSource = 'POS' | 'QR';
 export type OrderType = 'dine_in' | 'takeaway';
-export type PaymentMethod = 'cash' | 'card' | 'split';
+export type PaymentMethod = 'cash' | 'card' | 'split' | 'credit';
 export type ZatcaStatus = 'pending_report' | 'reported' | 'cleared' | 'failed';
 
 export interface Order {
@@ -337,6 +344,7 @@ export interface Order {
   source: OrderSource;
   order_type: OrderType;
   table_number: string;
+  customer_id?: string | null;
   customer_name: string;
   customer_phone: string;
   notes: string;
@@ -351,6 +359,11 @@ export interface Order {
   payment_method: PaymentMethod;
   cash_paid: number;
   card_paid: number;
+  /** Portion billed on customer credit account (Accounts Receivable) */
+  credit_amount?: number;
+  /** Due date YYYY-MM-DD for credit invoices */
+  due_date?: string | null;
+  pricing_tier?: 'retail' | 'wholesale';
   cash_received: number;
   cash_change: number;
   cashier_staff_id: string;
@@ -470,16 +483,45 @@ export interface Coupon {
   created_at: string;
 }
 
+export type CustomerAccountType = 'retail' | 'wholesale';
+
 export interface Customer {
   id: string;
   tenant_id: string;
   name: string;
   phone: string;
+  customer_type?: CustomerAccountType;
+  credit_enabled?: boolean;
+  credit_limit?: number;
+  payment_terms_days?: number;
+  opening_balance?: number;
+  vat_number?: string;
+  notes?: string;
   loyalty_points: number;
   redeemed_points: number;
   total_spent: number;
   visits_count: number;
   last_order_at: string | null;
+  created_at: string;
+}
+
+export type CustomerPaymentMethod = 'cash' | 'card' | 'transfer';
+
+export interface CustomerPayment {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  shift_id: string | null;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  amount: number;
+  method: CustomerPaymentMethod;
+  payment_date: string;
+  reference_note: string;
+  actor_staff_id: string | null;
+  actor_name: string;
   created_at: string;
 }
 
@@ -588,6 +630,7 @@ export type SyncEntityType =
   | 'table_tab'
   | 'coupon'
   | 'customer'
+  | 'customer_payment'
   | 'supplier'
   | 'purchase'
   | 'expense'

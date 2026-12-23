@@ -1,7 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Modal, PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
-import type { CreditNote, Customer, Order, Tenant } from '../../contracts/types';
+import type { AccountStatementDocument } from '../../contracts/aiTypes';
+import type {
+  Branch,
+  CreditNote,
+  Customer,
+  CustomerPayment,
+  CustomerPaymentMethod,
+  Order,
+  Tenant,
+} from '../../contracts/types';
+import {
+  buildCustomerCreditStatementDocument,
+  computeCustomerBalanceSummary,
+  doesPaymentBelongToCustomer,
+  shareCustomerStatementWhatsApp,
+  type CustomerBalanceSummary,
+} from '../../services/creditLedger';
+import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
 import {
   exportCsvFile,
   formatDateTime,
@@ -16,9 +33,11 @@ import {
   getCurrencyInfo,
   roundMoney,
 } from '../../services/mathEngine';
-import { hasSubscriptionFeature } from '../../services/entitlements';
 import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
+import { AccountStatementModal } from '../ai-assistant/AccountStatementModal';
 import { CustomerWalletModal } from '../menu/CustomerWalletModal';
 
 interface CustomersDirectoryModalProps {
@@ -27,20 +46,33 @@ interface CustomersDirectoryModalProps {
   orders: Order[];
   creditNotes?: CreditNote[];
   customers: Customer[];
+  customerPayments?: CustomerPayment[];
   tenant: Tenant;
+  branch?: Branch | null;
   onFilterByCustomer: (query: string) => void;
 }
 
+type DirectoryFilter = 'all' | 'wholesale_credit' | 'with_balance' | 'overdue';
+
 interface MergedCustomerRow {
   key: string;
+  customerRecord: Customer | null;
   name: string;
   phone: string;
   ordersCount: number;
   totalSpent: number;
   points: number;
   lastAt: string;
-  fromCustomersTable?: boolean;
+  customerType: 'retail' | 'wholesale';
+  creditEnabled: boolean;
+  summary: CustomerBalanceSummary;
 }
+
+const PAYMENT_METHOD_OPTIONS: Array<{ value: CustomerPaymentMethod; label: string }> = [
+  { value: 'cash', label: '💵 نقدي (يُضاف للدرج)' },
+  { value: 'card', label: '💳 شبكة / مدى' },
+  { value: 'transfer', label: '🏦 تحويل بنكي' },
+];
 
 export function CustomersDirectoryModal({
   open,
@@ -48,18 +80,58 @@ export function CustomersDirectoryModal({
   orders,
   creditNotes = [],
   customers,
+  customerPayments = [],
   tenant,
+  branch,
   onFilterByCustomer,
 }: CustomersDirectoryModalProps) {
   const showToast = useUiStore((s) => s.showToast);
+  const openConfirm = useUiStore((s) => s.openConfirm);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const activeStaff = useAuthStore((s) => s.activeStaff);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const openFeatureLockedModal = useAuthStore((s) => s.openFeatureLockedModal);
+  const recordAuditEvent = useAuthStore((s) => s.recordAuditEvent);
 
+  const saveCustomer = useCatalogStore((s) => s.saveCustomer);
+  const deleteCustomer = useCatalogStore((s) => s.deleteCustomer);
+  const saveCustomerPayment = useFinanceStore((s) => s.saveCustomerPayment);
+  const deleteCustomerPayment = useFinanceStore((s) => s.deleteCustomerPayment);
+
+  const tableCaptionId = useId();
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<DirectoryFilter>('all');
   const [page, setPage] = useState(1);
+
   const [walletPreviewCustomer, setWalletPreviewCustomer] = useState<MergedCustomerRow | null>(null);
+  const [statementDoc, setStatementDoc] = useState<AccountStatementDocument | null>(null);
+
+  // Add / Edit Customer Form state
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [custName, setCustName] = useState('');
+  const [custPhone, setCustPhone] = useState('');
+  const [custType, setCustType] = useState<'retail' | 'wholesale'>('wholesale');
+  const [custCreditEnabled, setCustCreditEnabled] = useState(true);
+  const [custCreditLimit, setCustCreditLimit] = useState('0');
+  const [custTermsDays, setCustTermsDays] = useState('15');
+  const [custOpeningBalance, setCustOpeningBalance] = useState('0');
+  const [custVatNumber, setCustVatNumber] = useState('');
+  const [custNotes, setCustNotes] = useState('');
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+  // Payment Collection Modal state
+  const [paymentTargetRow, setPaymentTargetRow] = useState<MergedCustomerRow | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<CustomerPaymentMethod>('cash');
+  const [payDate, setPayDate] = useState(toLocalDateIso());
+  const [payNote, setPayNote] = useState('');
+  const [savingPayment, setSavingPayment] = useState(false);
+
+  const canSellCredit = isSuperAdmin || hasStaffPermission(activeStaff, 'canSellCredit');
+  const canDeletePayments =
+    isSuperAdmin || activeStaff?.role === 'owner' || activeStaff?.role === 'manager';
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -71,16 +143,22 @@ export function CustomersDirectoryModal({
 
   useEffect(() => {
     setWalletPreviewCustomer(null);
+    setStatementDoc(null);
+    setFormOpen(false);
+    setPaymentTargetRow(null);
     if (open) {
       setSearchInput('');
       setDebouncedQuery('');
+      setFilterMode('all');
       setPage(1);
     }
   }, [open, tenant.id]);
 
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
+  const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
+  const todayIso = toLocalDateIso();
 
-  const mergedRows = useMemo(() => {
+  const allMergedRows = useMemo(() => {
     const map = new Map<string, MergedCustomerRow>();
     const refundedByOrderId = new Map<string, number>();
     for (const cn of creditNotes) {
@@ -92,23 +170,40 @@ export function CustomersDirectoryModal({
 
     for (const c of customers) {
       const pKey = normalizePhoneKey(c.phone);
-      const key = pKey ? `p:${pKey}` : `n:${c.name.trim().toLowerCase()}`;
+      const key = pKey ? `p:${pKey}` : `id:${c.id}`;
+      const summary = computeCustomerBalanceSummary({
+        customer: c,
+        orders,
+        creditNotes,
+        payments: customerPayments,
+        decimals: dec,
+        todayIso,
+      });
       map.set(key, {
         key,
+        customerRecord: c,
         name: c.name || 'عميل مسجّل',
         phone: c.phone || '',
         ordersCount: c.visits_count || 0,
         totalSpent: roundMoney(c.total_spent || 0, dec),
         points: c.loyalty_points || 0,
         lastAt: c.last_order_at || c.created_at || '',
-        fromCustomersTable: true,
+        customerType: c.customer_type === 'wholesale' ? 'wholesale' : 'retail',
+        creditEnabled: Boolean(c.credit_enabled),
+        summary,
       });
     }
 
     for (const ord of orders) {
       const name = String(ord.customer_name || '').trim();
       const phone = String(ord.customer_phone || '').trim();
-      if (!name && !phone) continue;
+      if (!name && !phone && !ord.customer_id) continue;
+
+      if (ord.customer_id) {
+        const linked = Array.from(map.values()).find((r) => r.customerRecord?.id === ord.customer_id);
+        if (linked) continue;
+      }
+
       const pKey = normalizePhoneKey(phone);
       const key = pKey ? `p:${pKey}` : `n:${name.toLowerCase()}`;
       const netOrdTotal = Math.max(
@@ -118,189 +213,657 @@ export function CustomersDirectoryModal({
       const earnedForOrder = pKey ? Math.floor(netOrdTotal / 10) : 0;
       const existing = map.get(key);
       if (!existing) {
+        const synthetic: Customer = {
+          id: `order_cust_${key}`,
+          tenant_id: tenant.id,
+          name: name || 'عميل مسجّل',
+          phone,
+          loyalty_points: earnedForOrder,
+          redeemed_points: 0,
+          total_spent: netOrdTotal,
+          visits_count: 1,
+          last_order_at: ord.created_at,
+          created_at: ord.created_at,
+          customer_type: ord.pricing_tier === 'wholesale' ? 'wholesale' : 'retail',
+          credit_enabled: ord.payment_method === 'credit',
+        };
+        const summary = computeCustomerBalanceSummary({
+          customer: synthetic,
+          orders,
+          creditNotes,
+          payments: customerPayments,
+          decimals: dec,
+          todayIso,
+        });
         map.set(key, {
           key,
-          name: name || 'عميل مسجّل',
+          customerRecord: null,
+          name: synthetic.name,
           phone,
           ordersCount: 1,
           totalSpent: netOrdTotal,
           points: earnedForOrder,
           lastAt: ord.created_at,
-          fromCustomersTable: false,
+          customerType: synthetic.customer_type || 'retail',
+          creditEnabled: Boolean(synthetic.credit_enabled),
+          summary,
         });
-      } else {
+      } else if (!existing.customerRecord) {
         if (name && existing.name === 'عميل مسجّل') existing.name = name;
-        if (!existing.fromCustomersTable) {
-          existing.ordersCount += 1;
-          existing.totalSpent = roundMoney(existing.totalSpent + netOrdTotal, dec);
-          existing.points += earnedForOrder;
-          if (ord.created_at > existing.lastAt) existing.lastAt = ord.created_at;
-        }
+        existing.ordersCount += 1;
+        existing.totalSpent = roundMoney(existing.totalSpent + netOrdTotal, dec);
+        existing.points += earnedForOrder;
+        if (ord.created_at > existing.lastAt) existing.lastAt = ord.created_at;
       }
     }
 
-    const normQueryPhone = normalizePhoneKey(debouncedQuery);
-    return Array.from(map.values())
-      .filter((r) => {
-        if (!debouncedQuery) return true;
-        if (r.name.toLowerCase().includes(debouncedQuery)) return true;
-        if (r.phone.toLowerCase().includes(debouncedQuery)) return true;
-        if (normQueryPhone) {
-          const rowPhoneKey = normalizePhoneKey(r.phone);
-          if (rowPhoneKey && rowPhoneKey.includes(normQueryPhone)) return true;
-        }
-        return false;
-      })
-      .sort((a, b) => b.totalSpent - a.totalSpent);
-  }, [customers, orders, creditNotes, debouncedQuery, dec]);
+    return Array.from(map.values()).sort(
+      (a, b) =>
+        b.summary.currentBalance - a.summary.currentBalance ||
+        b.totalSpent - a.totalSpent
+    );
+  }, [customers, orders, creditNotes, customerPayments, dec, todayIso, tenant.id]);
 
-  const paged = mergedRows.slice(
+  const kpiStats = useMemo(() => {
+    let wholesaleCount = 0;
+    let totalReceivables = 0;
+    let totalOverdue = 0;
+    let totalCollected = 0;
+    for (const r of allMergedRows) {
+      if (r.customerType === 'wholesale' || r.creditEnabled) wholesaleCount += 1;
+      totalReceivables = roundMoney(totalReceivables + r.summary.currentBalance, dec);
+      totalOverdue = roundMoney(totalOverdue + r.summary.overdueAmount, dec);
+      totalCollected = roundMoney(totalCollected + r.summary.totalCollected, dec);
+    }
+    return {
+      totalCustomers: allMergedRows.length,
+      wholesaleCount,
+      totalReceivables,
+      totalOverdue,
+      totalCollected,
+    };
+  }, [allMergedRows, dec]);
+
+  const filteredRows = useMemo(() => {
+    const normQueryPhone = normalizePhoneKey(debouncedQuery);
+    return allMergedRows.filter((r) => {
+      if (filterMode === 'wholesale_credit' && r.customerType !== 'wholesale' && !r.creditEnabled) {
+        return false;
+      }
+      if (filterMode === 'with_balance' && r.summary.currentBalance <= 0) {
+        return false;
+      }
+      if (filterMode === 'overdue' && r.summary.overdueAmount <= 0) {
+        return false;
+      }
+      if (!debouncedQuery) return true;
+      if (r.name.toLowerCase().includes(debouncedQuery)) return true;
+      if (r.phone.toLowerCase().includes(debouncedQuery)) return true;
+      if (r.customerRecord?.vat_number?.toLowerCase().includes(debouncedQuery)) return true;
+      if (normQueryPhone) {
+        const rowPhoneKey = normalizePhoneKey(r.phone);
+        if (rowPhoneKey && rowPhoneKey.includes(normQueryPhone)) return true;
+      }
+      return false;
+    });
+  }, [allMergedRows, filterMode, debouncedQuery]);
+
+  const paged = filteredRows.slice(
     (page - 1) * TABLE_PAGINATION_SIZE,
     page * TABLE_PAGINATION_SIZE
   );
-  const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
+
+  const openCreateCustomerForm = () => {
+    setEditingCustomerId(null);
+    setCustName('');
+    setCustPhone('');
+    setCustType('wholesale');
+    setCustCreditEnabled(true);
+    setCustCreditLimit('0');
+    setCustTermsDays('15');
+    setCustOpeningBalance('0');
+    setCustVatNumber('');
+    setCustNotes('');
+    setFormOpen(true);
+  };
+
+  const openEditCustomerForm = (row: MergedCustomerRow) => {
+    const rec = row.customerRecord;
+    setEditingCustomerId(rec?.id ?? null);
+    setCustName(rec?.name || row.name);
+    setCustPhone(rec?.phone || row.phone);
+    setCustType(rec?.customer_type === 'wholesale' ? 'wholesale' : row.customerType);
+    setCustCreditEnabled(Boolean(rec?.credit_enabled ?? row.creditEnabled));
+    setCustCreditLimit(String(rec?.credit_limit ?? 0));
+    setCustTermsDays(String(rec?.payment_terms_days ?? 15));
+    setCustOpeningBalance(String(rec?.opening_balance ?? 0));
+    setCustVatNumber(rec?.vat_number || '');
+    setCustNotes(rec?.notes || '');
+    setFormOpen(true);
+  };
+
+  const handleSaveCustomerForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingCustomer) return;
+    setSavingCustomer(true);
+    try {
+      const res = await saveCustomer({
+        id: editingCustomerId || undefined,
+        tenantId: tenant.id,
+        name: custName,
+        phone: custPhone,
+        customer_type: custType,
+        credit_enabled: custCreditEnabled,
+        credit_limit: Number(custCreditLimit) || 0,
+        payment_terms_days: Number(custTermsDays) || 0,
+        opening_balance: Number(custOpeningBalance) || 0,
+        vat_number: custVatNumber,
+        notes: custNotes,
+        decimals: dec,
+      });
+      if (!res.ok) {
+        showToast(res.error || 'تعذر حفظ بيانات العميل', 'amber');
+        return;
+      }
+      await recordAuditEvent(
+        'tenant_ops',
+        activeStaff?.name || 'مالك النظام',
+        `${editingCustomerId ? 'تحديث' : 'إضافة'} عميل ${custType === 'wholesale' ? 'جملة' : 'قطاعي'}: ${custName.trim()}${custCreditEnabled ? ' (آجل مفعّل)' : ''}`,
+        tenant.id
+      );
+      showToast(
+        editingCustomerId ? '✅ تم تحديث بيانات العميل بنجاح' : '✅ تم إضافة العميل بنجاح',
+        'forest'
+      );
+      setFormOpen(false);
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
+
+  const openPaymentModal = (row: MergedCustomerRow) => {
+    if (!canSellCredit) {
+      showToast('🔒 تحصيل دفعات الآجل يتطلب صلاحية «البيع بالآجل وتحصيل الذمم».', 'amber');
+      return;
+    }
+    if (!row.customerRecord) {
+      showToast('ℹ️ يرجى حفظ بطاقة العميل أولاً لتسجيل تحصيلات الآجل عليه.', 'amber');
+      openEditCustomerForm(row);
+      return;
+    }
+    setPaymentTargetRow(row);
+    setPayAmount(row.summary.currentBalance > 0 ? String(row.summary.currentBalance) : '');
+    setPayMethod('cash');
+    setPayDate(toLocalDateIso());
+    setPayNote('');
+  };
+
+  const handleSavePayment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!paymentTargetRow?.customerRecord || savingPayment) return;
+    if (!branch) {
+      showToast('⚠️ يرجى تحديد الفرع النشط أولاً', 'amber');
+      return;
+    }
+    const amt = Number(payAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      showToast('⚠️ أدخل مبلغ تحصيل صحيح أكبر من صفر', 'amber');
+      return;
+    }
+    setSavingPayment(true);
+    try {
+      const res = await saveCustomerPayment({
+        tenantId: tenant.id,
+        branchId: branch.id,
+        customer: paymentTargetRow.customerRecord,
+        amount: amt,
+        method: payMethod,
+        paymentDate: payDate,
+        referenceNote: payNote,
+        actorStaffId: activeStaff?.id ?? null,
+        actorName: activeStaff?.name || 'مالك النظام',
+        decimals: dec,
+      });
+      if (!res.ok) {
+        showToast(res.error || 'تعذر تسجيل التحصيل', 'rose');
+        return;
+      }
+      await recordAuditEvent(
+        'tenant_ops',
+        activeStaff?.name || 'مالك النظام',
+        `تحصيل دفعة آجل ${fmt(amt)} من ${paymentTargetRow.name} (${payMethod})`,
+        tenant.id
+      );
+      showToast(`✅ تم تسجيل سند قبض بمبلغ ${fmt(amt)} للعميل ${paymentTargetRow.name}`, 'forest');
+      setPaymentTargetRow(null);
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  const handleOpenStatement = (row: MergedCustomerRow) => {
+    const customerObj: Customer = row.customerRecord || {
+      id: `temp_${row.key}`,
+      tenant_id: tenant.id,
+      name: row.name,
+      phone: row.phone,
+      loyalty_points: row.points,
+      redeemed_points: 0,
+      total_spent: row.totalSpent,
+      visits_count: row.ordersCount,
+      last_order_at: row.lastAt || null,
+      created_at: row.lastAt || new Date().toISOString(),
+      customer_type: row.customerType,
+      credit_enabled: row.creditEnabled,
+    };
+    const doc = buildCustomerCreditStatementDocument({
+      tenant,
+      branchName: branch?.name || 'الفرع الرئيسي',
+      customer: customerObj,
+      orders,
+      creditNotes,
+      payments: customerPayments,
+    });
+    setStatementDoc(doc);
+  };
+
+  const handleDeleteCustomer = (row: MergedCustomerRow) => {
+    if (!row.customerRecord) return;
+    openConfirm({
+      title: 'حذف عميل',
+      message: `هل أنت متأكد من حذف العميل «${row.name}» من الدليل؟ (لا يمكن حذف عميل عليه رصيد آجل غير مسدد)`,
+      danger: true,
+      confirmLabel: 'حذف العميل',
+      onConfirm: async () => {
+        const res = await deleteCustomer(row.customerRecord!.id, tenant.id);
+        if (!res.ok) {
+          showToast(res.error || 'تعذر حذف العميل', 'rose');
+          return;
+        }
+        showToast(`🗑️ تم حذف العميل «${row.name}»`, 'amber');
+      },
+    });
+  };
 
   const handleExport = () => {
-    if (mergedRows.length === 0) {
+    if (filteredRows.length === 0) {
       showToast('⚠️ لا توجد بيانات عملاء للتصدير', 'amber');
       return;
     }
     const today = toLocalDateIso();
     exportCsvFile(
-      `دليل-العملاء-${today}.csv`,
-      ['اسم العميل', 'رقم الجوال', 'عدد الطلبات', 'إجمالي الإنفاق', 'نقاط الولاء', 'آخر زيارة'],
-      mergedRows.map((c) => [
+      `دليل-العملاء-والآجل-${today}.csv`,
+      [
+        'اسم العميل',
+        'النوع',
+        'رقم الجوال',
+        'تفعيل الآجل',
+        'الحد الائتماني',
+        'الرصيد الافتتاحي',
+        'إجمالي فواتير الآجل',
+        'إجمالي التحصيلات',
+        'الرصيد المستحق الحالي',
+        'المتأخرات',
+        'عدد الطلبات',
+        'إجمالي الإنفاق',
+        'نقاط الولاء',
+        'آخر زيارة',
+      ],
+      filteredRows.map((c) => [
         c.name,
+        c.customerType === 'wholesale' ? 'جملة / محل' : 'قطاعي',
         c.phone,
+        c.creditEnabled ? 'مفعّل' : 'لا',
+        formatAmountNumber(c.summary.creditLimit, tenant.currency_code),
+        formatAmountNumber(c.summary.openingBalance, tenant.currency_code),
+        formatAmountNumber(c.summary.totalCreditInvoiced, tenant.currency_code),
+        formatAmountNumber(c.summary.totalCollected, tenant.currency_code),
+        formatAmountNumber(c.summary.currentBalance, tenant.currency_code),
+        formatAmountNumber(c.summary.overdueAmount, tenant.currency_code),
         c.ordersCount,
         formatAmountNumber(c.totalSpent, tenant.currency_code),
         c.points,
         c.lastAt ? formatDateTime(c.lastAt) : '--',
       ])
     );
-    showToast(`✅ تم تصدير ${mergedRows.length} عميل إلى ملف CSV`, 'forest');
+    showToast(`✅ تم تصدير ${filteredRows.length} عميل إلى ملف CSV`, 'forest');
   };
+
+  const targetCustomerPayments = useMemo(() => {
+    if (!paymentTargetRow?.customerRecord) return [];
+    return customerPayments
+      .filter((p) => doesPaymentBelongToCustomer(p, paymentTargetRow.customerRecord!))
+      .slice(0, 10);
+  }, [paymentTargetRow, customerPayments]);
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="👥 دليل العملاء المتكررين ونقاط الولاء"
-      subtitle="تجميع تلقائي لعملاء الكاشير ومنيو QR مع عدد الطلبات ونقاط الولاء"
-      maxWidthClass="max-w-2xl"
+      title="🏪 دليل العملاء والبيع بالجملة وحسابات الآجل"
+      subtitle="إدارة عملاء المحلات والآجل، حدود الائتمان، تسجيل التحصيلات، وكشوف الحسابات والولاء"
+      maxWidthClass="max-w-4xl"
     >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <span className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none">
-              🔍
+      <div className="space-y-3.5">
+        {/* KPI Summary Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div className="bg-stoneBg rounded-xl p-2.5 border border-gray-200">
+            <span className="text-[11px] font-bold text-gray-500">إجمالي العملاء</span>
+            <p className="text-base font-black text-gray-900 mt-0.5">{kpiStats.totalCustomers}</p>
+            <span className="text-[10px] font-bold text-forest">
+              منهم {kpiStats.wholesaleCount} جملة / آجل
             </span>
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="ابحث باسم العميل أو رقم الجوال..."
-              className="w-full h-9 pr-9 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
-            />
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-3 py-1.5 rounded-xl bg-forest-soft text-forest text-xs font-extrabold">
-              {mergedRows.length} عميل
-            </span>
-            <button type="button" onClick={handleExport} className="btn btn-primary btn-sm">
-              ⬇️ تصدير Excel
-            </button>
+          <div className="bg-amber-50 rounded-xl p-2.5 border border-amber-200">
+            <span className="text-[11px] font-bold text-amber-900">إجمالي الذمم المستحقة</span>
+            <p className="text-base font-black text-amber-950 mt-0.5">
+              {fmt(kpiStats.totalReceivables)}
+            </p>
+            <span className="text-[10px] font-bold text-amber-800">آجل غير محصّل</span>
+          </div>
+          <div className="bg-rose-50 rounded-xl p-2.5 border border-rose-200">
+            <span className="text-[11px] font-bold text-rose-800">مبالغ متأخرة السداد</span>
+            <p className="text-base font-black text-rose-700 mt-0.5">{fmt(kpiStats.totalOverdue)}</p>
+            <span className="text-[10px] font-bold text-rose-700">تجاوزت تاريخ الاستحقاق</span>
+          </div>
+          <div className="bg-emerald-50 rounded-xl p-2.5 border border-emerald-200">
+            <span className="text-[11px] font-bold text-emerald-800">إجمالي التحصيلات</span>
+            <p className="text-base font-black text-emerald-700 mt-0.5">
+              {fmt(kpiStats.totalCollected)}
+            </p>
+            <span className="text-[10px] font-bold text-emerald-700">سندات قبض مسجّلة</span>
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-gray-200 rounded-2xl">
+        {/* Search & Filter Controls */}
+        <search>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[210px]">
+              <label htmlFor="cust-dir-search" className="visually-hidden">
+                ابحث باسم العميل أو الجوال أو الرقم الضريبي
+              </label>
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none"
+              >
+                🔍
+              </span>
+              <input
+                id="cust-dir-search"
+                name="customer_search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="ابحث باسم العميل أو رقم الجوال أو الرقم الضريبي..."
+                className="w-full h-9 pr-9 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={openCreateCustomerForm}
+                className="btn btn-primary btn-sm"
+              >
+                ➕ عميل جملة / آجل
+              </button>
+              <button type="button" onClick={handleExport} className="btn btn-secondary btn-sm">
+                ⬇️ تصدير Excel
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {(
+              [
+                ['all', `الكل (${allMergedRows.length})`],
+                ['wholesale_credit', `🏪 جملة / آجل (${kpiStats.wholesaleCount})`],
+                ['with_balance', '💰 عليهم رصيد'],
+                ['overdue', '⚠️ متأخرين'],
+              ] as const
+            ).map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                aria-pressed={filterMode === val}
+                onClick={() => {
+                  setFilterMode(val);
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition-colors ${
+                  filterMode === val
+                    ? 'bg-forest text-white border-forest'
+                    : 'bg-stoneBg text-gray-700 border-gray-200 hover:border-forest'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </search>
+
+        {/* Scrollable Semantic Data Table */}
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby={tableCaptionId}
+          className="overflow-x-auto border border-gray-200 rounded-2xl"
+        >
           <table className="w-full text-right border-collapse text-xs sm:text-sm">
+            <caption id={tableCaptionId} className="visually-hidden">
+              جدول عملاء الجملة والآجل والولاء وأرصدتهم المستحقة
+            </caption>
             <thead>
               <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
-                <th className="py-2.5 px-4">العميل / الجوال</th>
-                <th className="py-2.5 px-3 text-center">الطلبات</th>
-                <th className="py-2.5 px-3">إجمالي الإنفاق</th>
-                <th className="py-2.5 px-3">آخر زيارة</th>
-                <th className="py-2.5 px-4 text-center">إجراءات</th>
+                <th scope="col" className="py-2.5 px-3.5">العميل / الجوال</th>
+                <th scope="col" className="py-2.5 px-3">الطلبات والإنفاق</th>
+                <th scope="col" className="py-2.5 px-3">الرصيد الآجل المستحق</th>
+                <th scope="col" className="py-2.5 px-3.5 text-center">إجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {paged.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-gray-400 font-bold text-xs">
-                    لا توجد بيانات عملاء مسجّلة في الفواتير بعد
+                  <td colSpan={4} className="py-10 text-center text-gray-500 font-bold text-xs">
+                    لا توجد بيانات عملاء مطابقة للتصفية الحالية
                   </td>
                 </tr>
               ) : (
                 paged.map((c) => {
                   const tier = getCustomerLoyaltyTier(c.points);
                   const waPhone = normalizePhoneForWhatsApp(c.phone, tenant.currency_code);
+                  const hasCreditActivity =
+                    c.creditEnabled ||
+                    c.summary.currentBalance > 0 ||
+                    c.summary.totalCreditInvoiced > 0 ||
+                    c.summary.openingBalance > 0;
+
                   return (
                     <tr key={c.key} className="hover:bg-stoneBg/60">
-                      <td className="py-2.5 px-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-extrabold text-gray-900">👤 {c.name}</span>
+                      <th scope="row" className="py-2.5 px-3.5 font-normal text-right">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-extrabold text-gray-900">
+                            {c.customerType === 'wholesale' ? '🏪' : '👤'} {c.name}
+                          </span>
+                          {c.customerType === 'wholesale' && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold">
+                              جملة
+                            </span>
+                          )}
+                          {c.creditEnabled && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
+                              📋 آجل
+                            </span>
+                          )}
                           {c.phone && (
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${tier.badgeClass}`}>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${tier.badgeClass}`}
+                            >
                               {tier.label}
                             </span>
                           )}
                         </div>
-                        {c.phone && (
-                          <p className="text-[11px] font-mono text-gray-500 mt-0.5" dir="ltr">
-                            📱 {c.phone} •{' '}
-                            <span className="text-amber-700 font-extrabold">🏆 {c.points} نقطة</span>
-                          </p>
+                        <p className="text-[11px] font-mono text-gray-500 mt-0.5" dir="ltr">
+                          {c.phone ? `📱 ${c.phone}` : 'بدون جوال'} •{' '}
+                          <span className="text-amber-700 font-extrabold">🏆 {c.points} نقطة</span>
+                          {c.customerRecord?.payment_terms_days
+                            ? ` • مهلة ${c.customerRecord.payment_terms_days} يوم`
+                            : ''}
+                        </p>
+                      </th>
+
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <p className="font-extrabold text-forest">{fmt(c.totalSpent)}</p>
+                        <p className="text-[11px] text-gray-500">
+                          {c.ordersCount} طلب{c.lastAt ? ` • ${formatDateTime(c.lastAt)}` : ''}
+                        </p>
+                      </td>
+
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {hasCreditActivity ? (
+                          <div className="space-y-0.5">
+                            <p
+                              className={`font-black text-sm ${
+                                c.summary.currentBalance > 0
+                                  ? c.summary.overdueAmount > 0 || c.summary.status === 'over_limit'
+                                    ? 'text-rose-700'
+                                    : 'text-amber-800'
+                                  : 'text-emerald-700'
+                              }`}
+                            >
+                              {c.summary.currentBalance > 0
+                                ? fmt(c.summary.currentBalance)
+                                : '✓ مسدد (0)'}
+                            </p>
+                            {c.summary.overdueAmount > 0 && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-extrabold">
+                                ⚠️ متأخر: {fmt(c.summary.overdueAmount)}
+                              </span>
+                            )}
+                            {c.summary.creditLimit > 0 && (
+                              <p className="text-[10px] text-gray-500 font-bold">
+                                الحد: {fmt(c.summary.creditLimit)}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-gray-400 font-semibold">نقدي / فوري</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <span className="px-2.5 py-0.5 rounded-full bg-forest-soft text-forest text-xs font-extrabold">
-                          {c.ordersCount}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-extrabold text-forest whitespace-nowrap">
-                        {fmt(c.totalSpent)}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs text-gray-500 whitespace-nowrap">
-                        {c.lastAt ? formatDateTime(c.lastAt) : '-'}
-                      </td>
-                      <td className="py-2.5 px-4 text-center whitespace-nowrap">
+
+                      <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
                         <div className="tbl-actions">
+                          {canSellCredit && (c.creditEnabled || c.summary.currentBalance > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => openPaymentModal(c)}
+                              className="btn btn-primary btn-sm"
+                              aria-label={`تحصيل دفعة من ${c.name}`}
+                            >
+                              💵 تحصيل
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              if (!isSuperAdmin && !hasSubscriptionFeature(tenant, planMatrix, 'walletPass')) {
-                                openFeatureLockedModal('walletPass');
-                                return;
-                              }
-                              setWalletPreviewCustomer(c);
-                            }}
-                            className="btn btn-secondary btn-sm"
-                            title="معاينة وإصدار بطاقة الولاء والمحفظة للعميل"
-                          >
-                            💳 بطاقته
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onFilterByCustomer(c.phone || c.name);
-                              onClose();
-                            }}
+                            onClick={() => handleOpenStatement(c)}
                             className="btn btn-soft btn-sm"
+                            aria-label={`كشف حساب ${c.name}`}
                           >
-                            🧾 فواتيره
+                            📑 كشف حساب
                           </button>
-                          {waPhone && (
+                          <button
+                            type="button"
+                            onClick={() => openEditCustomerForm(c)}
+                            className="btn btn-secondary btn-icon-sm"
+                            title="تعديل بيانات العميل والآجل"
+                            aria-label={`تعديل ${c.name}`}
+                          >
+                            ✏️
+                          </button>
+                          {hasCreditActivity ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetCustomer: Customer = c.customerRecord || {
+                                  id: c.key,
+                                  tenant_id: tenant.id,
+                                  name: c.name,
+                                  phone: c.phone,
+                                  loyalty_points: c.points,
+                                  redeemed_points: 0,
+                                  total_spent: c.totalSpent,
+                                  visits_count: c.ordersCount,
+                                  last_order_at: c.lastAt || null,
+                                  created_at: c.lastAt || new Date().toISOString(),
+                                  customer_type: c.customerType,
+                                  credit_enabled: c.creditEnabled,
+                                };
+                                shareCustomerStatementWhatsApp({
+                                  tenant,
+                                  customer: targetCustomer,
+                                  summary: c.summary,
+                                });
+                              }}
+                              className="btn btn-secondary btn-icon-sm"
+                              title="إرسال كشف الحساب بالواتساب"
+                              aria-label={`إرسال كشف حساب ${c.name} واتساب`}
+                            >
+                              💬
+                            </button>
+                          ) : waPhone ? (
                             <a
                               href={`https://wa.me/${waPhone}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="btn btn-secondary btn-icon-sm"
                               title="تواصل واتساب"
+                              aria-label={`تواصل واتساب مع ${c.name}`}
                             >
                               💬
                             </a>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onFilterByCustomer(c.phone || c.name);
+                              onClose();
+                            }}
+                            className="btn btn-secondary btn-icon-sm"
+                            title="عرض فواتير العميل"
+                            aria-label={`فواتير ${c.name}`}
+                          >
+                            🧾
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                !isSuperAdmin &&
+                                !hasSubscriptionFeature(tenant, planMatrix, 'walletPass')
+                              ) {
+                                openFeatureLockedModal('walletPass');
+                                return;
+                              }
+                              setWalletPreviewCustomer(c);
+                            }}
+                            className="btn btn-secondary btn-icon-sm"
+                            title="بطاقة الولاء"
+                            aria-label={`بطاقة ولاء ${c.name}`}
+                          >
+                            💳
+                          </button>
+                          {c.customerRecord && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomer(c)}
+                              className="btn btn-danger btn-icon-sm"
+                              title="حذف العميل"
+                              aria-label={`حذف ${c.name}`}
+                            >
+                              🗑️
+                            </button>
                           )}
                         </div>
                       </td>
@@ -310,9 +873,427 @@ export function CustomersDirectoryModal({
               )}
             </tbody>
           </table>
-          <PaginationBar page={page} totalItems={mergedRows.length} onPageChange={setPage} />
+          <PaginationBar page={page} totalItems={filteredRows.length} onPageChange={setPage} />
         </div>
       </div>
+
+      {/* Add / Edit Wholesale & Credit Customer Modal */}
+      <Modal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editingCustomerId ? '✏️ تعديل بطاقة العميل وحد الآجل' : '➕ إضافة عميل جملة / آجل جديد'}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleSaveCustomerForm} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="cust-form-name" className="block text-xs font-bold text-gray-700 mb-1">
+                اسم العميل أو المحل *
+              </label>
+              <input
+                id="cust-form-name"
+                name="name"
+                type="text"
+                required
+                autoComplete="organization"
+                value={custName}
+                onChange={(e) => setCustName(e.target.value)}
+                placeholder="مثال: بقالة الأندلس / محل الذواقة"
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-sm font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="cust-form-phone" className="block text-xs font-bold text-gray-700 mb-1">
+                رقم الجوال *
+              </label>
+              <input
+                id="cust-form-phone"
+                name="phone"
+                type="tel"
+                required
+                dir="ltr"
+                inputMode="tel"
+                autoComplete="tel"
+                value={custPhone}
+                onChange={(e) => setCustPhone(e.target.value)}
+                placeholder="05XXXXXXXX"
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-sm font-mono font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <fieldset className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2.5">
+            <legend className="text-xs font-extrabold text-gray-800 px-1">
+              تصنيف العميل وشروط البيع بالآجل
+            </legend>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <label
+                className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold ${
+                  custType === 'wholesale'
+                    ? 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                    : 'bg-white border-gray-200 text-gray-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="customer_type"
+                  value="wholesale"
+                  checked={custType === 'wholesale'}
+                  onChange={() => setCustType('wholesale')}
+                  className="accent-forest"
+                />
+                <span>🏪 محل جملة (أسعار الجملة)</span>
+              </label>
+              <label
+                className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold ${
+                  custType === 'retail'
+                    ? 'bg-forest-soft border-forest text-forest'
+                    : 'bg-white border-gray-200 text-gray-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="customer_type"
+                  value="retail"
+                  checked={custType === 'retail'}
+                  onChange={() => setCustType('retail')}
+                  className="accent-forest"
+                />
+                <span>🛍️ عميل قطاعي</span>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                id="cust-form-credit-enabled"
+                name="credit_enabled"
+                type="checkbox"
+                checked={custCreditEnabled}
+                onChange={(e) => setCustCreditEnabled(e.target.checked)}
+                className="w-4 h-4 accent-forest rounded"
+              />
+              <label
+                htmlFor="cust-form-credit-enabled"
+                className="text-xs font-extrabold text-gray-800 cursor-pointer"
+              >
+                📋 السماح بالبيع بالآجل (ذمم) لهذا العميل في شاشة الكاشير
+              </label>
+            </div>
+
+            {custCreditEnabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                <div>
+                  <label
+                    htmlFor="cust-form-credit-limit"
+                    className="block text-[11px] font-bold text-gray-700 mb-1"
+                  >
+                    الحد الائتماني ({tenant.currency_symbol})
+                  </label>
+                  <input
+                    id="cust-form-credit-limit"
+                    name="credit_limit"
+                    type="number"
+                    min="0"
+                    step="any"
+                    dir="ltr"
+                    inputMode="decimal"
+                    aria-describedby="cust-credit-limit-hint"
+                    value={custCreditLimit}
+                    onChange={(e) => setCustCreditLimit(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl text-xs font-extrabold focus:outline-none focus:border-forest"
+                  />
+                  <span id="cust-credit-limit-hint" className="text-[10px] text-gray-500">
+                    0 = حد مفتوح
+                  </span>
+                </div>
+                <div>
+                  <label
+                    htmlFor="cust-form-terms"
+                    className="block text-[11px] font-bold text-gray-700 mb-1"
+                  >
+                    مهلة السداد (أيام)
+                  </label>
+                  <input
+                    id="cust-form-terms"
+                    name="payment_terms_days"
+                    type="number"
+                    min="0"
+                    max="365"
+                    step="1"
+                    dir="ltr"
+                    inputMode="numeric"
+                    value={custTermsDays}
+                    onChange={(e) => setCustTermsDays(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl text-xs font-extrabold focus:outline-none focus:border-forest"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="cust-form-opening"
+                    className="block text-[11px] font-bold text-gray-700 mb-1"
+                  >
+                    رصيد افتتاحي منقول
+                  </label>
+                  <input
+                    id="cust-form-opening"
+                    name="opening_balance"
+                    type="number"
+                    min="0"
+                    step="any"
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={custOpeningBalance}
+                    onChange={(e) => setCustOpeningBalance(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl text-xs font-extrabold focus:outline-none focus:border-forest"
+                  />
+                </div>
+              </div>
+            )}
+          </fieldset>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="cust-form-vat" className="block text-xs font-bold text-gray-700 mb-1">
+                الرقم الضريبي للعميل (اختياري)
+              </label>
+              <input
+                id="cust-form-vat"
+                name="vat_number"
+                type="text"
+                dir="ltr"
+                autoCorrect="off"
+                spellCheck={false}
+                value={custVatNumber}
+                onChange={(e) => setCustVatNumber(e.target.value)}
+                placeholder="3XXXXXXXXXXXXXX"
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="cust-form-notes" className="block text-xs font-bold text-gray-700 mb-1">
+                ملاحظات التوصيل / الاتفاق
+              </label>
+              <input
+                id="cust-form-notes"
+                name="notes"
+                type="text"
+                value={custNotes}
+                onChange={(e) => setCustNotes(e.target.value)}
+                placeholder="مثال: سداد كل خميس..."
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button type="submit" disabled={savingCustomer} className="btn btn-primary btn-md flex-1">
+              {savingCustomer ? '⏳ جاري الحفظ...' : '💾 حفظ بطاقة العميل'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="btn btn-ghost btn-md"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Collect Credit Payment Modal */}
+      <Modal
+        open={Boolean(paymentTargetRow)}
+        onClose={() => setPaymentTargetRow(null)}
+        title={
+          paymentTargetRow
+            ? `💵 تحصيل دفعة آجل — ${paymentTargetRow.name}`
+            : '💵 تحصيل دفعة آجل'
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {paymentTargetRow && (
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
+              <div>
+                <p className="font-bold text-amber-900">الرصيد المستحق الحالي على العميل:</p>
+                <p className="text-lg font-black text-amber-950">
+                  {fmt(paymentTargetRow.summary.currentBalance)}
+                </p>
+              </div>
+              {paymentTargetRow.summary.currentBalance > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPayAmount(String(paymentTargetRow.summary.currentBalance))}
+                  className="btn btn-secondary btn-sm shrink-0"
+                >
+                  ✓ سداد كامل الرصيد
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSavePayment} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="credit-pay-amount"
+                    className="block text-xs font-bold text-gray-700 mb-1"
+                  >
+                    المبلغ المحصّل ({tenant.currency_symbol}) *
+                  </label>
+                  <input
+                    id="credit-pay-amount"
+                    name="amount"
+                    type="number"
+                    required
+                    min="0.01"
+                    step="any"
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full h-10 px-3 bg-white border-2 border-forest rounded-xl text-base font-black text-forest focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="credit-pay-date"
+                    className="block text-xs font-bold text-gray-700 mb-1"
+                  >
+                    تاريخ السداد *
+                  </label>
+                  <input
+                    id="credit-pay-date"
+                    name="payment_date"
+                    type="date"
+                    required
+                    dir="ltr"
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <fieldset className="space-y-1.5">
+                <legend className="text-xs font-bold text-gray-700">طريقة التحصيل *</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                    <label
+                      key={opt.value}
+                      className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold ${
+                        payMethod === opt.value
+                          ? 'bg-forest-soft border-forest text-forest'
+                          : 'bg-stoneBg border-gray-200 text-gray-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="collection_method"
+                        value={opt.value}
+                        checked={payMethod === opt.value}
+                        onChange={() => setPayMethod(opt.value)}
+                        className="accent-forest"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div>
+                <label
+                  htmlFor="credit-pay-note"
+                  className="block text-xs font-bold text-gray-700 mb-1"
+                >
+                  رقم المرجع / ملاحظة السند
+                </label>
+                <input
+                  id="credit-pay-note"
+                  name="reference_note"
+                  type="text"
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  placeholder="مثال: حوالة الراجحي #4491 أو دفعة نقدية..."
+                  className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={savingPayment}
+                  className="btn btn-primary btn-md flex-1"
+                >
+                  {savingPayment ? '⏳ جاري التسجيل...' : '✅ اعتماد سند القبض وتحديث الرصيد'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentTargetRow(null)}
+                  className="btn btn-ghost btn-md"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </form>
+
+            {targetCustomerPayments.length > 0 && (
+              <div className="pt-2 border-t border-gray-200 space-y-1.5">
+                <h3 className="text-xs font-extrabold text-gray-700">
+                  آخر التحصيلات المسجّلة لهذا العميل:
+                </h3>
+                <div className="space-y-1 max-h-40 overflow-y-auto">
+                  {targetCustomerPayments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 bg-stoneBg rounded-xl px-3 py-2 text-[11px] border border-gray-200"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-black text-emerald-700">{fmt(p.amount)}</span>
+                        <span className="text-gray-600 mx-1.5">
+                          ({p.method === 'cash' ? 'نقدي' : p.method === 'transfer' ? 'تحويل' : 'شبكة'})
+                        </span>
+                        <span className="text-gray-500">{p.payment_date}</span>
+                        {p.reference_note && (
+                          <p className="text-[10px] text-gray-500 truncate">{p.reference_note}</p>
+                        )}
+                      </div>
+                      {canDeletePayments && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openConfirm({
+                              title: 'حذف سند تحصيل',
+                              message: `هل تريد حذف سند التحصيل بمبلغ ${fmt(p.amount)}؟ سيعود المبلغ لرصيد العميل المستحق.`,
+                              danger: true,
+                              confirmLabel: 'حذف السند',
+                              onConfirm: async () => {
+                                await deleteCustomerPayment(p.id, tenant.id);
+                                showToast('🗑️ تم حذف سند التحصيل', 'amber');
+                              },
+                            })
+                          }
+                          className="btn btn-danger btn-icon-sm shrink-0"
+                          aria-label={`حذف سند تحصيل ${fmt(p.amount)}`}
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Printable Account Statement Modal (A4 + 80mm + CSV) */}
+      <AccountStatementModal
+        open={Boolean(statementDoc)}
+        onClose={() => setStatementDoc(null)}
+        statement={statementDoc}
+      />
 
       {walletPreviewCustomer && (
         <CustomerWalletModal

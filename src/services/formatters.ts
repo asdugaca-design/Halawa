@@ -262,6 +262,24 @@ export function shareOrderWhatsApp(
     order.discount_amount > 0 ? `الخصم: -${fmt(order.discount_amount)}` : '',
     `الضريبة: ${fmt(order.vat_amount)}`,
     `*الإجمالي النهائي: ${fmt(order.total)}*`,
+    order.payment_method === 'credit'
+      ? `📋 طريقة الدفع: آجل${
+          (Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0) > 0
+            ? ` (دُفع مقدماً ${fmt(roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), dec))})`
+            : ''
+        }`
+      : '',
+    order.payment_method === 'credit'
+      ? `*المتبقي بالآجل: ${fmt(
+          typeof order.credit_amount === 'number'
+            ? order.credit_amount
+            : roundMoney(
+                Math.max(0, order.total - (Number(order.cash_paid) || 0) - (Number(order.card_paid) || 0)),
+                dec
+              )
+        )}*`
+      : '',
+    order.payment_method === 'credit' && order.due_date ? `📅 تاريخ الاستحقاق: ${order.due_date}` : '',
     '',
     tenant.footer_note || 'شكراً لزيارتكم!',
   ].filter(Boolean);
@@ -300,6 +318,7 @@ export function shareZReportWhatsApp(
     `🧾 عدد الفواتير: ${metrics.orders_count}`,
     `💵 مبيعات نقدية: ${fmt(metrics.cash_sales)}`,
     `💳 مبيعات شبكة/مدى: ${fmt(metrics.card_sales)}`,
+    (metrics.credit_sales || 0) > 0 ? `📋 مبيعات آجل (ذمم): ${fmt(metrics.credit_sales || 0)}` : '',
     metrics.total_discounts > 0 ? `🏷️ الخصومات: ${fmt(metrics.total_discounts)}` : '',
     metrics.cash_refunds + metrics.card_refunds > 0
       ? `↩️ المرتجعات (${metrics.returns_count}): -${fmt(metrics.cash_refunds + metrics.card_refunds)}`
@@ -309,8 +328,14 @@ export function shareZReportWhatsApp(
     '----------------',
     `العهدة الافتتاحية: ${fmt(metrics.opening_cash)}`,
     metrics.total_cash_in > 0 ? `+ إيداعات: ${fmt(metrics.total_cash_in)}` : '',
+    (metrics.credit_cash_collections || 0) > 0
+      ? `+ تحصيلات آجل نقدية: ${fmt(metrics.credit_cash_collections || 0)}`
+      : '',
     metrics.total_cash_out > 0 ? `- مسحوبات: ${fmt(metrics.total_cash_out)}` : '',
     `النقد المتوقع بالدرج: ${fmt(metrics.expected_cash)}`,
+    (metrics.credit_card_collections || 0) > 0
+      ? `تحصيلات آجل (شبكة/تحويل): ${fmt(metrics.credit_card_collections || 0)}`
+      : '',
     shift.status === 'closed' && shift.actual_cash !== null
       ? `الجرد الفعلي: ${fmt(shift.actual_cash)}`
       : '',

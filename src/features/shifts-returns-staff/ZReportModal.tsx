@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Modal } from '../../components/ui';
-import type { CreditNote, Order, Shift, Tenant } from '../../contracts/types';
+import type { CreditNote, CustomerPayment, Order, Shift, Tenant } from '../../contracts/types';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime, shareZReportWhatsApp, triggerElementPrint } from '../../services/formatters';
 import { computeShiftMetrics, formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
@@ -13,6 +13,7 @@ interface ZReportModalProps {
   shift: Shift | null;
   orders: Order[];
   creditNotes: CreditNote[];
+  customerPayments?: CustomerPayment[];
   tenant: Tenant;
 }
 
@@ -22,6 +23,7 @@ export function ZReportModal({
   shift,
   orders,
   creditNotes,
+  customerPayments = [],
   tenant,
 }: ZReportModalProps) {
   const [printingEscPos, setPrintingEscPos] = useState(false);
@@ -29,7 +31,7 @@ export function ZReportModal({
   if (!shift) return null;
 
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
-  const metrics = computeShiftMetrics(shift, orders, creditNotes, dec);
+  const metrics = computeShiftMetrics(shift, orders, creditNotes, dec, customerPayments);
   const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
   const diff = shift.status === 'closed' && shift.variance !== null ? roundMoney(shift.variance, dec) : null;
 
@@ -84,6 +86,12 @@ export function ZReportModal({
               <span>مبيعات شبكة / مدى:</span>
               <strong>{fmt(metrics.card_sales)}</strong>
             </div>
+            {(metrics.credit_sales || 0) > 0 && (
+              <div className="flex justify-between text-amber-800">
+                <span>مبيعات آجل (ذمم عملاء):</span>
+                <strong>{fmt(metrics.credit_sales || 0)}</strong>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>إجمالي الخصومات:</span>
               <strong>{fmt(metrics.total_discounts)}</strong>
@@ -120,6 +128,12 @@ export function ZReportModal({
               <span>+ إيداعات نقدية:</span>
               <strong>{fmt(metrics.total_cash_in)}</strong>
             </div>
+            {(metrics.credit_cash_collections || 0) > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>+ تحصيلات آجل نقدية:</span>
+                <strong>{fmt(metrics.credit_cash_collections || 0)}</strong>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>- مسحوبات نقدية:</span>
               <strong>{fmt(metrics.total_cash_out)}</strong>
@@ -128,6 +142,12 @@ export function ZReportModal({
               <span>النقد المتوقع بالصندوق:</span>
               <strong>{fmt(metrics.expected_cash)}</strong>
             </div>
+            {(metrics.credit_card_collections || 0) > 0 && (
+              <div className="flex justify-between text-blue-700">
+                <span>تحصيلات آجل (شبكة/تحويل):</span>
+                <strong>{fmt(metrics.credit_card_collections || 0)}</strong>
+              </div>
+            )}
             {shift.status === 'closed' && shift.actual_cash !== null && (
               <div className="flex justify-between font-extrabold text-forest">
                 <span>الجرد الفعلي المعدود:</span>

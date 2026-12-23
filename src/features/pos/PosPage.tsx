@@ -33,7 +33,9 @@ import {
 } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
+import { computeCustomerBalanceSummary } from '../../services/creditLedger';
 import { subscribeTenantOpsRealtime } from '../../services/realtime';
 import { playPagerChime } from '../../services/sound';
 import {
@@ -84,6 +86,8 @@ export function PosPage() {
   const coupons = useCatalogStore((s) => s.coupons);
   const customers = useCatalogStore((s) => s.customers);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
+  const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const loadFinance = useFinanceStore((s) => s.loadFinance);
   const toggleProductAvailability = useCatalogStore((s) => s.toggleProductAvailability);
   const validateCouponCode = useCatalogStore((s) => s.validateCouponCode);
   const findCustomerByPhone = useCatalogStore((s) => s.findCustomerByPhone);
@@ -120,12 +124,17 @@ export function PosPage() {
   const orderType = usePosStore((s) => s.orderType);
   const tableNumber = usePosStore((s) => s.tableNumber);
   const guestsCount = usePosStore((s) => s.guestsCount);
+  const selectedCustomerId = usePosStore((s) => s.selectedCustomerId);
+  const pricingTier = usePosStore((s) => s.pricingTier);
   const customerName = usePosStore((s) => s.customerName);
   const customerPhone = usePosStore((s) => s.customerPhone);
   const notes = usePosStore((s) => s.notes);
   const paymentMethod = usePosStore((s) => s.paymentMethod);
   const cashPaid = usePosStore((s) => s.cashPaid);
   const cardPaid = usePosStore((s) => s.cardPaid);
+  const creditDownPayment = usePosStore((s) => s.creditDownPayment);
+  const creditDownMethod = usePosStore((s) => s.creditDownMethod);
+  const creditDueDate = usePosStore((s) => s.creditDueDate);
   const cashReceived = usePosStore((s) => s.cashReceived);
   const discountMode = usePosStore((s) => s.discountMode);
   const discountInput = usePosStore((s) => s.discountInput);
@@ -156,6 +165,11 @@ export function PosPage() {
   const setGuestsCount = usePosStore((s) => s.setGuestsCount);
   const setCustomerName = usePosStore((s) => s.setCustomerName);
   const setCustomerPhone = usePosStore((s) => s.setCustomerPhone);
+  const selectCustomerForOrder = usePosStore((s) => s.selectCustomerForOrder);
+  const setPricingTier = usePosStore((s) => s.setPricingTier);
+  const setCreditDownPayment = usePosStore((s) => s.setCreditDownPayment);
+  const setCreditDownMethod = usePosStore((s) => s.setCreditDownMethod);
+  const setCreditDueDate = usePosStore((s) => s.setCreditDueDate);
   const setNotes = usePosStore((s) => s.setNotes);
   const setPaymentMethod = usePosStore((s) => s.setPaymentMethod);
   const setSplitCash = usePosStore((s) => s.setSplitCash);
@@ -264,7 +278,8 @@ export function PosPage() {
       catalogLoadedTenantRef.current = activeTenant.id;
     });
     void loadOps(activeTenant.id, activeBranch?.id ?? null);
-  }, [activeTenant?.id, activeBranch?.id, syncScope, loadCatalog, loadOps]);
+    void loadFinance(activeTenant.id, activeBranch?.id ?? null);
+  }, [activeTenant?.id, activeBranch?.id, syncScope, loadCatalog, loadOps, loadFinance]);
 
   // Keep appliedCoupon in sync with live catalog coupons (prevents stale totals / silent overcharge on deletion/expiry)
   useEffect(() => {
@@ -512,8 +527,35 @@ export function PosPage() {
 
   const openMetrics = useMemo(() => {
     if (!activeOpenShift) return null;
-    return computeShiftMetrics(activeOpenShift, orders, creditNotes, dec);
-  }, [activeOpenShift, orders, creditNotes, dec]);
+    return computeShiftMetrics(activeOpenShift, orders, creditNotes, dec, customerPayments);
+  }, [activeOpenShift, orders, creditNotes, dec, customerPayments]);
+
+  const canSellCredit = isSuperAdmin || hasStaffPermission(activeStaff, 'canSellCredit');
+  const wholesaleOrCreditCustomers = useMemo(
+    () => customers.filter((c) => c.customer_type === 'wholesale' || c.credit_enabled),
+    [customers]
+  );
+  const selectedCreditCustomer = useMemo(() => {
+    if (selectedCustomerId) {
+      const byId = customers.find((c) => c.id === selectedCustomerId);
+      if (byId) return byId;
+    }
+    if (customerPhone.trim()) {
+      return findCustomerByPhone(customerPhone) ?? null;
+    }
+    return null;
+  }, [selectedCustomerId, customers, customerPhone, findCustomerByPhone]);
+
+  const selectedCustomerBalance = useMemo(() => {
+    if (!selectedCreditCustomer) return null;
+    return computeCustomerBalanceSummary({
+      customer: selectedCreditCustomer,
+      orders,
+      creditNotes,
+      payments: customerPayments,
+      decimals: dec,
+    });
+  }, [selectedCreditCustomer, orders, creditNotes, customerPayments, dec]);
 
   const hasCouponsFeature =
     isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'couponsLoyalty');
@@ -1791,7 +1833,9 @@ export function PosPage() {
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-gray-100">
                       <span className="text-xs font-extrabold text-forest whitespace-nowrap">
-                        {fmt(prod.price)}
+                        {pricingTier === 'wholesale' && prod.wholesale_price && prod.wholesale_price > 0
+                          ? `${fmt(prod.wholesale_price)} 🏷️`
+                          : fmt(prod.price)}
                       </span>
                       <button
                         type="button"
@@ -2147,14 +2191,31 @@ export function PosPage() {
           </div>
 
           {/* Collapsible Extra Options: Customer & Loyalty & Notes + Discounts & Coupons */}
+          {/* Active Wholesale / Credit Customer Banner */}
+          {(selectedCreditCustomer?.customer_type === 'wholesale' || pricingTier === 'wholesale') && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-extrabold text-blue-900 truncate">
+                🏪 {selectedCreditCustomer ? selectedCreditCustomer.name : 'تسعير الجملة'} • أسعار الجملة مفعّلة
+              </span>
+              <button
+                type="button"
+                onClick={() => selectCustomerForOrder(null, products, dec)}
+                className="text-[10px] font-extrabold text-blue-700 hover:underline shrink-0"
+              >
+                إلغاء
+              </button>
+            </div>
+          )}
+
+          {/* Quick Wholesale / Credit Customer Selector inside extra details */}
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => setExtraDetailsOpen((v) => !v)}
-              className={`btn btn-sm ${extraDetailsOpen ? 'btn-soft' : 'btn-ghost'}`}
+              className={`btn btn-sm ${extraDetailsOpen || selectedCreditCustomer ? 'btn-soft' : 'btn-ghost'}`}
             >
               <span>👤</span>
-              <span>عميل / ملاحظة</span>
+              <span>{selectedCreditCustomer ? selectedCreditCustomer.name.slice(0, 14) : 'عميل / جملة'}</span>
             </button>
             <button
               type="button"
@@ -2168,6 +2229,50 @@ export function PosPage() {
 
           {extraDetailsOpen && (
             <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2 text-xs">
+              {wholesaleOrCreditCustomers.length > 0 && (
+                <div className="space-y-1">
+                  <label htmlFor="pos-wholesale-cust" className="font-extrabold text-blue-900 block text-[11px]">
+                    🏪 اختيار عميل جملة / آجل معتمد:
+                  </label>
+                  <select
+                    id="pos-wholesale-cust"
+                    value={selectedCreditCustomer?.id || ''}
+                    onChange={(e) => {
+                      const picked = customers.find((c) => c.id === e.target.value) || null;
+                      selectCustomerForOrder(picked, products, dec);
+                    }}
+                    className="w-full h-9 px-2.5 bg-white border border-blue-200 rounded-xl font-bold text-gray-800"
+                  >
+                    <option value="">— بيع قطاعي عادي —</option>
+                    {wholesaleOrCreditCustomers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.customer_type === 'wholesale' ? '🏪 ' : '⭐ '}
+                        {c.name} ({c.phone})
+                        {c.credit_enabled ? ' • آجل' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="flex items-center justify-between bg-white rounded-xl px-2.5 py-1.5 border border-gray-200">
+                <span className="font-bold text-gray-600 text-[11px]">قائمة الأسعار:</span>
+                <div className="segmented-group">
+                  <button
+                    type="button"
+                    onClick={() => setPricingTier('retail', products, dec)}
+                    className={`segmented-item !h-6 !px-2 !text-[10px] ${pricingTier === 'retail' ? 'is-active' : ''}`}
+                  >
+                    قطاعي
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPricingTier('wholesale', products, dec)}
+                    className={`segmented-item !h-6 !px-2 !text-[10px] ${pricingTier === 'wholesale' ? 'is-active' : ''}`}
+                  >
+                    🏪 جملة
+                  </button>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
@@ -2427,29 +2532,165 @@ export function PosPage() {
 
           {/* Payment Method Segmented Selector */}
           <div className="space-y-2">
-            <div className="segmented-group w-full grid grid-cols-3">
+            <div className="segmented-group w-full grid grid-cols-4">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('cash', totals.grandTotal)}
-                className={`segmented-item ${paymentMethod === 'cash' ? 'is-active' : ''}`}
+                className={`segmented-item !px-1 ${paymentMethod === 'cash' ? 'is-active' : ''}`}
               >
                 💵 نقدي
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMethod('card', totals.grandTotal)}
-                className={`segmented-item ${paymentMethod === 'card' ? 'is-active' : ''}`}
+                className={`segmented-item !px-1 ${paymentMethod === 'card' ? 'is-active' : ''}`}
               >
                 💳 شبكة
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMethod('split', totals.grandTotal, dec)}
-                className={`segmented-item ${paymentMethod === 'split' ? 'is-active' : ''}`}
+                className={`segmented-item !px-1 ${paymentMethod === 'split' ? 'is-active' : ''}`}
               >
                 🔀 مقسّم
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!canSellCredit) {
+                    showToast('🔒 صلاحية البيع بالآجل متاحة للمالك والمشرف فقط', 'amber');
+                    return;
+                  }
+                  setPaymentMethod('credit', totals.grandTotal, dec);
+                  if (!selectedCreditCustomer) setExtraDetailsOpen(true);
+                }}
+                className={`segmented-item !px-1 ${paymentMethod === 'credit' ? 'is-active' : ''} ${
+                  !canSellCredit ? 'opacity-50' : ''
+                }`}
+              >
+                📋 آجل
+              </button>
             </div>
+
+            {paymentMethod === 'credit' && (
+              <div className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-300 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-amber-950">📋 بيع بالآجل (ذمم عملاء):</span>
+                  <Link
+                    to="/invoices"
+                    className="text-[10px] font-extrabold text-forest hover:underline"
+                  >
+                    إدارة العملاء ↗
+                  </Link>
+                </div>
+                <select
+                  aria-label="اختيار عميل الآجل"
+                  value={selectedCreditCustomer?.id || ''}
+                  onChange={(e) => {
+                    const picked = customers.find((c) => c.id === e.target.value) || null;
+                    selectCustomerForOrder(picked, products, dec);
+                  }}
+                  className="w-full h-9 px-2.5 bg-white border border-amber-300 rounded-xl font-bold text-gray-900"
+                >
+                  <option value="">— اختر العميل / المحل المعتمد للآجل —</option>
+                  {customers
+                    .filter((c) => c.credit_enabled)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.customer_type === 'wholesale' ? '🏪 ' : '⭐ '}
+                        {c.name} ({c.phone})
+                      </option>
+                    ))}
+                </select>
+                {selectedCreditCustomer && selectedCreditCustomer.credit_enabled && selectedCustomerBalance ? (
+                  <>
+                    <div className="bg-white rounded-lg p-2 border border-amber-200 grid grid-cols-2 gap-1.5 text-[11px]">
+                      <div>
+                        <span className="text-gray-500 block">الرصيد الحالي:</span>
+                        <strong className="text-rose-700">{fmt(selectedCustomerBalance.currentBalance)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">الحد الائتماني:</span>
+                        <strong className="text-gray-900">
+                          {selectedCustomerBalance.creditLimit > 0
+                            ? fmt(selectedCustomerBalance.creditLimit)
+                            : 'مفتوح'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">المُرحّل آجل:</span>
+                        <strong className="text-amber-800">
+                          {fmt(roundMoney(Math.max(0, totals.grandTotal - creditDownPayment), dec))}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">الرصيد بعد الفاتورة:</span>
+                        <strong className="text-forest">
+                          {fmt(
+                            roundMoney(
+                              selectedCustomerBalance.currentBalance +
+                                Math.max(0, totals.grandTotal - creditDownPayment),
+                              dec
+                            )
+                          )}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label htmlFor="pos-credit-down" className="text-[10px] font-bold text-gray-700 block mb-0.5">
+                          دفعة مقدمة (اختياري):
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            id="pos-credit-down"
+                            type="number"
+                            min="0"
+                            max={totals.grandTotal}
+                            step="any"
+                            dir="ltr"
+                            value={creditDownPayment || ''}
+                            onChange={(e) =>
+                              setCreditDownPayment(Number(e.target.value) || 0, totals.grandTotal, dec)
+                            }
+                            placeholder="0"
+                            className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-extrabold text-forest"
+                          />
+                          <select
+                            aria-label="طريقة الدفعة المقدمة"
+                            value={creditDownMethod}
+                            onChange={(e) =>
+                              setCreditDownMethod(e.target.value === 'card' ? 'card' : 'cash')
+                            }
+                            className="h-8 px-1 bg-white border border-gray-200 rounded-lg text-[10px] font-bold"
+                          >
+                            <option value="cash">نقد</option>
+                            <option value="card">شبكة</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="pos-credit-due" className="text-[10px] font-bold text-gray-700 block mb-0.5">
+                          تاريخ الاستحقاق:
+                        </label>
+                        <input
+                          id="pos-credit-due"
+                          type="date"
+                          dir="ltr"
+                          value={creditDueDate}
+                          onChange={(e) => setCreditDueDate(e.target.value)}
+                          className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-mono text-[11px] font-bold"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] font-bold text-amber-900">
+                    ⚠️ اختر عميلاً معتمداً للآجل من القائمة أعلاه (أو أضف محل جملة وفعّل الآجل من شاشة الفواتير ← العملاء والآجل).
+                  </p>
+                )}
+              </div>
+            )}
 
             {paymentMethod === 'cash' && totals.grandTotal > 0 && (
               <div className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-2 text-xs">

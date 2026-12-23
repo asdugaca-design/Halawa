@@ -175,6 +175,7 @@ export function StaffManagerPanel() {
             canManageCatalog: Boolean(base.canManageCatalog && hasStaffPermission(activeStaff, 'canManageCatalog')),
             canManagePurchases: Boolean(base.canManagePurchases && hasStaffPermission(activeStaff, 'canManagePurchases')),
             canManageExpenses: Boolean(base.canManageExpenses && hasStaffPermission(activeStaff, 'canManageExpenses')),
+            canSellCredit: Boolean(base.canSellCredit && hasStaffPermission(activeStaff, 'canSellCredit')),
             canManageStaff: false,
           }
     );
@@ -321,6 +322,7 @@ export function StaffManagerPanel() {
           canManageCatalog: Boolean(permissions.canManageCatalog && hasStaffPermission(activeStaff, 'canManageCatalog')),
           canManagePurchases: Boolean(permissions.canManagePurchases && hasStaffPermission(activeStaff, 'canManagePurchases')),
           canManageExpenses: Boolean(permissions.canManageExpenses && hasStaffPermission(activeStaff, 'canManageExpenses')),
+          canSellCredit: Boolean(permissions.canSellCredit && hasStaffPermission(activeStaff, 'canSellCredit')),
           canManageStaff: false,
         };
       }
@@ -857,6 +859,7 @@ export function StaffManagerPanel() {
               !permissions.canManageCatalog &&
               !permissions.canManagePurchases &&
               !permissions.canManageExpenses &&
+              !permissions.canSellCredit &&
               !permissions.canManageStaff && (
                 <div className="rounded-xl px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
                   👨‍🍳 وضع المطبخ فقط مفعّل: سيفتح لهذا الموظف تلقائياً شاشة تحضير المطبخ (KDS) ولوحة نداء البيجر فقط دون الوصول للكاشير أو المخزون أو الإدارة.
