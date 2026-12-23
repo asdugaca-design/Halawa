@@ -46,9 +46,10 @@ import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { OpenShiftModal } from '../shifts-returns-staff/OpenShiftModal';
 import { BreakEvenDashboardCard, MonthlyPnlReportTab } from './BreakEvenAndPnlSection';
 import { QuickWasteModal } from './QuickWasteModal';
+import { WorkshopAccountingPanel } from './WorkshopAccountingPanel';
 
 type PeriodKey = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
-type SubTab = 'breakdown' | 'pnl' | 'insights' | 'catalog';
+type SubTab = 'accounting' | 'breakdown' | 'pnl' | 'insights' | 'catalog';
 type SortKey = 'qty_desc' | 'profit_desc' | 'rev_desc' | 'margin_asc' | 'qty_asc';
 
 function getDateOnly(iso: string): string {
@@ -98,6 +99,7 @@ export function ManagementPage() {
   const openShift = useOpsStore((s) => s.openShift);
 
   const purchases = useFinanceStore((s) => s.purchases);
+  const suppliers = useFinanceStore((s) => s.suppliers);
   const expenses = useFinanceStore((s) => s.expenses);
   const wasteLogs = useFinanceStore((s) => s.wasteLogs);
   const customerPayments = useFinanceStore((s) => s.customerPayments);
@@ -1271,6 +1273,13 @@ export function ManagementPage() {
       <div className="segmented-group overflow-x-auto max-w-full print:hidden">
         <button
           type="button"
+          onClick={() => setSubTab('accounting')}
+          className={`segmented-item ${subTab === 'accounting' ? 'is-active' : ''}`}
+        >
+          📒 الحسابات والذمم والخزينة
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('breakdown')}
           className={`segmented-item ${subTab === 'breakdown' ? 'is-active' : ''}`}
         >
@@ -1300,6 +1309,20 @@ export function ManagementPage() {
           </button>
         )}
       </div>
+
+      {/* TAB 0: Workshop Accounting Hub (AR/AP Aging, Unified Cashbook & VAT Summary) */}
+      {subTab === 'accounting' && (
+        <WorkshopAccountingPanel
+          tenant={activeTenant}
+          orders={orders}
+          creditNotes={creditNotes}
+          customers={customers}
+          customerPayments={customerPayments}
+          suppliers={suppliers}
+          purchases={purchases}
+          expenses={expenses}
+        />
+      )}
 
       {/* TAB 1: Menu Engineering & Product Profit Breakdown */}
       {subTab === 'breakdown' && (
