@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Modal, PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE, type DisplayLangMode } from '../../contracts/constants';
-import type { KdsTicket, RawMaterial } from '../../contracts/types';
+import type { KdsTicket, Product, RawMaterial } from '../../contracts/types';
 import { db, writeWithOutbox } from '../../db/dexie';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
 import { getEscPosConfig } from '../../services/escpos';
@@ -47,8 +47,10 @@ import { useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { DailyProductionTab } from './DailyProductionTab';
+import { LabelStudioModal } from './LabelStudioModal';
+import { SmartBakeryErpPanel } from './SmartBakeryErpPanel';
 
-type KdsSubTab = 'kds' | 'pager' | 'production' | 'inventory' | 'batches' | 'recipes';
+type KdsSubTab = 'kds' | 'pager' | 'production' | 'forecast' | 'inventory' | 'batches' | 'recipes';
 
 export function KdsInventoryPage() {
   const navigate = useNavigate();
@@ -83,6 +85,8 @@ export function KdsInventoryPage() {
 
   const wasteLogs = useFinanceStore((s) => s.wasteLogs);
   const productionBatches = useFinanceStore((s) => s.productionBatches);
+  const preOrders = useFinanceStore((s) => s.preOrders);
+  const suppliers = useFinanceStore((s) => s.suppliers);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
@@ -212,6 +216,7 @@ export function KdsInventoryPage() {
 
   // BOM product editor modal
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [labelStudioProduct, setLabelStudioProduct] = useState<Product | null>(null);
   const [busyTicketIds, setBusyTicketIds] = useState<Set<string>>(() => new Set());
   const seenPendingIdsRef = useRef<Set<string>>(new Set());
   const initializedPendingRef = useRef<boolean>(false);
@@ -354,9 +359,9 @@ export function KdsInventoryPage() {
         return;
       }
     }
-    if (next === 'production') {
+    if (next === 'production' || next === 'forecast') {
       if (!canManageInventory && !canViewKdsBoard) {
-        showToast('🔒 ليست لديك صلاحية الوصول إلى إنتاج المعمل اليومي.', 'amber');
+        showToast('🔒 ليست لديك صلاحية الوصول إلى إنتاج المعمل والتنبؤ الذكي.', 'amber');
         return;
       }
     }
@@ -816,13 +821,22 @@ export function KdsInventoryPage() {
           </>
         )}
         {(canManageInventory || canViewKdsBoard) && (
-          <button
-            type="button"
-            onClick={() => switchTab('production')}
-            className={`segmented-item ${tab === 'production' ? 'is-active' : ''}`}
-          >
-            🔥 إنتاج المعمل اليوم ({todayBatchesCount})
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => switchTab('production')}
+              className={`segmented-item ${tab === 'production' ? 'is-active' : ''}`}
+            >
+              🔥 إنتاج المعمل اليوم ({todayBatchesCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('forecast')}
+              className={`segmented-item ${tab === 'forecast' ? 'is-active' : ''}`}
+            >
+              🔮 التنبؤ الذكي والشراء التلقائي
+            </button>
+          </>
         )}
         {canManageInventory && (
           <>
@@ -861,6 +875,21 @@ export function KdsInventoryPage() {
             يرجى التواصل مع مدير المنشأة لترقية الباقة وتفعيل وحدة شاشة المطبخ والبيجر أو المخزون.
           </p>
         </div>
+      )}
+
+      {/* TAB: Smart Bakery ERP Forecast & Auto-Procurement */}
+      {tab === 'forecast' && (canManageInventory || canViewKdsBoard) && (
+        <SmartBakeryErpPanel
+          tenant={activeTenant}
+          products={products}
+          rawMaterials={rawMaterials}
+          productRecipes={productRecipes}
+          orders={orders}
+          preOrders={preOrders}
+          wasteLogs={wasteLogs}
+          suppliers={suppliers}
+          canManagePurchases={canOpenPurchases}
+        />
       )}
 
       {/* TAB: Daily Workshop Production & Reconciliation */}
@@ -1595,17 +1624,27 @@ export function KdsInventoryPage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
-                        {canManageCatalog ? (
+                        <div className="flex items-center justify-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setEditingProductId(p.id)}
-                            className="btn btn-soft btn-sm"
+                            onClick={() => setLabelStudioProduct(p)}
+                            className="btn btn-secondary btn-sm"
+                            title="طباعة ملصقات العلب الحرارية لهذا الصنف"
                           >
-                            📋 تعديل الوصفة
+                            🏷️ ملصق
                           </button>
-                        ) : (
-                          <span className="text-[11px] text-gray-400 font-bold">للقراءة فقط</span>
-                        )}
+                          {canManageCatalog ? (
+                            <button
+                              type="button"
+                              onClick={() => setEditingProductId(p.id)}
+                              className="btn btn-soft btn-sm"
+                            >
+                              📋 الوصفة
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-gray-400 font-bold">للقراءة فقط</span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1842,6 +1881,14 @@ export function KdsInventoryPage() {
         open={Boolean(editingProductId) && canManageCatalog}
         onClose={() => setEditingProductId(null)}
         product={products.find((p) => p.id === editingProductId) || null}
+      />
+
+      {/* Sticker Label Studio Modal */}
+      <LabelStudioModal
+        open={Boolean(labelStudioProduct)}
+        onClose={() => setLabelStudioProduct(null)}
+        tenant={activeTenant}
+        product={labelStudioProduct}
       />
 
       {/* Full Stock Movements Archive Modal */}

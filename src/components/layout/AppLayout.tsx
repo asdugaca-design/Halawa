@@ -28,10 +28,18 @@ import {
 } from '../../services/entitlements';
 import { POS_LOCK_PREFIX, TERMINAL_STAFF_PREFIX, useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { usePosStore } from '../../stores/posStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { useUiStore } from '../../stores/uiStore';
+import {
+  formatScreenLabelAr,
+  subscribeBranchTerminalPresence,
+  subscribeLocalBroadcastSync,
+  type OnlineTerminal,
+} from '../../services/multiTerminalSync';
+import { isTauriDesktop } from '../../services/tauriBridge';
 import {
   getOfflineLanBootstrap,
   isDesktopAppHost,
@@ -118,6 +126,8 @@ export function AppLayout() {
   const [walletStudioOpen, setWalletStudioOpen] = useState(false);
   const [menuDesignerOpen, setMenuDesignerOpen] = useState(false);
   const [globalReceiptOrder, setGlobalReceiptOrder] = useState<Order | null>(null);
+  const [onlineTerminals, setOnlineTerminals] = useState<OnlineTerminal[]>([]);
+  const inTauriDesktop = isTauriDesktop();
 
   const moreRef = useRef<HTMLDivElement>(null);
   const prefsRef = useRef<HTMLDivElement>(null);
@@ -140,6 +150,59 @@ export function AppLayout() {
       useUiStore.getState().closeConfirm();
     }
   }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, posLocked]);
+
+  // Multi-Cashier Live Presence & Instant Cross-Tab BroadcastChannel Sync
+  useEffect(() => {
+    if (!activeTenant || !activeBranch) {
+      setOnlineTerminals([]);
+      return;
+    }
+    const unsubPresence = subscribeBranchTerminalPresence({
+      tenantId: activeTenant.id,
+      branchId: activeBranch.id,
+      staffName: activeStaff?.name || (isSuperAdmin ? 'مدير المنصة' : 'كاشير'),
+      staffRole: activeStaff?.role || (isSuperAdmin ? 'owner' : 'cashier'),
+      screen: formatScreenLabelAr(location.pathname),
+      isDemo: Boolean(session?.demo_mode),
+      onTerminalsChange: setOnlineTerminals,
+    });
+    const unsubBroadcast = subscribeLocalBroadcastSync(activeTenant.id, (msg) => {
+      if (
+        msg.entityType === 'production_batch' ||
+        msg.entityType === 'pre_order' ||
+        msg.entityType === 'waste_log' ||
+        msg.entityType === 'expense' ||
+        msg.entityType === 'purchase'
+      ) {
+        void useFinanceStore.getState().loadFinance(activeTenant.id, activeBranch.id);
+      } else if (
+        msg.entityType === 'raw_material' ||
+        msg.entityType === 'product' ||
+        msg.entityType === 'inventory_batch'
+      ) {
+        void useCatalogStore.getState().loadCatalog(activeTenant.id, activeBranch.id);
+      } else if (
+        msg.entityType === 'order' ||
+        msg.entityType === 'kds_ticket' ||
+        msg.entityType === 'table_tab' ||
+        msg.entityType === 'shift'
+      ) {
+        void useOpsStore.getState().loadOps(activeTenant.id, activeBranch.id);
+      }
+    });
+    return () => {
+      unsubPresence();
+      unsubBroadcast();
+    };
+  }, [
+    activeTenant?.id,
+    activeBranch?.id,
+    activeStaff?.name,
+    activeStaff?.role,
+    isSuperAdmin,
+    location.pathname,
+    session?.demo_mode,
+  ]);
 
   // Apply native `inert` to shell chrome and main content while POS is locked
   useEffect(() => {
@@ -819,6 +882,28 @@ export function AppLayout() {
                   <span>🔍</span>
                   <span className="hidden 2xl:inline text-[10px] font-mono opacity-75">Ctrl+K</span>
                 </button>
+              )}
+
+              {inTauriDesktop && (
+                <span
+                  title="تطبيق سطح المكتب الأصلي (Tauri v2 — طباعة صامتة USB/TCP وفتح درج الكاشير)"
+                  className="hidden lg:inline-flex items-center gap-1 h-9 px-2.5 rounded-xl text-[11px] font-extrabold bg-emerald-900 text-amber-200 border border-emerald-700 shrink-0"
+                >
+                  <span>⚡</span>
+                  <span>Desktop</span>
+                </span>
+              )}
+
+              {activeTenant && online && onlineTerminals.length > 1 && (
+                <span
+                  title={`الأجهزة المتصلة لحظياً بالفرع:\n${onlineTerminals
+                    .map((t) => `• ${t.staffName} (${t.screen}${t.runtime === 'desktop' ? ' - Desktop' : ''})`)
+                    .join('\n')}`}
+                  className="hidden md:inline-flex items-center gap-1 h-9 px-2.5 rounded-xl text-[11px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0"
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{onlineTerminals.length} أجهزة حية</span>
+                </span>
               )}
 
               {/* Quiet Offline-First Sync Status Pill */}

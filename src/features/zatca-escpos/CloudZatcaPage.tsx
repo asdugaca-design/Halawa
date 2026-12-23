@@ -33,6 +33,7 @@ import {
   getTenantWhatsAppConfig,
   sendWhatsAppMessage,
 } from '../../services/whatsappAutomation';
+import { getTauriBridge, isTauriDesktop } from '../../services/tauriBridge';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime } from '../../services/formatters';
 import {
@@ -159,6 +160,8 @@ export function CloudZatcaPage() {
   const [escCfg, setEscCfg] = useState<EscPosConfig>(() => getEscPosConfig());
   const [escBusy, setEscBusy] = useState(false);
   const [printerLabel, setPrinterLabel] = useState<string>(() => getEscPosConnectedLabel());
+  const [tauriPrinters, setTauriPrinters] = useState<string[]>([]);
+  const inTauriDesktop = useMemo(() => isTauriDesktop(), []);
   const [hexPreview, setHexPreview] = useState<string>(
     'اضغط "تحديث المعاينة" لعرض أوامر ESC/POS الثنائية الفعلية لآخر فاتورة...'
   );
@@ -2009,6 +2012,8 @@ export function CloudZatcaPage() {
                   onChange={(e) => updateEscCfg({ driver: e.target.value as EscPosDriver })}
                   className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold"
                 >
+                  <option value="tauri_windows">⚡ سطح المكتب Tauri — طباعة USB Windows صامتة</option>
+                  <option value="tauri_tcp">⚡ سطح المكتب Tauri — شبكة TCP 9100 مباشر</option>
                   <option value="webusb">🔌 WebUSB مباشر (طابعات USB)</option>
                   <option value="webbluetooth">📶 WebBluetooth (بلوتوث لاسلكي BLE)</option>
                   <option value="webserial">📡 WebSerial مباشر (COM / RS-232)</option>
@@ -2032,6 +2037,91 @@ export function CloudZatcaPage() {
                 </select>
               </div>
             </div>
+
+            {(escCfg.driver === 'tauri_windows' || escCfg.driver === 'tauri_tcp') && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-emerald-900">
+                    ⚡ وضع تطبيق سطح المكتب الأصلي (Tauri v2 Windows) — {inTauriDesktop ? 'مفعّل ويعمل الآن' : 'جاهز عند التشغيل من ملف .exe'}
+                  </strong>
+                  {inTauriDesktop && escCfg.driver === 'tauri_windows' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const list = await getTauriBridge().listSystemPrinters();
+                          setTauriPrinters(list);
+                          showToast(`✅ تم اكتشاف ${list.length} طابعة مثبتة في Windows`, 'forest');
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'تعذر قراءة الطابعات', 'rose');
+                        }
+                      }}
+                      className="btn btn-soft btn-xs"
+                    >
+                      🔄 اكتشاف طابعات Windows
+                    </button>
+                  )}
+                </div>
+                {escCfg.driver === 'tauri_windows' ? (
+                  <div>
+                    <label htmlFor="escpos-tauri-win" className="block text-[11px] font-bold text-emerald-900 mb-1">
+                      اسم الطابعة في Windows (اتركه فارغاً للافتراضية)
+                    </label>
+                    {tauriPrinters.length > 0 ? (
+                      <select
+                        id="escpos-tauri-win"
+                        value={escCfg.tauriPrinterName || ''}
+                        onChange={(e) => updateEscCfg({ tauriPrinterName: e.target.value })}
+                        className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-lg text-xs font-bold"
+                      >
+                        <option value="">الطابعة الافتراضية</option>
+                        {tauriPrinters.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="escpos-tauri-win"
+                        type="text"
+                        value={escCfg.tauriPrinterName || ''}
+                        onChange={(e) => updateEscCfg({ tauriPrinterName: e.target.value })}
+                        placeholder="مثال: XP-80C أو Epson TM-T20III"
+                        className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-lg text-xs font-bold"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label htmlFor="escpos-tauri-ip" className="block text-[11px] font-bold text-emerald-900 mb-1">
+                        عنوان IP الطابعة الشبكية
+                      </label>
+                      <input
+                        id="escpos-tauri-ip"
+                        type="text"
+                        dir="ltr"
+                        value={escCfg.tauriPrinterIp || '192.168.1.100'}
+                        onChange={(e) => updateEscCfg({ tauriPrinterIp: e.target.value })}
+                        className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="escpos-tauri-port" className="block text-[11px] font-bold text-emerald-900 mb-1">
+                        المنفذ
+                      </label>
+                      <input
+                        id="escpos-tauri-port"
+                        type="number"
+                        dir="ltr"
+                        value={String(escCfg.tauriPrinterPort || 9100)}
+                        onChange={(e) => updateEscCfg({ tauriPrinterPort: Number(e.target.value) || 9100 })}
+                        className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-lg font-mono text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

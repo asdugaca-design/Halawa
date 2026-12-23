@@ -22,6 +22,7 @@ import {
   evaluatePurchaseItemPriceAlert,
   type EnrichedOcrInvoice,
 } from '../../services/purchaseOcr';
+import { SMART_PO_DRAFT_STORAGE_KEY } from '../../services/bakeryIntelligence';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -164,18 +165,79 @@ export function PurchasesPage() {
     : null;
 
   useEffect(() => {
-    if (searchParams.get('autofill') !== 'low-stock' || !activeTenant) return;
+    const autofill = searchParams.get('autofill');
+    if ((autofill !== 'low-stock' && autofill !== 'smart-po') || !activeTenant) return;
     if (!hasBomFeature) {
       setSearchParams({}, { replace: true });
       return;
     }
     if (catalogLoadedKey !== expectedCatalogKey) return;
+    const curInfo = getCurrencyInfo(activeTenant.currency_code);
+    const curDec = curInfo.decimals;
+
+    if (autofill === 'smart-po') {
+      try {
+        const rawDraft = sessionStorage.getItem(SMART_PO_DRAFT_STORAGE_KEY);
+        if (rawDraft) {
+          sessionStorage.removeItem(SMART_PO_DRAFT_STORAGE_KEY);
+          const parsed = JSON.parse(rawDraft) as {
+            targetDateIso?: string;
+            supplierId?: string;
+            items?: Array<{
+              materialId: string;
+              name: string;
+              unit: string;
+              qty: number;
+              unit_cost: number;
+            }>;
+          };
+          const draftItems: DraftPurchaseItem[] = (parsed.items || [])
+            .filter((i) => Number(i.qty) > 0)
+            .map((i) => {
+              const q = roundMoney(Math.max(0.001, Number(i.qty) || 1), 3);
+              const c = roundMoney(Math.max(0, Number(i.unit_cost) || 0), 3);
+              return {
+                _rowKey: generateUuidV4(),
+                name: i.name,
+                unit: i.unit || 'كجم',
+                qty: q,
+                qty_input: String(q),
+                unit_cost: c,
+                unit_cost_input: String(c),
+                line_total: roundMoney(q * c, curDec),
+                linked_material_id: i.materialId || null,
+                linked_product_id: null,
+                update_product_cost: false,
+              };
+            });
+          if (draftItems.length > 0) {
+            setPDate(todayIso);
+            setPSupplierId(parsed.supplierId || suppliers[0]?.id || '');
+            setPCategory(PURCHASE_CATEGORIES[0]);
+            setPVatMode(activeTenant.vat_mode === 'none' ? 'none' : 'exclusive');
+            setPVatRate(String(activeTenant.vat_rate ?? curInfo.defaultVat ?? 15));
+            setPPaidAmt('');
+            setPPayMethod('transfer');
+            setPNotes(
+              `طلب توريد خامات تلقائي لتغطية حجوزات وإنتاج ${parsed.targetDateIso || todayIso}`
+            );
+            setPItems(draftItems);
+            setPurchaseModalOpen(true);
+            setSearchParams({}, { replace: true });
+            return;
+          }
+        }
+      } catch {
+        // Fallback cleanly to clearing param
+      }
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
     if (rawMaterials.length === 0) {
       setSearchParams({}, { replace: true });
       return;
     }
-    const curInfo = getCurrencyInfo(activeTenant.currency_code);
-    const curDec = curInfo.decimals;
     const lowMats = rawMaterials.filter((m) => Number(m.current_stock) <= Number(m.min_threshold));
     const itemsToFill: DraftPurchaseItem[] = (lowMats.length > 0 ? lowMats : rawMaterials.slice(0, 1)).map(
       (m) => {

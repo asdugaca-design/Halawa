@@ -4,6 +4,7 @@ import {
   isIosOrIpadDevice,
   type EscPosArabicMode,
 } from './arabicEscPos';
+import { getTauriBridge, isTauriDesktop } from './tauriBridge';
 import {
   calculateTaxBreakdown,
   formatAmountNumber,
@@ -18,7 +19,9 @@ export type EscPosDriver =
   | 'webbluetooth'
   | 'proxy'
   | 'ipad_airprint'
-  | 'rawbt_url';
+  | 'rawbt_url'
+  | 'tauri_windows'
+  | 'tauri_tcp';
 
 export interface EscPosConfig {
   driver: EscPosDriver;
@@ -28,6 +31,9 @@ export interface EscPosConfig {
   baudRate: number;
   proxyUrl: string;
   bridgeToken?: string;
+  tauriPrinterName?: string;
+  tauriPrinterIp?: string;
+  tauriPrinterPort?: number;
   autoCut: boolean;
   drawerKick: boolean;
   autoPrint: boolean;
@@ -36,13 +42,16 @@ export interface EscPosConfig {
 const ESCPOS_STORAGE_KEY = 'nuzum_escpos_config_v1';
 
 const DEFAULT_ESCPOS_CONFIG: EscPosConfig = {
-  driver: isIosOrIpadDevice() ? 'ipad_airprint' : 'webusb',
+  driver: isTauriDesktop() ? 'tauri_windows' : isIosOrIpadDevice() ? 'ipad_airprint' : 'webusb',
   paperWidth: 80,
   arabicMode: 'raster',
   codepageByte: 22,
   baudRate: 9600,
   proxyUrl: 'http://127.0.0.1:9100/print',
   bridgeToken: '',
+  tauriPrinterName: '',
+  tauriPrinterIp: '192.168.1.100',
+  tauriPrinterPort: 9100,
   autoCut: true,
   drawerKick: true,
   autoPrint: false,
@@ -1137,6 +1146,30 @@ export async function connectEscPosPrinter(
     });
   }
 
+  if (cfg.driver === 'tauri_windows') {
+    if (!isTauriDesktop()) {
+      return {
+        ok: false,
+        error: 'قناة Windows WinSpool الصامتة تعمل داخل تطبيق سطح المكتب (Halawa POS Tauri).',
+      };
+    }
+    const label = `Tauri USB (${cfg.tauriPrinterName || 'الافتراضية'})`;
+    runtimeState.connectedLabel = label;
+    return { ok: true, label };
+  }
+
+  if (cfg.driver === 'tauri_tcp') {
+    if (!isTauriDesktop()) {
+      return {
+        ok: false,
+        error: 'قناة TCP 9100 الأصلية تعمل داخل تطبيق سطح المكتب (Halawa POS Tauri).',
+      };
+    }
+    const label = `Tauri TCP (${cfg.tauriPrinterIp || '192.168.1.100'}:${cfg.tauriPrinterPort || 9100})`;
+    runtimeState.connectedLabel = label;
+    return { ok: true, label };
+  }
+
   if (cfg.driver === 'ipad_airprint') {
     const label = 'iPad / AirPrint جاهز';
     runtimeState.connectedLabel = label;
@@ -1310,6 +1343,32 @@ export async function sendRawEscPosBytes(
   cfg: EscPosConfig = getEscPosConfig()
 ): Promise<{ ok: boolean; error?: string }> {
   try {
+    if (cfg.driver === 'tauri_windows') {
+      if (!isTauriDesktop()) {
+        return {
+          ok: false,
+          error: 'الطباعة الصامتة لـ Windows WinSpool متاحة داخل تطبيق سطح المكتب (Tauri).',
+        };
+      }
+      await getTauriBridge().printRawWindowsPrinter(cfg.tauriPrinterName || '', bytes);
+      return { ok: true };
+    }
+
+    if (cfg.driver === 'tauri_tcp') {
+      if (!isTauriDesktop()) {
+        return {
+          ok: false,
+          error: 'الطباعة المباشرة TCP 9100 بدون وكيل متاحة داخل تطبيق سطح المكتب (Tauri).',
+        };
+      }
+      await getTauriBridge().printRawTcp(
+        cfg.tauriPrinterIp || '192.168.1.100',
+        cfg.tauriPrinterPort || 9100,
+        bytes
+      );
+      return { ok: true };
+    }
+
     if (cfg.driver === 'ipad_airprint') {
       return {
         ok: false,

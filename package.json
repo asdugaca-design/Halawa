@@ -10,10 +10,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "tauri:dev": "npx tauri dev",
+    "tauri:build": "npx tauri build",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",
+    "bwip-js": "^4.11.4",
     "dexie": "^4.0.10",
     "html5-qrcode": "^2.3.9",
     "qrcode": "^1.5.4",

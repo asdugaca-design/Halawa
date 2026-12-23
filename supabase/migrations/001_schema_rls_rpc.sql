@@ -3810,7 +3810,11 @@ DECLARE
     'waiter_calls',
     'kds_tickets',
     'table_tabs',
-    'public_order_status'
+    'public_order_status',
+    'raw_materials',
+    'production_batches',
+    'pre_orders',
+    'shifts'
   ];
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN

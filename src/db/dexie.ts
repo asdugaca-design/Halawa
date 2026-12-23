@@ -46,6 +46,7 @@ import type {
 } from '../contracts/types';
 import { generateUuidV4, hashPin } from '../services/crypto';
 import { toLocalDateIso } from '../services/formatters';
+import { broadcastLocalChange } from '../services/multiTerminalSync';
 
 export interface AppMetaRow {
   key: string;
@@ -393,6 +394,12 @@ export async function writeWithOutbox<T extends object>(params: {
     autoSyncTrigger();
   }
 
+  const recId =
+    typeof (params.record as { id?: unknown })?.id === 'string'
+      ? (params.record as { id: string }).id
+      : null;
+  broadcastLocalChange(params.tenantId, params.entityType, recId);
+
   return clientEventId;
 }
 
@@ -427,6 +434,8 @@ export async function deleteWithOutbox(params: {
   if (!skipOutbox && autoSyncTrigger) {
     autoSyncTrigger();
   }
+
+  broadcastLocalChange(params.tenantId, params.entityType, params.id);
 
   return clientEventId;
 }

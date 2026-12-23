@@ -1,7 +1,18 @@
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
-import type { KdsTicket, Order, QrPendingOrder, TableTab, WaiterCall } from '../contracts/types';
+import type {
+  KdsTicket,
+  Order,
+  PreOrder,
+  ProductionBatch,
+  QrPendingOrder,
+  RawMaterial,
+  Shift,
+  TableTab,
+  WaiterCall,
+} from '../contracts/types';
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { isOfflineLanMode, subscribeLocalLanOpsRealtime } from './localLanBridge';
+import { subscribeLocalBroadcastSync } from './multiTerminalSync';
 import { getSupabaseClient } from './supabaseClient';
 
 export type OpsRealtimeTable =
@@ -9,7 +20,11 @@ export type OpsRealtimeTable =
   | 'kds_tickets'
   | 'waiter_calls'
   | 'orders'
-  | 'table_tabs';
+  | 'table_tabs'
+  | 'raw_materials'
+  | 'production_batches'
+  | 'pre_orders'
+  | 'shifts';
 
 export interface OpsRealtimeEventMeta {
   eventType: 'INSERT' | 'UPDATE' | 'DELETE' | 'REFRESH';
@@ -54,6 +69,10 @@ async function applyRealtimePayloadToDexie(
       else if (table === 'waiter_calls') await db.waiter_calls.delete(oldId);
       else if (table === 'orders') await db.orders.delete(oldId);
       else if (table === 'table_tabs') await db.table_tabs.delete(oldId);
+      else if (table === 'raw_materials') await db.raw_materials.delete(oldId);
+      else if (table === 'production_batches') await db.production_batches.delete(oldId);
+      else if (table === 'pre_orders') await db.pre_orders.delete(oldId);
+      else if (table === 'shifts') await db.shifts.delete(oldId);
       return {
         applied: true,
         meta: {
@@ -97,6 +116,14 @@ async function applyRealtimePayloadToDexie(
       await db.orders.put(row as unknown as Order);
     } else if (table === 'table_tabs') {
       await db.table_tabs.put(row as unknown as TableTab);
+    } else if (table === 'raw_materials') {
+      await db.raw_materials.put(row as unknown as RawMaterial);
+    } else if (table === 'production_batches') {
+      await db.production_batches.put(row as unknown as ProductionBatch);
+    } else if (table === 'pre_orders') {
+      await db.pre_orders.put(row as unknown as PreOrder);
+    } else if (table === 'shifts') {
+      await db.shifts.put(row as unknown as Shift);
     }
 
     return {
@@ -283,6 +310,26 @@ export function subscribeTenantOpsRealtime(params: {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'table_tabs', filter: `tenant_id=eq.${params.tenantId}` },
         handleChange('table_tabs')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'raw_materials', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('raw_materials')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'production_batches', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('production_batches')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pre_orders', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('pre_orders')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shifts', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('shifts')
       );
 
     channel = ch;
@@ -330,6 +377,26 @@ export function subscribeTenantOpsRealtime(params: {
     triggerCatchupRefresh();
   };
 
+  // Same-device offline/online instant cross-tab BroadcastChannel listener
+  const entityToTableMap: Record<string, OpsRealtimeTable> = {
+    order: 'orders',
+    kds_ticket: 'kds_tickets',
+    qr_pending_order: 'qr_pending_orders',
+    waiter_call: 'waiter_calls',
+    table_tab: 'table_tabs',
+    raw_material: 'raw_materials',
+    production_batch: 'production_batches',
+    pre_order: 'pre_orders',
+    shift: 'shifts',
+  };
+  const unsubscribeBroadcast = subscribeLocalBroadcastSync(params.tenantId, (msg) => {
+    if (disposed) return;
+    const mapped = entityToTableMap[msg.entityType];
+    if (mapped) {
+      params.onSyncEvent(mapped, { eventType: 'REFRESH', recordId: msg.recordId });
+    }
+  });
+
   connect();
   // Initial lightweight cloud catch-up on screen mount so pending QR/waiter/KDS rows appear immediately
   triggerCatchupRefresh();
@@ -338,6 +405,7 @@ export function subscribeTenantOpsRealtime(params: {
 
   return () => {
     disposed = true;
+    unsubscribeBroadcast();
     document.removeEventListener('visibilitychange', handleVisibility);
     window.removeEventListener('online', handleOnline);
     disconnect();

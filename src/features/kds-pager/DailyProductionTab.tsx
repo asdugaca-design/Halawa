@@ -23,6 +23,7 @@ import {
 } from '../../services/workshopOps';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
+import { LabelStudioModal } from './LabelStudioModal';
 
 interface DailyProductionTabProps {
   tenant: Tenant;
@@ -98,6 +99,12 @@ export function DailyProductionTab({
   const [batchDate, setBatchDate] = useState(todayIso);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Sticker Label Studio state
+  const [labelTarget, setLabelTarget] = useState<{
+    product?: Product | null;
+    batch?: ProductionBatch | null;
+  } | null>(null);
 
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
   const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
@@ -293,6 +300,13 @@ export function DailyProductionTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLabelTarget({ product: products[0] || null, batch: null })}
+            className="btn btn-secondary btn-sm"
+          >
+            🏷️ طباعة ملصقات العلب
+          </button>
           {reconciliation.rows.length > 0 && (
             <button type="button" onClick={handleExportCsv} className="btn btn-soft btn-sm">
               ⬇️ تصدير المطابقة CSV
@@ -597,26 +611,42 @@ export function DailyProductionTab({
                     </td>
                     {canManage && (
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openConfirm({
-                              title: 'حذف سجل الطبخة',
-                              message: `هل تريد حذف سجل إنتاج "${b.product_name}" (${b.actual_qty} ${b.unit})؟`,
-                              confirmLabel: 'حذف السجل',
-                              danger: true,
-                              onConfirm: async () => {
-                                await deleteProductionBatch(b.id, tenant.id);
-                                showToast('تم حذف سجل الطبخة', 'forest');
-                              },
-                            })
-                          }
-                          className="btn btn-ghost btn-icon-sm text-rose-600"
-                          aria-label={`حذف طبخة ${b.product_name}`}
-                          title="حذف السجل"
-                        >
-                          🗑️
-                        </button>
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLabelTarget({
+                                product: products.find((p) => p.id === b.product_id) || null,
+                                batch: b,
+                              })
+                            }
+                            className="btn btn-soft btn-icon-sm"
+                            aria-label={`طباعة ملصقات علب لطبخة ${b.product_name}`}
+                            title="طباعة ملصقات العلب (Stickers) بتاريخ إنتاج هذه الطبخة"
+                          >
+                            🏷️
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openConfirm({
+                                title: 'حذف سجل الطبخة',
+                                message: `هل تريد حذف سجل إنتاج "${b.product_name}" (${b.actual_qty} ${b.unit})؟`,
+                                confirmLabel: 'حذف السجل',
+                                danger: true,
+                                onConfirm: async () => {
+                                  await deleteProductionBatch(b.id, tenant.id);
+                                  showToast('تم حذف سجل الطبخة', 'forest');
+                                },
+                              })
+                            }
+                            className="btn btn-ghost btn-icon-sm text-rose-600"
+                            aria-label={`حذف طبخة ${b.product_name}`}
+                            title="حذف السجل"
+                          >
+                            🗑️
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -866,6 +896,14 @@ export function DailyProductionTab({
           </div>
         </form>
       </Modal>
+
+      <LabelStudioModal
+        open={Boolean(labelTarget)}
+        onClose={() => setLabelTarget(null)}
+        tenant={tenant}
+        product={labelTarget?.product || null}
+        batch={labelTarget?.batch || null}
+      />
     </div>
   );
 }
