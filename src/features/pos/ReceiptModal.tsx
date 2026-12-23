@@ -12,6 +12,7 @@ import {
   getCurrencyInfo,
   roundMoney,
 } from '../../services/mathEngine';
+import { isAutoPrintPrepEnabled, isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -31,22 +32,26 @@ export function PrintableKitchenTicket({
   order,
   langMode = 'both',
   elementId = 'printable-kitchen-ticket',
+  prepLabelAr = 'تذكرة تحضير الطلب',
+  prepLabelEn = 'ORDER PREP TICKET',
 }: {
   order: Order | null;
   langMode?: DisplayLangMode;
   elementId?: string;
+  prepLabelAr?: string;
+  prepLabelEn?: string;
 }) {
   if (!order) return null;
   const typeText =
     order.order_type === 'dine_in'
       ? `${uiLabel('محلي — طاولة', 'Dine-In — Table', langMode)} ${order.table_number || '1'}`
-      : uiLabel('سفري / استلام', 'Takeaway / Pickup', langMode);
+      : uiLabel('استلام مباشر / سفري', 'Direct Pickup / Takeaway', langMode);
 
   return (
     <div id={elementId} className="hidden print:block text-gray-900 bg-white p-3 text-right">
       <div className="text-center border-b-2 border-gray-900 pb-2 mb-2">
         <div className="text-xs font-extrabold">
-          👨‍🍳 {uiLabel('تذكرة تحضير المطبخ', 'KITCHEN ORDER TICKET', langMode)}
+          📋 {uiLabel(prepLabelAr, prepLabelEn, langMode)}
         </div>
         <div className="text-2xl font-black tracking-wide my-0.5">
           {order.pager_number || order.invoice_number}
@@ -371,8 +376,29 @@ export function ReceiptModal({
           </div>
         </div>
 
-        {/* Printable Offscreen KOT */}
-        <PrintableKitchenTicket order={order} langMode={tenant.kds_lang_mode || langMode} />
+        {/* Printable Offscreen Prep/Kitchen Ticket */}
+        <PrintableKitchenTicket
+          order={order}
+          langMode={tenant.kds_lang_mode || langMode}
+          prepLabelAr={isSweetsOrBakeryBusiness(tenant) ? 'تذكرة تحضير الطلب' : 'تذكرة تحضير المطبخ'}
+          prepLabelEn={isSweetsOrBakeryBusiness(tenant) ? 'ORDER PREP TICKET' : 'KITCHEN ORDER TICKET'}
+        />
+
+        {/* Dual Print Prompt when autoPrintPrepTicket is enabled */}
+        {isAutoPrintPrepEnabled(tenant) && (
+          <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-extrabold text-amber-950">
+              📋 وضع الطباعة المزدوجة مفعّل (فاتورة عميل + تذكرة تحضير)
+            </span>
+            <button
+              type="button"
+              onClick={() => triggerElementPrint('printable-kitchen-ticket', paperWidth)}
+              className="btn btn-accent btn-sm !h-7 shrink-0"
+            >
+              🖨️ اطبع التحضير
+            </button>
+          </div>
+        )}
 
         {/* Footer Actions */}
         <div className="space-y-2 pt-1">
@@ -422,8 +448,8 @@ export function ReceiptModal({
               onClick={() => triggerElementPrint('printable-kitchen-ticket', paperWidth)}
               className="btn btn-secondary btn-sm h-9"
             >
-              <span>👨‍🍳</span>
-              <span>المطبخ</span>
+              <span>{isSweetsOrBakeryBusiness(tenant) ? '🧁' : '👨‍🍳'}</span>
+              <span>{isSweetsOrBakeryBusiness(tenant) ? 'تذكرة التحضير' : 'المطبخ'}</span>
             </button>
             <button
               type="button"

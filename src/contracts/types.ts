@@ -44,6 +44,10 @@ export interface MenuDesignConfig {
   showStoriesBar: boolean;
   showActiveCouponsInMenu: boolean;
   showSoldOutItems: boolean;
+  /** Hides dine-in tables, open table tabs, and waiter calls across POS & public menu (e.g. sweets shops/bakeries) */
+  disableTables?: boolean;
+  /** Prompts/highlights dual customer + preparation ticket printing on checkout */
+  autoPrintPrepTicket?: boolean;
   wifiInfo: string;
   workingHours: string;
   instagramHandle: string;
@@ -727,6 +731,8 @@ export function getDefaultMenuDesignConfig(primary = '#1E4D3B', accent = '#D9770
     showStoriesBar: true,
     showActiveCouponsInMenu: true,
     showSoldOutItems: false,
+    disableTables: false,
+    autoPrintPrepTicket: false,
     wifiInfo: '',
     workingHours: '',
     instagramHandle: '',

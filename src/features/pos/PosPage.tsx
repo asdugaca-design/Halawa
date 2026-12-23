@@ -37,6 +37,11 @@ import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
 import { subscribeTenantOpsRealtime } from '../../services/realtime';
 import { playPagerChime } from '../../services/sound';
 import {
+  isAutoPrintPrepEnabled,
+  isSweetsOrBakeryBusiness,
+  isTablesDisabledForTenant,
+} from '../../services/sweetsMode';
+import {
   computeTableTabSubtotal,
   computeUnsentDeltaItems,
   normalizeTableNumber,
@@ -403,8 +408,24 @@ export function PosPage() {
     });
   }, [products, selectedCatId, popularProductIds, debouncedQuery]);
 
+  const tablesDisabled = isTablesDisabledForTenant(activeTenant);
+  const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
+  const autoPrintPrep = isAutoPrintPrepEnabled(activeTenant);
+
+  // Enforce takeaway/direct counter mode when tenant has tables disabled (e.g. sweets shop)
+  useEffect(() => {
+    if (tablesDisabled && orderType === 'dine_in' && !activeTableTabId) {
+      setOrderType('takeaway');
+    }
+  }, [tablesDisabled, orderType, activeTableTabId, setOrderType]);
+
   const readyTickets = useMemo(
     () => kdsTickets.filter((k) => k.status === 'ready'),
+    [kdsTickets]
+  );
+
+  const inProgressPrepTickets = useMemo(
+    () => kdsTickets.filter((k) => k.status === 'pending' || k.status === 'preparing'),
     [kdsTickets]
   );
 
@@ -1148,17 +1169,19 @@ export function PosPage() {
                 <span>طباعة KOT</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setTablePickerOpen(true)}
-              className={`btn btn-sm ${
-                tableTabs.length > 0 ? 'btn-soft border-forest/40 text-forest' : 'btn-ghost'
-              }`}
-              title="خريطة الطاولات والحسابات المفتوحة (الدفع بعد الأكل)"
-            >
-              <span>🍽️</span>
-              <span>طاولات ({tableTabs.length})</span>
-            </button>
+            {(!tablesDisabled || tableTabs.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setTablePickerOpen(true)}
+                className={`btn btn-sm ${
+                  tableTabs.length > 0 ? 'btn-soft border-forest/40 text-forest' : 'btn-ghost'
+                }`}
+                title="خريطة الطاولات والحسابات المفتوحة (الدفع بعد الأكل)"
+              >
+                <span>🍽️</span>
+                <span>طاولات ({tableTabs.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setHeldModalOpen(true)}
@@ -1402,8 +1425,8 @@ export function PosPage() {
         </div>
       )}
 
-      {/* Conditional Waiter Calls Strip (Hidden when 0) */}
-      {waiterCalls.length > 0 && (
+      {/* Conditional Waiter Calls Strip (Hidden when 0 or when tables are disabled) */}
+      {!tablesDisabled && waiterCalls.length > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-blue-900">
             🔔 نداءات الطاولات المفتوحة ({waiterCalls.length}):
@@ -1460,11 +1483,55 @@ export function PosPage() {
         </div>
       )}
 
+      {/* Conditional Active Prep Queue Strip in POS (lets cashiers manage prep without a 2nd screen) */}
+      {(isSweetsShop || autoPrintPrep) && inProgressPrepTickets.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-extrabold text-amber-950">
+            🧁 طلبات بانتظار / قيد التحضير ({inProgressPrepTickets.length}):
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {inProgressPrepTickets.slice(0, 6).map((tk) => (
+              <div
+                key={tk.id}
+                className="bg-white border border-amber-200 rounded-xl px-2.5 py-1 flex items-center gap-1.5 text-xs"
+              >
+                <span className="font-mono font-extrabold text-forest">
+                  #{tk.pager_number || tk.invoice_number}
+                </span>
+                <span className="text-[11px] font-bold text-gray-600">
+                  {tk.status === 'pending' ? 'جديد' : 'قيد التحضير'} ({(tk.items || []).reduce((s, i) => s + i.qty, 0)})
+                </span>
+                {tk.status === 'pending' ? (
+                  <button
+                    type="button"
+                    onClick={() => void advanceKdsTicketStatus(tk.id, 'preparing')}
+                    className="btn btn-secondary btn-sm !h-7 !px-2 text-[11px]"
+                  >
+                    🔥 بدء
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await advanceKdsTicketStatus(tk.id, 'ready');
+                    playPagerChime(activeTenant.sound_enabled ?? true);
+                    showToast(`🔔 الطلب #${tk.pager_number || tk.invoice_number} جاهز للاستلام`, 'forest');
+                  }}
+                  className="btn btn-accent btn-sm !h-7 !px-2 text-[11px]"
+                >
+                  🔔 جاهز
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Conditional Ready Pager Delivery Strip (Hidden when 0) */}
       {readyTickets.length > 0 && (
         <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-emerald-950">
-            📟 طلبات جاهزة للاستلام من المطبخ ({readyTickets.length}):
+            📟 {isSweetsShop ? 'طلبات جاهزة للاستلام' : 'طلبات جاهزة للاستلام من المطبخ'} ({readyTickets.length}):
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {readyTickets.map((tk) => {
@@ -1751,35 +1818,42 @@ export function PosPage() {
         <div className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-gray-200 p-3.5 space-y-3 lg:sticky lg:top-20">
           {/* Order Type & Table Picker Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
-            <div className="segmented-group">
-              <button
-                type="button"
-                onClick={() => setOrderType('dine_in')}
-                className={`segmented-item !h-8 !px-2.5 ${
-                  orderType === 'dine_in' ? 'is-active' : ''
-                }`}
-              >
-                🍽️ محلي
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeTableTab) {
-                    showToast('🍽️ أغلق معاينة حساب الطاولة المفتوح أولاً لبدء طلب سفري جديد', 'amber');
-                    return;
-                  }
-                  setOrderType('takeaway');
-                }}
-                className={`segmented-item !h-8 !px-2.5 ${
-                  orderType === 'takeaway' ? 'is-active' : ''
-                }`}
-              >
-                🛍️ سفري
-              </button>
-            </div>
+            {tablesDisabled && !activeTableTab ? (
+              <div className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-forest-soft border border-forest/20 text-xs font-extrabold text-forest">
+                <span>🛍️</span>
+                <span>بيع مباشر / استلام من المحل</span>
+              </div>
+            ) : (
+              <div className="segmented-group">
+                <button
+                  type="button"
+                  onClick={() => setOrderType('dine_in')}
+                  className={`segmented-item !h-8 !px-2.5 ${
+                    orderType === 'dine_in' ? 'is-active' : ''
+                  }`}
+                >
+                  🍽️ محلي
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTableTab) {
+                      showToast('🍽️ أغلق معاينة حساب الطاولة المفتوح أولاً لبدء طلب سفري جديد', 'amber');
+                      return;
+                    }
+                    setOrderType('takeaway');
+                  }}
+                  className={`segmented-item !h-8 !px-2.5 ${
+                    orderType === 'takeaway' ? 'is-active' : ''
+                  }`}
+                >
+                  🛍️ سفري
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center gap-1.5">
-              {orderType === 'dine_in' && (
+              {!tablesDisabled && orderType === 'dine_in' && (
                 <button
                   type="button"
                   onClick={() => setTablePickerOpen(true)}

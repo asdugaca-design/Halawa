@@ -39,6 +39,7 @@ import {
   publishActiveTenantMenuToLan,
   syncHostOpsToLan,
 } from '../../services/localLanBridge';
+import { isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
 import { CommandPaletteModal } from './CommandPaletteModal';
 
 const AiAssistantModal = lazy(() =>
@@ -455,11 +456,16 @@ export function AppLayout() {
     isSuperAdmin ||
     hasStaffPermission(activeStaff, 'canManageCatalog') ||
     hasStaffPermission(activeStaff, 'canManagePurchases');
+  const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
   const accessiblePrimaryTabs = PRIMARY_TABS.filter((tab) =>
     canStaffAccessSection(tab.section, isSuperAdmin, activeStaff)
   ).map((tab) =>
-    tab.section === 'kds' && !canManageInventory
-      ? { ...tab, label: 'شاشة المطبخ (KDS)' }
+    tab.section === 'kds'
+      ? !canManageInventory
+        ? { ...tab, icon: isSweetsShop ? '🧁' : tab.icon, label: isSweetsShop ? 'شاشة التحضير' : 'شاشة المطبخ (KDS)' }
+        : isSweetsShop
+          ? { ...tab, icon: '🧁', label: 'التحضير والمخزون' }
+          : tab
       : tab
   );
 

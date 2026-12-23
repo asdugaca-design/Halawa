@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Modal, PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE, ZATCA_GENESIS_PIH } from '../../contracts/constants';
 import type { CreditNote, Order, SyncOutboxItem, Tenant } from '../../contracts/types';
@@ -32,7 +32,14 @@ import {
   saveRuntimeSupabaseConfig,
   testSupabaseHealth,
 } from '../../services/supabaseClient';
+import {
+  exportTenantBackupJson,
+  parseTenantBackupJson,
+  restoreTenantBackupBundle,
+} from '../../services/tenantBackup';
 import { isProductionCloudSaasMode, useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -90,6 +97,8 @@ export function CloudZatcaPage() {
 
   const [tab, setTab] = useState<PageTab>(() => (hasCloudZatca ? 'sync' : 'escpos'));
   const [retryingFailed, setRetryingFailed] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if ((tab === 'sync' || tab === 'zatca') && !hasCloudZatca && hasEscPos) {
@@ -1093,6 +1102,66 @@ export function CloudZatcaPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const handleExportOwnerBackup = async () => {
+    if (!activeTenant || backupBusy) return;
+    if (!canEditTenantZatca) {
+      showToast('🔒 تنزيل النسخة الاحتياطية الكاملة متاح للمالك فقط', 'amber');
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      await exportTenantBackupJson(activeTenant);
+      showToast('🛡️ تم تحميل النسخة الاحتياطية الكاملة للمنشأة (JSON) بنجاح', 'forest');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تصدير النسخة الاحتياطية', 'rose');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportOwnerBackupFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeTenant || !canEditTenantZatca) return;
+    try {
+      const rawText = await file.text();
+      const parsed = parseTenantBackupJson(rawText);
+      if (!parsed.ok || !parsed.bundle) {
+        showToast(parsed.error || 'ملف النسخة الاحتياطية غير صالح', 'rose');
+        return;
+      }
+      const b = parsed.bundle;
+      openConfirm({
+        title: 'استعادة النسخة الاحتياطية للمنشأة',
+        message: `سيتم استعادة بيانات «${b.tenant?.name_ar || activeTenant.name_ar}» بتاريخ ${formatDateTime(
+          b.exportedAt
+        )}: ${b.products.length} صنف، ${b.raw_materials.length} مادة خام، ${b.orders.length} فاتورة، ${b.customers.length} عميل، ${b.purchases.length} مشتريات. هل تريد المتابعة؟`,
+        confirmLabel: '⬆️ تأكيد الاستعادة الآن',
+        danger: true,
+        onConfirm: async () => {
+          setBackupBusy(true);
+          try {
+            await restoreTenantBackupBundle(activeTenant, b);
+            await reloadPlanMatrixAndTenants();
+            await useCatalogStore.getState().loadCatalog(activeTenant.id, activeBranch?.id ?? null);
+            await loadOps(activeTenant.id, activeBranch?.id ?? null);
+            await useFinanceStore.getState().loadFinance(activeTenant.id, activeBranch?.id ?? null);
+            await loadOutboxRows(activeTenant.id);
+            await loadAllTenantZatcaDocs(activeTenant.id);
+            await refreshStats();
+            showToast('✅ تم استعادة النسخة الاحتياطية بنجاح بالكامل', 'forest');
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'تعذر استعادة النسخة الاحتياطية', 'rose');
+          } finally {
+            setBackupBusy(false);
+          }
+        },
+      });
+    } catch {
+      showToast('❌ تعذر قراءة ملف النسخة الاحتياطية', 'rose');
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -1148,6 +1217,51 @@ export function CloudZatcaPage() {
           </button>
         </div>
       </div>
+
+      {/* Owner Data Protection & Instant Backup Card (Always visible to Owner/Super Admin) */}
+      {canEditTenantZatca && (
+        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <h2 className="font-extrabold text-sm sm:text-base text-emerald-950 flex items-center gap-2">
+              <span>🛡️</span>
+              <span>حفظ البيانات والنسخ الاحتياطي الآمن (Backup &amp; Restore)</span>
+            </h2>
+            <p className="text-xs text-emerald-900 font-semibold leading-relaxed">
+              جميع الفواتير والأصناف والوصفات والمخزون والعملاء محفوظة لحظياً على جهازك وفي السحابة (Supabase). يمكنك تنزيل نسخة احتياطية كاملة بضغطة زر والاحتفاظ بها في أي وقت.
+            </p>
+            <p className="text-[11px] text-emerald-800 font-bold">
+              ☁️ آخر مزامنة سحابية: <strong>{lastSyncedAt ? formatDateTime(lastSyncedAt) : 'محلي — اضغط مزامنة الآن'}</strong>
+              {' • '}
+              🧾 الفواتير المحفوظة: <strong>{allTenantOrders.length}</strong>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleImportOwnerBackupFile(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => void handleExportOwnerBackup()}
+              className="btn btn-primary btn-sm"
+            >
+              {backupBusy ? '⏳ جاري...' : '⬇️ تحميل نسخة احتياطية كاملة (JSON)'}
+            </button>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => backupFileInputRef.current?.click()}
+              className="btn btn-secondary btn-sm"
+            >
+              ⬆️ استعادة نسخة
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ==================== TAB 1: SUPABASE SYNC ==================== */}
       {tab === 'sync' && hasCloudZatca && (
@@ -1724,6 +1838,13 @@ export function CloudZatcaPage() {
               </span>
             </div>
 
+            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-950 space-y-1">
+              <p className="font-extrabold">📱 ملاحظة مهمة لتشغيل الطابعة مع الآيباد (iPad):</p>
+              <p className="text-[11px] text-blue-900 leading-relaxed">
+                متصفح Safari على الآيباد لا يدعم قنوات WebUSB أو WebSerial. لتشغيل سلس مع الآيباد ننصح بـ <strong>طابعة حرارية شبكية 80mm (Wi-Fi / LAN تدعم AirPrint)</strong> للطباعة مباشرة من زر «طباعة الفاتورة»، أو ربطها عبر <strong>وكيل الشبكة المحلي (TCP 9100)</strong>.
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="escpos-driver" className="block text-xs font-bold text-gray-700 mb-1">قناة الطباعة المباشرة</label>
@@ -1752,6 +1873,13 @@ export function CloudZatcaPage() {
                   <option value="58">58 ملم (32 حرفاً - مدمج)</option>
                 </select>
               </div>
+            </div>
+
+            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-950 space-y-1">
+              <p className="font-extrabold">📱 ملاحظة مهمة لتشغيل الطابعة مع الآيباد (iPad):</p>
+              <p className="text-[11px] text-blue-900 leading-relaxed">
+                متصفح Safari على الآيباد لا يدعم قنوات WebUSB أو WebSerial. لتشغيل سلس مع الآيباد ننصح بـ <strong>طابعة حرارية شبكية 80mm (Wi-Fi / LAN تدعم AirPrint)</strong> للطباعة مباشرة من زر «طباعة الفاتورة»، أو ربطها عبر <strong>وكيل الشبكة المحلي (TCP 9100)</strong>.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

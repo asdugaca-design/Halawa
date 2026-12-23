@@ -241,6 +241,9 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
           return;
         }
         setBundle(res);
+        if (res.tenant.menu_design?.disableTables) {
+          setTableNumber('سفري');
+        }
         const matchedBranch = branchParam
           ? res.branches.find((b) => b.id === branchParam)
           : null;
@@ -1238,7 +1241,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   💳 {uiLabel('بطاقة الولاء', 'Loyalty Pass', langMode)}
                 </button>
               )}
-              {!isCatalogOnly && md.showWaiterButton && (
+              {!isCatalogOnly && md.showWaiterButton && !md.disableTables && (
                 <button
                   type="button"
                   onClick={() => setWaiterModalOpen(true)}
@@ -2107,25 +2110,34 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
           )}
 
           <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label htmlFor="pub-cart-table-sel" className="font-bold text-gray-700 block mb-1">رقم الطاولة:</label>
-              <select
-                id="pub-cart-table-sel"
-                value={tableNumber}
-                onChange={(e) => setTableNumber(e.target.value)}
-                className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
-              >
-                {hasCustomTableOption && (
-                  <option value={tableNumber}>طاولة {tableNumber}</option>
-                )}
-                {safeTableOptions.map((t) => (
-                  <option key={t} value={t}>
-                    طاولة {t}
-                  </option>
-                ))}
-                <option value="سفري">طلب سفري / استلام</option>
-              </select>
-            </div>
+            {md.disableTables ? (
+              <div>
+                <span className="font-bold text-gray-700 block mb-1">نوع الاستلام:</span>
+                <div className="h-9 px-2.5 bg-forest-soft border border-forest/20 rounded-xl font-extrabold text-forest flex items-center text-xs">
+                  🛍️ استلام مباشر من المحل
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="pub-cart-table-sel" className="font-bold text-gray-700 block mb-1">رقم الطاولة:</label>
+                <select
+                  id="pub-cart-table-sel"
+                  value={tableNumber}
+                  onChange={(e) => setTableNumber(e.target.value)}
+                  className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+                >
+                  {hasCustomTableOption && (
+                    <option value={tableNumber}>طاولة {tableNumber}</option>
+                  )}
+                  {safeTableOptions.map((t) => (
+                    <option key={t} value={t}>
+                      طاولة {t}
+                    </option>
+                  ))}
+                  <option value="سفري">طلب سفري / استلام</option>
+                </select>
+              </div>
+            )}
             <div>
               <label htmlFor="pub-cart-phone-inp" className="font-bold text-gray-700 block mb-1">رقم الجوال (اختياري):</label>
               <input
@@ -2151,10 +2163,10 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
             />
             <input
               type="text"
-              aria-label="ملاحظة للمطبخ"
+              aria-label={md.disableTables ? 'ملاحظة للتحضير والتغليف' : 'ملاحظة للمطبخ'}
               value={orderNotes}
               onChange={(e) => setOrderNotes(e.target.value)}
-              placeholder="ملاحظة للمطبخ..."
+              placeholder={md.disableTables ? 'ملاحظة للتحضير / التغليف...' : 'ملاحظة للمطبخ...'}
               className="h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
             />
           </div>

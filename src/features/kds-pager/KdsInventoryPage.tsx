@@ -25,6 +25,10 @@ import {
 } from '../../services/mathEngine';
 import { subscribeTenantOpsRealtime } from '../../services/realtime';
 import { playPagerChime } from '../../services/sound';
+import {
+  isSweetsOrBakeryBusiness,
+  SWEETS_RAW_MATERIAL_CATEGORIES,
+} from '../../services/sweetsMode';
 import { parseTableTabRoundFromInvoice } from '../../services/tableTabHelpers';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
@@ -308,7 +312,9 @@ export function KdsInventoryPage() {
       setMatCost(String(mat.unit_cost));
     } else {
       setMatName('');
-      setMatCategory('لحوم ودواجن');
+      setMatCategory(
+        isSweetsOrBakeryBusiness(activeTenant) ? 'دقيق ومخبوزات' : 'لحوم ودواجن'
+      );
       setMatUnit('كجم');
       setMatStock('0');
       setMatMin('5');
@@ -1338,7 +1344,11 @@ export function KdsInventoryPage() {
               required
               value={matName}
               onChange={(e) => setMatName(e.target.value)}
-              placeholder="مثال: لحم أنجوس طازج"
+              placeholder={
+                isSweetsOrBakeryBusiness(activeTenant)
+                  ? 'مثال: دقيق فاخر / جبن كيري / فستق حلبي'
+                  : 'مثال: لحم أنجوس طازج'
+              }
               className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
             />
           </div>
@@ -1348,22 +1358,38 @@ export function KdsInventoryPage() {
               <input
                 id="kds-mat-cat"
                 type="text"
+                list="kds-mat-cat-options"
                 value={matCategory}
                 onChange={(e) => setMatCategory(e.target.value)}
                 className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               />
+              <datalist id="kds-mat-cat-options">
+                {SWEETS_RAW_MATERIAL_CATEGORIES.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
             <div>
               <label htmlFor="kds-mat-unit" className="font-bold text-gray-700 block mb-1">الوحدة *</label>
               <input
                 id="kds-mat-unit"
                 type="text"
+                list="kds-mat-unit-options"
                 required
                 value={matUnit}
                 onChange={(e) => setMatUnit(e.target.value)}
-                placeholder="كجم / لتر / حبة"
+                placeholder="كجم / جم / لتر / علبة"
                 className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               />
+              <datalist id="kds-mat-unit-options">
+                <option value="كجم" />
+                <option value="جم" />
+                <option value="لتر" />
+                <option value="مل" />
+                <option value="علبة" />
+                <option value="حبة" />
+                <option value="كرتون" />
+              </datalist>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2">

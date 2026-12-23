@@ -13,6 +13,7 @@ import { db, writeWithOutbox } from '../../db/dexie';
 import { getActiveTenantLimits, hasSubscriptionFeature } from '../../services/entitlements';
 import { deleteTenantAssetImage, uploadTenantAssetImage } from '../../services/imageCompressor';
 import { calculateTaxBreakdown, formatMoney, generateZatcaTlvBase64 } from '../../services/mathEngine';
+import { seedSweetsStarterCatalog } from '../../services/sweetsMode';
 import { applyBrandTheme } from '../../services/theme';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
@@ -74,6 +75,9 @@ export function SaasHubPage() {
   const [vatMode, setVatMode] = useState<VatMode>('exclusive');
   const [vatRate, setVatRate] = useState('15');
   const [tableCount, setTableCount] = useState('12');
+  const [disableTables, setDisableTables] = useState(false);
+  const [autoPrintPrepTicket, setAutoPrintPrepTicket] = useState(false);
+  const [seedingSweets, setSeedingSweets] = useState(false);
   const [footerNote, setFooterNote] = useState('');
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [savingBrand, setSavingBrand] = useState(false);
@@ -122,6 +126,8 @@ export function SaasHubPage() {
     setVatMode(activeTenant.vat_mode || 'exclusive');
     setVatRate(String(activeTenant.vat_rate ?? 15));
     setTableCount(String(activeTenant.table_count ?? 12));
+    setDisableTables(Boolean(activeTenant.menu_design?.disableTables));
+    setAutoPrintPrepTicket(Boolean(activeTenant.menu_design?.autoPrintPrepTicket));
     setFooterNote(activeTenant.footer_note || '');
     void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
     // Reset form only when switching tenant/branch — never wipe unsaved edits on background updated_at changes
@@ -255,6 +261,12 @@ export function SaasHubPage() {
         1,
         Math.min(200, Math.floor(Number.isFinite(Number(tableCount)) ? Number(tableCount) : 12))
       );
+      const nextMenuDesign = {
+        ...freshTenant.menu_design,
+        disableTables,
+        autoPrintPrepTicket,
+        showWaiterButton: disableTables ? false : freshTenant.menu_design.showWaiterButton,
+      };
       const brandPatch = {
         name_ar: nameAr.trim() || freshTenant.name_ar,
         name_en: nameEn.trim() || freshTenant.name_en,
@@ -272,6 +284,7 @@ export function SaasHubPage() {
         vat_mode: vatMode,
         vat_rate: safeVat,
         table_count: safeTables,
+        menu_design: nextMenuDesign,
         footer_note: footerNote.trim(),
         updated_at: nowIso,
       };
@@ -554,7 +567,13 @@ export function SaasHubPage() {
                 <select
                   id="hub-biz-type"
                   value={businessType}
-                  onChange={(e) => setBusinessType(e.target.value)}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setBusinessType(nextType);
+                    if (/حلوي|مخبز|تجزئة|بقالة/.test(nextType)) {
+                      setDisableTables(true);
+                    }
+                  }}
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
                 >
                   {BUSINESS_TYPES.map((t) => (
@@ -640,18 +659,108 @@ export function SaasHubPage() {
                 />
               </div>
               <div>
-                <label htmlFor="hub-tables" className="font-bold text-gray-700 block mb-1">عدد الطاولات</label>
+                <label htmlFor="hub-tables" className="font-bold text-gray-700 block mb-1">
+                  عدد الطاولات {disableTables && <span className="text-[10px] text-amber-700">(معطّل)</span>}
+                </label>
                 <input
                   id="hub-tables"
                   type="number"
                   min="1"
                   max="200"
                   dir="ltr"
+                  disabled={disableTables}
                   value={tableCount}
                   onChange={(e) => setTableCount(e.target.value)}
-                  className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold"
+                  className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold disabled:opacity-50"
                 />
               </div>
+            </div>
+
+            {/* Sweets Shop / Direct Counter Operation Mode Toggles */}
+            <div className="rounded-2xl bg-forest-soft/50 border border-forest/20 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-extrabold text-forest text-xs">
+                    🧁 وضع التشغيل (محل حلويات / بيع مباشر)
+                  </p>
+                  <p className="text-[11px] text-gray-600">
+                    خصّص شاشة الكاشير ومنيو الزبون لطبيعة نشاطك بضغطة زر
+                  </p>
+                </div>
+                {canEditBrand && activeBranch && (
+                  <button
+                    type="button"
+                    disabled={seedingSweets}
+                    onClick={() => {
+                      openConfirm({
+                        title: 'تحميل نموذج أصناف ومواد خام محل حلويات؟',
+                        message:
+                          'سيتم إضافة أصناف حلويات (كنافة، بسبوسة، بقلاوة، بوكس كرواسون، تشيز كيك) ومواد خام ووصفات بالجرام دون حذف أي بيانات موجودة حالياً.',
+                        confirmLabel: '🍰 تحميل النموذج الآن',
+                        onConfirm: async () => {
+                          setSeedingSweets(true);
+                          try {
+                            const res = await seedSweetsStarterCatalog({
+                              tenantId: activeTenant.id,
+                              branchId: activeBranch.id,
+                            });
+                            await loadCatalog(activeTenant.id, activeBranch.id);
+                            await refreshStats();
+                            showToast(
+                              `🍰 تمت إضافة ${res.productsAdded} صنف و${res.materialsAdded} مادة خام و${res.recipesAdded} وصفة حلويات بنجاح`,
+                              'forest'
+                            );
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : 'تعذر تحميل نموذج الحلويات',
+                              'rose'
+                            );
+                          } finally {
+                            setSeedingSweets(false);
+                          }
+                        },
+                      });
+                    }}
+                    className="btn btn-secondary btn-sm !h-8"
+                  >
+                    {seedingSweets ? '⏳ جاري التحميل...' : '🍰 تحميل نموذج أصناف حلويات'}
+                  </button>
+                )}
+              </div>
+
+              <label className="flex items-start gap-2.5 cursor-pointer bg-white rounded-xl p-2.5 border border-gray-200">
+                <input
+                  type="checkbox"
+                  checked={disableTables}
+                  onChange={(e) => setDisableTables(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 accent-forest rounded shrink-0"
+                />
+                <div className="text-xs leading-snug">
+                  <span className="font-extrabold text-gray-900 block">
+                    إخفاء الطاولات وقسم «المحلي» (وضع محل حلويات / استلام مباشر)
+                  </span>
+                  <span className="text-[11px] text-gray-500">
+                    يُزيل خيارات الطاولات ونداء النادل من الكاشير ومنيو الزبون ليكون البيع أسرع وأبسط على الآيباد.
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer bg-white rounded-xl p-2.5 border border-gray-200">
+                <input
+                  type="checkbox"
+                  checked={autoPrintPrepTicket}
+                  onChange={(e) => setAutoPrintPrepTicket(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 accent-forest rounded shrink-0"
+                />
+                <div className="text-xs leading-snug">
+                  <span className="font-extrabold text-gray-900 block">
+                    تفعيل طباعة «تذكرة التحضير» بجانب فاتورة العميل
+                  </span>
+                  <span className="text-[11px] text-gray-500">
+                    يبرز طباعة فاتورة التحضير مباشرة بعد كل عملية بيع (مثالي للمحلات بدون شاشة منفصلة لفريق التحضير).
+                  </span>
+                </div>
+              </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
