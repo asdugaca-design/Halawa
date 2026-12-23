@@ -7,11 +7,13 @@
 ## 1) تجهيز قاعدة بيانات Supabase
 
 1. أنشئ مشروعاً جديداً على [Supabase](https://supabase.com).
-2. من لوحة **SQL Editor** نفّذ ملفات الترحيل بالترتيب (آمنة تماماً لإعادة التشغيل عند أي تحديث):
-   - `supabase/migrations/001_schema_rls_rpc.sql` (يشمل جميع الجداول الأساسية، الفهارس، سياسات RLS، دوال RPC الذرية، التسجيل الذاتي `/signup`، Realtime، حاوية الصور `tenant-assets`، ومصفوفة الباقات `plan_matrix`).
-   - `supabase/migrations/002_wholesale_credit_accounts.sql` (أسعار الجملة، البيع بالآجل، حدود الائتمان، وجدول تحصيلات العملاء `customer_payments` مع سياسات RLS وتحديث `process_pos_sale`).
-   - `supabase/migrations/003_expenses_cost_type.sql` (تصنيف المصروفات `ثابت / متغير` لحساب نقطة التعادل اليومية والشهرية وقائمة الأرباح والخسائر الشهرية P&L).
-   - `supabase/migrations/004_ai_feature_flag.sql` (ربط صلاحية المساعد الذكي وماسح فواتير المشتريات `aiAssistant` بأعلى باقة `enterprise` مع إمكانية التفعيل لكل عميل عبر `feature_overrides`).
+2. من لوحة **SQL Editor** انسخ ونفّذ **الملف الموحد الواحد فقط**:
+   - `supabase/migrations/001_schema_rls_rpc.sql`
+   - هذا الملف شامل لكل شيء في النظام (**آمن تماماً لإعادة التشغيل في أي وقت** سواء لمشروع جديد أو لتحديث قاعدة بيانات قائمة):
+     - جميع الجداول الأساسية والفهارس وسياسات العزل RLS ودوال RPC الذرية والتسجيل الذاتي `/signup` وRealtime وحاوية الصور `tenant-assets`.
+     - أسعار الجملة، البيع بالآجل، حدود الائتمان، وجدول تحصيلات العملاء `customer_payments` مع تحديث `process_pos_sale` وصلاحية `canSellCredit`.
+     - تصنيف المصروفات (`ثابت / متغير`) لحساب نقطة التعادل اليومية والشهرية وقائمة الأرباح والخسائر الشهرية P&L.
+     - مصفوفة الباقات `plan_matrix` مع ربط صلاحية المساعد الذكي وماسح فواتير المشتريات (`aiAssistant`) بأعلى باقة `enterprise` مع إمكانية التفعيل لكل عميل عبر `feature_overrides`.
 3. فعّل **Realtime** من Database → Replication للجداول التشغيلية:
    - `orders`, `kds_tickets`, `qr_pending_orders`, `waiter_calls`, `public_order_status`, `table_tabs`
 4. من **Connect** أو **Project Settings → API** انسخ:

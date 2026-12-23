@@ -1,6 +1,16 @@
 -- ============================================================================
--- حلويات POS SaaS — Production Multi-Tenant Schema, RLS & Atomic RPC Migration
+-- حلويات POS SaaS — SINGLE UNIFIED Multi-Tenant Schema, RLS & Atomic RPC Script
 -- ============================================================================
+-- How to run in Supabase SQL Editor:
+--   Copy & run THIS SINGLE FILE ONLY — 100% idempotent & safe to re-run on
+--   both brand-new and existing Supabase databases after every update.
+--
+-- Includes:
+--   • Core POS, Inventory/BOM, Shifts, ZATCA, QR Menu, KDS, Table Tabs, Storage
+--   • Wholesale pricing, Credit sales, Limits & Customer Payments (AR ledger)
+--   • Fixed vs Variable Expenses (Break-Even & Monthly P&L classification)
+--   • Subscription Plan Matrix with Enterprise AI Assistant & Vision OCR gate
+--
 -- Security & Performance Principles:
 -- 1. Zero USING (true) on internal/operational tables.
 -- 2. Private schema SECURITY DEFINER helpers prevent RLS infinite recursion.
@@ -154,6 +164,9 @@ CREATE TABLE IF NOT EXISTS public.products (
   available boolean NOT NULL DEFAULT true,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Idempotent column upgrade for pre-existing databases (wholesale pricing)
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS wholesale_price numeric(12, 3) CHECK (wholesale_price IS NULL OR wholesale_price >= 0);
 CREATE INDEX IF NOT EXISTS products_tenant_id_idx ON public.products (tenant_id);
 CREATE INDEX IF NOT EXISTS products_category_id_idx ON public.products (category_id);
 CREATE INDEX IF NOT EXISTS products_tenant_barcode_idx ON public.products (tenant_id, barcode) WHERE barcode <> '';
@@ -270,10 +283,36 @@ CREATE TABLE IF NOT EXISTS public.orders (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.orders
-  ADD COLUMN IF NOT EXISTS vat_mode text CHECK (vat_mode IS NULL OR vat_mode IN ('exclusive', 'inclusive', 'none'));
+  ADD COLUMN IF NOT EXISTS vat_mode text CHECK (vat_mode IS NULL OR vat_mode IN ('exclusive', 'inclusive', 'none')),
+  ADD COLUMN IF NOT EXISTS customer_id uuid,
+  ADD COLUMN IF NOT EXISTS credit_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (credit_amount >= 0),
+  ADD COLUMN IF NOT EXISTS due_date date,
+  ADD COLUMN IF NOT EXISTS pricing_tier text NOT NULL DEFAULT 'retail' CHECK (pricing_tier IN ('retail', 'wholesale'));
+
+-- Idempotently widen orders.payment_method CHECK constraint on pre-existing databases to permit 'credit'
+DO $$
+DECLARE
+  v_conname text;
+BEGIN
+  FOR v_conname IN
+    SELECT c.conname
+    FROM pg_constraint c
+    WHERE c.conrelid = 'public.orders'::regclass
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%payment_method%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS %I', v_conname);
+  END LOOP;
+
+  ALTER TABLE public.orders
+    ADD CONSTRAINT orders_payment_method_check
+    CHECK (payment_method IN ('cash', 'card', 'split', 'credit'));
+END $$;
+
 CREATE INDEX IF NOT EXISTS orders_tenant_created_idx ON public.orders (tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_shift_id_idx ON public.orders (shift_id);
 CREATE INDEX IF NOT EXISTS orders_branch_id_idx ON public.orders (branch_id);
+CREATE INDEX IF NOT EXISTS orders_tenant_due_date_idx ON public.orders (tenant_id, due_date) WHERE payment_method = 'credit' AND credit_amount > 0;
 
 CREATE TABLE IF NOT EXISTS public.credit_notes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -439,6 +478,15 @@ CREATE TABLE IF NOT EXISTS public.customers (
   notes text NOT NULL DEFAULT '',
   UNIQUE (tenant_id, phone)
 );
+-- Idempotent column upgrades for pre-existing databases (wholesale & credit accounts)
+ALTER TABLE public.customers
+  ADD COLUMN IF NOT EXISTS customer_type text NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('retail', 'wholesale')),
+  ADD COLUMN IF NOT EXISTS credit_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS credit_limit numeric(12, 3) NOT NULL DEFAULT 0 CHECK (credit_limit >= 0),
+  ADD COLUMN IF NOT EXISTS payment_terms_days integer NOT NULL DEFAULT 0 CHECK (payment_terms_days >= 0 AND payment_terms_days <= 365),
+  ADD COLUMN IF NOT EXISTS opening_balance numeric(12, 3) NOT NULL DEFAULT 0 CHECK (opening_balance >= 0),
+  ADD COLUMN IF NOT EXISTS vat_number text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS customers_tenant_id_idx ON public.customers (tenant_id);
 CREATE INDEX IF NOT EXISTS customers_tenant_credit_idx ON public.customers (tenant_id, customer_type) WHERE credit_enabled = true;
 
@@ -604,6 +652,23 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   notes text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Idempotent column upgrade & backfill for pre-existing databases (fixed vs variable expenses)
+ALTER TABLE public.expenses
+  ADD COLUMN IF NOT EXISTS cost_type text NOT NULL DEFAULT 'variable' CHECK (cost_type IN ('fixed', 'variable'));
+UPDATE public.expenses
+SET cost_type = 'fixed'
+WHERE cost_type = 'variable'
+  AND (
+    category ILIKE '%إيجار%'
+    OR category ILIKE '%رواتب%'
+    OR category ILIKE '%أجور%'
+    OR category ILIKE '%تأمين%'
+    OR category ILIKE '%تراخيص%'
+    OR category ILIKE '%إنترنت%'
+    OR category ILIKE '%اشتراك%'
+    OR category ILIKE '%rent%'
+    OR category ILIKE '%salar%'
+  );
 CREATE INDEX IF NOT EXISTS expenses_tenant_date_idx ON public.expenses (tenant_id, expense_date DESC);
 CREATE INDEX IF NOT EXISTS expenses_tenant_cost_type_date_idx ON public.expenses (tenant_id, cost_type, expense_date DESC);
 
@@ -844,6 +909,14 @@ CREATE TRIGGER customers_normalize_phone_trg
 CREATE INDEX IF NOT EXISTS customers_tenant_norm_phone_idx
   ON public.customers (tenant_id, (private.normalize_customer_phone(phone)));
 
+-- Backfill canSellCredit on pre-existing staff rows without overwriting manual edits
+UPDATE public.staff_members
+SET permissions = coalesce(permissions, '{}'::jsonb) || jsonb_build_object(
+  'canSellCredit',
+  CASE WHEN role IN ('owner', 'manager') THEN true ELSE false END
+)
+WHERE NOT (coalesce(permissions, '{}'::jsonb) ? 'canSellCredit');
+
 -- Granular staff permission & subscription enforcement helpers
 CREATE OR REPLACE FUNCTION private.has_user_permission(p_tenant_id uuid, p_perm text)
 RETURNS boolean
@@ -861,7 +934,10 @@ AS $$
         AND sm.active = true
         AND (
           sm.role = 'owner'
-          OR coalesce((sm.permissions ->> p_perm)::boolean, false) = true
+          OR coalesce(
+            (sm.permissions ->> p_perm)::boolean,
+            CASE WHEN p_perm = 'canSellCredit' AND sm.role = 'manager' THEN true ELSE false END
+          ) = true
         )
     );
 $$;
@@ -1142,6 +1218,7 @@ BEGIN
   IF v_actor_role = 'manager' THEN
     NEW.permissions := jsonb_build_object(
       'canSell', coalesce((NEW.permissions ->> 'canSell')::boolean, false) AND coalesce((v_actor_perms ->> 'canSell')::boolean, false),
+      'canViewKds', coalesce((NEW.permissions ->> 'canViewKds')::boolean, false) AND coalesce((v_actor_perms ->> 'canViewKds')::boolean, true),
       'canDiscount', coalesce((NEW.permissions ->> 'canDiscount')::boolean, false) AND coalesce((v_actor_perms ->> 'canDiscount')::boolean, false),
       'canRefund', coalesce((NEW.permissions ->> 'canRefund')::boolean, false) AND coalesce((v_actor_perms ->> 'canRefund')::boolean, false),
       'canManageShift', coalesce((NEW.permissions ->> 'canManageShift')::boolean, false) AND coalesce((v_actor_perms ->> 'canManageShift')::boolean, false),
@@ -1149,6 +1226,7 @@ BEGIN
       'canManageCatalog', coalesce((NEW.permissions ->> 'canManageCatalog')::boolean, false) AND coalesce((v_actor_perms ->> 'canManageCatalog')::boolean, false),
       'canManagePurchases', coalesce((NEW.permissions ->> 'canManagePurchases')::boolean, false) AND coalesce((v_actor_perms ->> 'canManagePurchases')::boolean, false),
       'canManageExpenses', coalesce((NEW.permissions ->> 'canManageExpenses')::boolean, false) AND coalesce((v_actor_perms ->> 'canManageExpenses')::boolean, false),
+      'canSellCredit', coalesce((NEW.permissions ->> 'canSellCredit')::boolean, false) AND coalesce((v_actor_perms ->> 'canSellCredit')::boolean, true),
       'canManageStaff', false
     );
   END IF;
@@ -1527,6 +1605,11 @@ BEGIN
         'CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')))) WITH CHECK ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))))',
         tbl || '_update_tenant', tbl
       );
+    ELSIF tbl = 'customer_payments' THEN
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager''))) WITH CHECK ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')))',
+        tbl || '_update_tenant', tbl
+      );
     ELSE
       EXECUTE format(
         'CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (%s))) WITH CHECK ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (%s)))',
@@ -1582,6 +1665,10 @@ BEGIN
     OR NEW.card_paid IS DISTINCT FROM OLD.card_paid
     OR NEW.cash_received IS DISTINCT FROM OLD.cash_received
     OR NEW.cash_change IS DISTINCT FROM OLD.cash_change
+    OR NEW.customer_id IS DISTINCT FROM OLD.customer_id
+    OR NEW.credit_amount IS DISTINCT FROM OLD.credit_amount
+    OR NEW.due_date IS DISTINCT FROM OLD.due_date
+    OR NEW.pricing_tier IS DISTINCT FROM OLD.pricing_tier
     OR NEW.cashier_staff_id IS DISTINCT FROM OLD.cashier_staff_id
   THEN
     RAISE EXCEPTION 'FISCAL_RECORD_IMMUTABLE';
@@ -2350,7 +2437,7 @@ BEGIN
 END;
 $$;
 
--- 7D. Atomic POS Sale Processing (Idempotent + BOM Deduction + KDS Ticket + Customer Loyalty)
+-- 7D. Atomic POS Sale Processing (Idempotent + BOM Deduction + KDS Ticket + Wholesale/Credit + Customer Loyalty)
 CREATE OR REPLACE FUNCTION public.process_pos_sale(p_payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -2374,7 +2461,26 @@ DECLARE
     THEN (p_payload ->> 'qr_order_id')::uuid
     ELSE NULL
   END;
-  v_item jsonb;
+  v_customer_id uuid := CASE
+    WHEN trim(coalesce(p_payload ->> 'customer_id', '')) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN trim(p_payload ->> 'customer_id')::uuid
+    ELSE NULL
+  END;
+  v_payment_method text := coalesce(nullif(trim(coalesce(p_payload ->> 'payment_method', '')), ''), 'cash');
+  v_pricing_tier text := CASE
+    WHEN lower(trim(coalesce(p_payload ->> 'pricing_tier', ''))) = 'wholesale' THEN 'wholesale'
+    ELSE 'retail'
+  END;
+  v_due_date date := CASE
+    WHEN trim(coalesce(p_payload ->> 'due_date', '')) ~ '^\d{4}-\d{2}-\d{2}$'
+    THEN trim(p_payload ->> 'due_date')::date
+    ELSE NULL
+  END;
+  v_credit_amount numeric(12, 3) := greatest(0, CASE
+    WHEN trim(coalesce(p_payload ->> 'credit_amount', '')) ~ '^-?[0-9]+(\.[0-9]+)?$'
+    THEN trim(p_payload ->> 'credit_amount')::numeric
+    ELSE 0
+  END);
   v_rec record;
   v_deduct numeric(14, 3);
   v_prev_stock numeric(14, 3);
@@ -2388,6 +2494,16 @@ DECLARE
     THEN trim(p_payload ->> 'total')::numeric
     ELSE 0
   END);
+  v_cash_paid numeric(12, 3) := greatest(0, CASE
+    WHEN trim(coalesce(p_payload ->> 'cash_paid', '')) ~ '^-?[0-9]+(\.[0-9]+)?$'
+    THEN trim(p_payload ->> 'cash_paid')::numeric
+    ELSE 0
+  END);
+  v_card_paid numeric(12, 3) := greatest(0, CASE
+    WHEN trim(coalesce(p_payload ->> 'card_paid', '')) ~ '^-?[0-9]+(\.[0-9]+)?$'
+    THEN trim(p_payload ->> 'card_paid')::numeric
+    ELSE 0
+  END);
   v_earned_pts bigint := greatest(0, floor(v_total / 10)::bigint);
   v_redeemed_pts bigint := CASE
     WHEN trim(coalesce(p_payload ->> 'loyalty_points_redeemed', '')) ~ '^[0-9]{1,12}$'
@@ -2396,6 +2512,7 @@ DECLARE
   END;
   v_existing_pts bigint := 0;
   v_existing_cust_id uuid;
+  v_credit_enabled boolean := false;
   v_coupon_code text := nullif(trim(coalesce(p_payload ->> 'coupon_code', '')), '');
   v_zatca_icv integer := CASE
     WHEN coalesce(p_payload ->> 'zatca_icv', '') ~ '^[0-9]{1,9}$' THEN (p_payload ->> 'zatca_icv')::integer
@@ -2434,6 +2551,10 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_SALE';
   END IF;
 
+  IF v_payment_method = 'credit' AND NOT (SELECT private.has_user_permission(v_tenant_id, 'canSellCredit')) THEN
+    RAISE EXCEPTION 'UNAUTHORIZED_CREDIT_SALE';
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id = v_branch_id AND tenant_id = v_tenant_id) THEN
     RAISE EXCEPTION 'INVALID_BRANCH_FOR_TENANT';
   END IF;
@@ -2461,19 +2582,49 @@ BEGIN
     RETURN jsonb_build_object('order_id', v_existing_id, 'deduplicated', true);
   END IF;
 
-  -- Lock customer row FOR UPDATE to prevent concurrent loyalty point double-spend
-  IF v_phone <> '' THEN
-    SELECT id, coalesce(loyalty_points, 0) INTO v_existing_cust_id, v_existing_pts
+  -- Resolve & lock customer row FOR UPDATE (by customer_id first, then normalized phone)
+  IF v_customer_id IS NOT NULL THEN
+    SELECT id, coalesce(loyalty_points, 0), coalesce(credit_enabled, false)
+    INTO v_existing_cust_id, v_existing_pts, v_credit_enabled
+    FROM public.customers
+    WHERE id = v_customer_id
+      AND tenant_id = v_tenant_id
+    LIMIT 1
+    FOR UPDATE;
+    IF v_existing_cust_id IS NULL THEN
+      v_customer_id := NULL;
+    END IF;
+  END IF;
+
+  IF v_existing_cust_id IS NULL AND v_phone <> '' THEN
+    SELECT id, coalesce(loyalty_points, 0), coalesce(credit_enabled, false)
+    INTO v_existing_cust_id, v_existing_pts, v_credit_enabled
     FROM public.customers
     WHERE tenant_id = v_tenant_id
       AND private.normalize_customer_phone(phone) = v_phone
     ORDER BY (phone = v_phone) DESC, visits_count DESC
     LIMIT 1
     FOR UPDATE;
-    IF v_redeemed_pts > 0 THEN
-      v_redeemed_pts := least(v_redeemed_pts, coalesce(v_existing_pts, 0));
+    IF v_customer_id IS NULL AND v_existing_cust_id IS NOT NULL THEN
+      v_customer_id := v_existing_cust_id;
+    END IF;
+  END IF;
+
+  IF v_payment_method = 'credit' THEN
+    IF v_existing_cust_id IS NULL OR NOT v_credit_enabled THEN
+      RAISE EXCEPTION 'INVALID_CREDIT_CUSTOMER';
+    END IF;
+    IF v_credit_amount <= 0 THEN
+      v_credit_amount := greatest(0, round(v_total - v_cash_paid - v_card_paid, 3));
     END IF;
   ELSE
+    v_credit_amount := 0;
+    v_due_date := NULL;
+  END IF;
+
+  IF v_existing_cust_id IS NOT NULL AND v_redeemed_pts > 0 THEN
+    v_redeemed_pts := least(v_redeemed_pts, coalesce(v_existing_pts, 0));
+  ELSIF v_phone = '' THEN
     v_redeemed_pts := 0;
   END IF;
 
@@ -2482,9 +2633,9 @@ BEGIN
 
   INSERT INTO public.orders (
     id, client_event_id, tenant_id, branch_id, shift_id, invoice_number, pager_number,
-    source, order_type, table_number, customer_name, customer_phone, notes, items,
+    source, order_type, table_number, customer_id, customer_name, customer_phone, notes, items,
     subtotal, discount_amount, coupon_code, loyalty_points_redeemed, vat_amount, total, total_cost,
-    payment_method, cash_paid, card_paid, cash_received, cash_change,
+    payment_method, cash_paid, card_paid, credit_amount, due_date, pricing_tier, cash_received, cash_change,
     cashier_staff_id, cashier_name, zatca_icv, zatca_uuid, zatca_hash, zatca_pih, zatca_status, zatca_xml, vat_mode, created_at
   )
   VALUES (
@@ -2502,6 +2653,7 @@ BEGIN
     coalesce(p_payload ->> 'source', 'POS'),
     coalesce(p_payload ->> 'order_type', 'dine_in'),
     coalesce(p_payload ->> 'table_number', ''),
+    v_customer_id,
     v_cust_name,
     v_phone,
     coalesce(p_payload ->> 'notes', ''),
@@ -2513,9 +2665,12 @@ BEGIN
     greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'vat_amount', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'vat_amount')::numeric ELSE 0 END),
     v_total,
     greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'total_cost', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'total_cost')::numeric ELSE 0 END),
-    coalesce(p_payload ->> 'payment_method', 'cash'),
-    greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'cash_paid', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'cash_paid')::numeric ELSE 0 END),
-    greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'card_paid', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'card_paid')::numeric ELSE 0 END),
+    v_payment_method,
+    v_cash_paid,
+    v_card_paid,
+    v_credit_amount,
+    v_due_date,
+    v_pricing_tier,
     greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'cash_received', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'cash_received')::numeric ELSE 0 END),
     greatest(0, CASE WHEN trim(coalesce(p_payload ->> 'cash_change', '')) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN trim(p_payload ->> 'cash_change')::numeric ELSE 0 END),
     v_cashier_staff_id,
@@ -2651,30 +2806,28 @@ BEGIN
     WHERE tenant_id = v_tenant_id AND upper(code) = upper(v_coupon_code);
   END IF;
 
-  -- Upsert customer loyalty points (reuse normalized match to avoid duplicates)
-  IF v_phone <> '' THEN
-    IF v_existing_cust_id IS NOT NULL THEN
-      UPDATE public.customers
-      SET
-        name = CASE WHEN v_cust_name <> '' THEN v_cust_name ELSE public.customers.name END,
-        loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
-        redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
-        total_spent = public.customers.total_spent + v_total,
-        visits_count = public.customers.visits_count + 1,
-        last_order_at = now()
-      WHERE id = v_existing_cust_id;
-    ELSE
-      INSERT INTO public.customers (tenant_id, name, phone, loyalty_points, redeemed_points, total_spent, visits_count, last_order_at)
-      VALUES (v_tenant_id, v_cust_name, v_phone, greatest(0, v_earned_pts - v_redeemed_pts), v_redeemed_pts, v_total, 1, now())
-      ON CONFLICT (tenant_id, phone) DO UPDATE
-      SET
-        name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE public.customers.name END,
-        loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
-        redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
-        total_spent = public.customers.total_spent + v_total,
-        visits_count = public.customers.visits_count + 1,
-        last_order_at = now();
-    END IF;
+  -- Upsert customer totals & loyalty points
+  IF v_existing_cust_id IS NOT NULL THEN
+    UPDATE public.customers
+    SET
+      name = CASE WHEN v_cust_name <> '' THEN v_cust_name ELSE public.customers.name END,
+      loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
+      redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
+      total_spent = public.customers.total_spent + v_total,
+      visits_count = public.customers.visits_count + 1,
+      last_order_at = now()
+    WHERE id = v_existing_cust_id;
+  ELSIF v_phone <> '' THEN
+    INSERT INTO public.customers (tenant_id, name, phone, loyalty_points, redeemed_points, total_spent, visits_count, last_order_at)
+    VALUES (v_tenant_id, v_cust_name, v_phone, greatest(0, v_earned_pts - v_redeemed_pts), v_redeemed_pts, v_total, 1, now())
+    ON CONFLICT (tenant_id, phone) DO UPDATE
+    SET
+      name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE public.customers.name END,
+      loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
+      redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
+      total_spent = public.customers.total_spent + v_total,
+      visits_count = public.customers.visits_count + 1,
+      last_order_at = now();
   END IF;
 
   -- Advance tenant ZATCA ICV/PIH chain atomically even when operated by cashiers
@@ -3598,6 +3751,14 @@ VALUES
   ('enterprise', 599, 100, 50, 9999, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":true,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":true,"walletPass":true,"feedbacks":true,"cloudZatca":true,"escPos":true,"aiAssistant":true}'::jsonb)
 ON CONFLICT (plan_id) DO NOTHING;
 
+-- Idempotently merge aiAssistant into pre-existing plan_matrix rows without overriding manual edits
+UPDATE public.plan_matrix
+SET features = coalesce(features, '{}'::jsonb) || jsonb_build_object(
+  'aiAssistant',
+  CASE WHEN plan_id = 'enterprise' THEN true ELSE false END
+)
+WHERE NOT (coalesce(features, '{}'::jsonb) ? 'aiAssistant');
+
 -- ============================================================================
 -- 9. SELF-SERVICE CLOUD SAAS ONBOARDING (7-DAY ENTERPRISE TRIAL)
 -- ============================================================================
@@ -3770,7 +3931,7 @@ DECLARE
   v_qr_design jsonb;
   v_wallet_pass jsonb;
   v_zatca_cfg jsonb;
-  v_owner_perms jsonb := '{"canSell":true,"canDiscount":true,"canRefund":true,"canManageShift":true,"canViewReports":true,"canManageCatalog":true,"canManagePurchases":true,"canManageExpenses":true,"canManageStaff":true}'::jsonb;
+  v_owner_perms jsonb := '{"canSell":true,"canViewKds":true,"canDiscount":true,"canRefund":true,"canManageShift":true,"canViewReports":true,"canManageCatalog":true,"canManagePurchases":true,"canManageExpenses":true,"canSellCredit":true,"canManageStaff":true}'::jsonb;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'AUTH_REQUIRED';
