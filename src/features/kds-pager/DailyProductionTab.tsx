@@ -1,5 +1,4 @@
 import { useId, useMemo, useState, type FormEvent } from 'react';
-import { Modal } from '../../components/ui';
 import type {
   Branch,
   CreditNote,
@@ -657,15 +656,27 @@ export function DailyProductionTab({
         </div>
       </div>
 
-      {/* Record Production Batch Modal */}
-      <Modal
-        open={modalOpen && canManage}
-        onClose={() => !saving && setModalOpen(false)}
-        busy={saving}
-        title="🔥 تسجيل طبخة / إنتاج يومي بالمعمل"
-        subtitle="احسب فاقد الفرن الفعلي والتكلفة الحقيقية للكيلو أو الصينية بعد الخبز"
-        maxWidthClass="max-w-lg"
-      >
+      {/* Record Production Batch Full-Page Inline Form */}
+      {modalOpen && canManage && (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+              🔥 تسجيل طبخة / إنتاج يومي بالمعمل
+            </h2>
+            <p className="text-xs text-gray-500">
+              احسب فاقد الفرن الفعلي والتكلفة الحقيقية للكيلو أو الصينية بعد الخبز
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setModalOpen(false)}
+            className="btn btn-secondary btn-sm"
+          >
+            ← إغلاق النموذج
+          </button>
+        </div>
         <form onSubmit={handleSubmitBatch} aria-labelledby={formHeadingId} className="space-y-3.5 text-sm">
           <h2 id={formHeadingId} className="sr-only">
             نموذج تسجيل طبخة إنتاج يومي
@@ -895,7 +906,8 @@ export function DailyProductionTab({
             </button>
           </div>
         </form>
-      </Modal>
+      </div>
+      )}
 
       <LabelStudioModal
         open={Boolean(labelTarget)}

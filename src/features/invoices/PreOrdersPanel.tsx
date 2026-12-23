@@ -844,19 +844,29 @@ export function PreOrdersPanel({
         </div>
       </div>
 
-      {/* Create / Edit Pre-Order Modal */}
-      <Modal
-        open={formOpen}
-        onClose={() => !saving && setFormOpen(false)}
-        busy={saving}
-        title={
-          editingPreOrder
-            ? `✏️ تعديل حجز مناسبة #${editingPreOrder.order_number}`
-            : '🎂 تسجيل حجز مناسبة / طلب مسبق بعربون'
-        }
-        subtitle="ينظم مواعيد التسليم ويجمع الكميات تلقائياً في قائمة مطلوب تحضيره للمعمل"
-        maxWidthClass="max-w-2xl"
-      >
+      {/* Create / Edit Pre-Order Inline Full-Page Form */}
+      {formOpen && (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+              {editingPreOrder
+                ? `✏️ تعديل حجز مناسبة #${editingPreOrder.order_number}`
+                : '🎂 تسجيل حجز مناسبة / طلب مسبق بعربون'}
+            </h2>
+            <p className="text-xs text-gray-500">
+              ينظم مواعيد التسليم ويجمع الكميات تلقائياً في قائمة مطلوب تحضيره للمعمل
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setFormOpen(false)}
+            className="btn btn-secondary btn-sm"
+          >
+            ← إغلاق النموذج
+          </button>
+        </div>
         <form onSubmit={handleSubmitForm} aria-labelledby={formHeadingId} className="space-y-4 text-sm">
           <h2 id={formHeadingId} className="sr-only">
             نموذج تسجيل أو تعديل حجز مناسبة
@@ -1345,7 +1355,8 @@ export function PreOrdersPanel({
             </button>
           </div>
         </form>
-      </Modal>
+      </div>
+      )}
 
       {/* Printable Deposit Receipt Modal */}
       <Modal

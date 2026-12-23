@@ -90,7 +90,7 @@ export function PurchasesPage() {
 
   const todayIso = toLocalDateIso();
 
-  const [tab, setTab] = useState<'invoices' | 'suppliers'>('invoices');
+  const [tab, setTab] = useState<'invoices' | 'suppliers' | 'new-purchase'>('invoices');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -100,8 +100,7 @@ export function PurchasesPage() {
   const [savingPurchase, setSavingPurchase] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
 
-  // Purchase Modal & OCR Modal
-  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  // OCR Modal & Cost Drift
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
   const [costDriftItems, setCostDriftItems] = useState<BomCostDriftItem[]>([]);
   const [applyingDrift, setApplyingDrift] = useState(false);
@@ -152,7 +151,7 @@ export function PurchasesPage() {
     setCatFilter('ALL');
     setSearchInput('');
     setDebouncedQuery('');
-    setPurchaseModalOpen(false);
+    setTab('invoices');
     setOcrModalOpen(false);
     setSupModalOpen(false);
     setEditingSup(null);
@@ -252,7 +251,7 @@ export function PurchasesPage() {
               `طلب توريد خامات تلقائي لتغطية حجوزات وإنتاج ${parsed.targetDateIso || todayIso}`
             );
             setPItems(draftItems);
-            setPurchaseModalOpen(true);
+            setTab('new-purchase');
             setSearchParams({}, { replace: true });
             return;
           }
@@ -297,7 +296,7 @@ export function PurchasesPage() {
     setPPayMethod('transfer');
     setPNotes('توريد نواقص المواد الخام تلقائياً');
     setPItems(itemsToFill);
-    setPurchaseModalOpen(true);
+    setTab('new-purchase');
     setSearchParams({}, { replace: true });
   }, [
     searchParams,
@@ -419,7 +418,13 @@ export function PurchasesPage() {
         update_product_cost: false,
       }))
     );
-    setPurchaseModalOpen(true);
+    const ocrSup = suppliers.find((s) => s.id === resolvedSupplierId);
+    setPDueDate(
+      ocrSup && (ocrSup.payment_terms_days || 0) > 0
+        ? addDaysIso(ocr.purchase_date || todayIso, ocrSup.payment_terms_days || 0)
+        : ''
+    );
+    setTab('new-purchase');
     showToast(
       supplierAutoCreated
         ? `🤝 تمت إضافة المورد «${ocr.supplier_name}» وتعبئة ${ocr.items.length} بند بنجاح`
@@ -428,11 +433,31 @@ export function PurchasesPage() {
     );
   };
 
+  const toFriendlyPurchaseUnitAndCost = (unit: string, unitCost: number) => {
+    const clean = (unit || '').trim().toLowerCase();
+    const safeCost = Math.max(0, Number(unitCost) || 0);
+    if (clean === 'جم' || clean === 'جرام' || clean === 'غرام' || clean === 'g') {
+      return { unit: 'كجم', cost: roundMoney(safeCost * 1000, dec) };
+    }
+    if (clean === 'مل' || clean === 'ملل' || clean === 'ml') {
+      return { unit: 'لتر', cost: roundMoney(safeCost * 1000, dec) };
+    }
+    return { unit: unit || 'كجم', cost: roundMoney(safeCost, dec) };
+  };
+
   const openNewPurchaseModal = () => {
+    const firstSup = suppliers[0] || null;
     const firstMat = hasBomFeature ? rawMaterials[0] : undefined;
-    const initialUnitCost = firstMat ? Math.max(0, Number(firstMat.unit_cost) || 0) : 0;
+    const friendly = firstMat
+      ? toFriendlyPurchaseUnitAndCost(firstMat.unit, firstMat.unit_cost)
+      : { unit: 'كجم', cost: 0 };
     setPDate(todayIso);
-    setPSupplierId(suppliers[0]?.id || '');
+    setPSupplierId(firstSup?.id || '');
+    setPDueDate(
+      firstSup && (firstSup.payment_terms_days || 0) > 0
+        ? addDaysIso(todayIso, firstSup.payment_terms_days || 0)
+        : ''
+    );
     setPCategory(PURCHASE_CATEGORIES[0]);
     setPVatMode(activeTenant.vat_mode === 'none' ? 'none' : 'exclusive');
     setPVatRate(String(activeTenant.vat_rate ?? currInfo.defaultVat ?? 15));
@@ -443,18 +468,18 @@ export function PurchasesPage() {
       {
         _rowKey: generateUuidV4(),
         name: firstMat?.name || '',
-        unit: firstMat?.unit || 'كجم',
+        unit: friendly.unit,
         qty: 1,
         qty_input: '1',
-        unit_cost: initialUnitCost,
-        unit_cost_input: initialUnitCost > 0 ? String(initialUnitCost) : '',
-        line_total: initialUnitCost,
+        unit_cost: friendly.cost,
+        unit_cost_input: friendly.cost > 0 ? String(friendly.cost) : '',
+        line_total: friendly.cost,
         linked_material_id: firstMat?.id || null,
         linked_product_id: null,
         update_product_cost: false,
       },
     ]);
-    setPurchaseModalOpen(true);
+    setTab('new-purchase');
   };
 
   const safeDraftVatRate =
@@ -556,7 +581,7 @@ export function PurchasesPage() {
         actorName: actorStaffName,
         decimals: dec,
       });
-      setPurchaseModalOpen(false);
+      setTab('invoices');
       showToast(`🛒 تم اعتماد فاتورة المشتريات ${pur.reference_number}`, 'forest');
 
       // Detect BOM cost drift on products using any updated raw material from this purchase
@@ -723,7 +748,7 @@ export function PurchasesPage() {
       </div>
 
       {/* Sub-Tabs */}
-      <div className="segmented-group">
+      <div className="segmented-group overflow-x-auto max-w-full">
         <button
           type="button"
           onClick={() => setTab('invoices')}
@@ -737,6 +762,19 @@ export function PurchasesPage() {
           className={`segmented-item ${tab === 'suppliers' ? 'is-active' : ''}`}
         >
           🤝 الموردون والذمم الآجلة ({suppliers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (pItems.length === 0) {
+              openNewPurchaseModal();
+            } else {
+              setTab('new-purchase');
+            }
+          }}
+          className={`segmented-item ${tab === 'new-purchase' ? 'is-active' : ''}`}
+        >
+          🛒 فاتورة مشتريات جديدة
         </button>
       </div>
 
@@ -1105,15 +1143,28 @@ export function PurchasesPage() {
         </div>
       )}
 
-      {/* New Purchase Invoice Modal */}
-      <Modal
-        open={purchaseModalOpen}
-        onClose={() => setPurchaseModalOpen(false)}
-        title="🛒 تسجيل فاتورة مشتريات / توريد"
-        maxWidthClass="max-w-2xl"
-      >
-        <form onSubmit={handleSavePurchase} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {/* TAB 3: Full-Page Inline New Purchase Invoice Workspace */}
+      {tab === 'new-purchase' && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+                🛒 تسجيل فاتورة مشتريات / توريد جديدة
+              </h2>
+              <p className="text-xs text-gray-500">
+                أضف بنود التوريد، حدّد الكمية والوحدة والسعر، واربطها مباشرةً بمخزون المواد الخام في المعمل
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab('invoices')}
+              className="btn btn-secondary btn-sm"
+            >
+              ← العودة لسجل المشتريات
+            </button>
+          </div>
+        <form onSubmit={handleSavePurchase} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label htmlFor="pur-sup-sel" className="font-bold text-gray-700 block mb-1">المورد:</label>
               <select
@@ -1204,7 +1255,7 @@ export function PurchasesPage() {
             </div>
           </div>
 
-          <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
+          <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-extrabold text-gray-800">بنود الفاتورة وربط المخزون:</span>
               <div className="flex items-center gap-1.5">
@@ -1242,6 +1293,15 @@ export function PurchasesPage() {
               </div>
             </div>
 
+            <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2 text-[11px] font-extrabold text-gray-600">
+              <span className="col-span-4">اسم الصنف / المادة الخام</span>
+              <span className="col-span-2 text-center">الكمية</span>
+              <span className="col-span-2 text-center">الوحدة</span>
+              <span className="col-span-2 text-center">سعر الوحدة</span>
+              <span className="col-span-1 text-center">الإجمالي</span>
+              <span className="col-span-1 text-center">حذف</span>
+            </div>
+
             {pItems.map((it) => {
               const priceAlert = evaluatePurchaseItemPriceAlert({
                 name: it.name,
@@ -1255,11 +1315,11 @@ export function PurchasesPage() {
               return (
               <div
                 key={it._rowKey}
-                className={`bg-white rounded-xl p-2 border space-y-1.5 ${
+                className={`bg-white rounded-xl p-2.5 border space-y-2 ${
                   priceAlert.status === 'increase' ? 'border-rose-300 bg-rose-50/30' : 'border-gray-200'
                 }`}
               >
-                <div className="grid grid-cols-12 gap-1.5 items-center">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                   <input name="purchases_page_text_4"
                     type="text"
                     required
@@ -1269,8 +1329,8 @@ export function PurchasesPage() {
                         prev.map((x) => (x._rowKey === it._rowKey ? { ...x, name: e.target.value } : x))
                       )
                     }
-                    placeholder="اسم الصنف المورّد"
-                    className="col-span-5 h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg font-bold"
+                    placeholder="اسم الصنف المورّد (مثال: فستق حلبي)"
+                    className="sm:col-span-4 h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-lg font-bold"
                   />
                   <input name="purchases_page_number_5"
                     type="number"
@@ -1278,6 +1338,7 @@ export function PurchasesPage() {
                     min="0.001"
                     step="any"
                     dir="ltr"
+                    aria-label="الكمية"
                     value={it.qty_input ?? String(it.qty)}
                     onChange={(e) => {
                       const raw = e.target.value;
@@ -1296,14 +1357,30 @@ export function PurchasesPage() {
                       );
                     }}
                     placeholder="الكمية"
-                    className="col-span-2 h-8 px-1.5 bg-stoneBg border border-gray-200 rounded-lg text-center font-bold"
+                    className="sm:col-span-2 h-9 px-2 bg-stoneBg border border-gray-200 rounded-lg text-center font-bold"
                   />
+                  <select
+                    name="purchases_page_unit"
+                    aria-label="وحدة الشراء"
+                    value={it.unit}
+                    onChange={(e) =>
+                      setPItems((prev) =>
+                        prev.map((x) => (x._rowKey === it._rowKey ? { ...x, unit: e.target.value } : x))
+                      )
+                    }
+                    className="sm:col-span-2 h-9 px-2 bg-stoneBg border border-gray-200 rounded-lg font-bold text-center"
+                  >
+                    {['كجم', 'جم', 'لتر', 'مل', 'علبة', 'عبوة', 'كرتون', 'حبة', 'حزمة', 'شوال'].map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </select>
                   <input name="purchases_page_number_6"
                     type="number"
                     required
                     min="0"
                     step="any"
                     dir="ltr"
+                    aria-label="سعر الوحدة"
                     value={it.unit_cost_input ?? String(it.unit_cost)}
                     onChange={(e) => {
                       const raw = e.target.value;
@@ -1322,12 +1399,15 @@ export function PurchasesPage() {
                       );
                     }}
                     placeholder="سعر الوحدة"
-                    className="col-span-4 h-8 px-1.5 bg-stoneBg border border-gray-200 rounded-lg text-center font-extrabold text-forest"
+                    className="sm:col-span-2 h-9 px-2 bg-stoneBg border border-gray-200 rounded-lg text-center font-extrabold text-forest"
                   />
+                  <div className="sm:col-span-1 text-center font-extrabold text-gray-800 whitespace-nowrap">
+                    {fmt(roundMoney((Number(it.qty) || 0) * (Number(it.unit_cost) || 0), dec))}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setPItems((prev) => prev.filter((x) => x._rowKey !== it._rowKey))}
-                    className="col-span-1 btn btn-danger btn-icon-sm !w-full !h-8"
+                    className="sm:col-span-1 btn btn-danger btn-icon-sm !w-full !h-9"
                   >
                     ✕
                   </button>
@@ -1342,6 +1422,9 @@ export function PurchasesPage() {
                         onChange={(e) => {
                           const matId = e.target.value || null;
                           const mat = rawMaterials.find((m) => m.id === matId);
+                          const friendly = mat
+                            ? toFriendlyPurchaseUnitAndCost(mat.unit, mat.unit_cost)
+                            : null;
                           setPItems((prev) =>
                             prev.map((x) =>
                               x._rowKey === it._rowKey
@@ -1349,7 +1432,12 @@ export function PurchasesPage() {
                                     ...x,
                                     linked_material_id: matId,
                                     name: mat ? mat.name : x.name,
-                                    unit: mat ? mat.unit : x.unit,
+                                    unit: friendly ? friendly.unit : x.unit,
+                                    unit_cost: friendly && x.unit_cost <= 0 ? friendly.cost : x.unit_cost,
+                                    unit_cost_input:
+                                      friendly && x.unit_cost <= 0
+                                        ? String(friendly.cost)
+                                        : x.unit_cost_input,
                                   }
                                 : x
                             )
@@ -1474,14 +1562,15 @@ export function PurchasesPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPurchaseModalOpen(false)}
+              onClick={() => setTab('invoices')}
               className="btn btn-ghost btn-md"
             >
               إلغاء
             </button>
           </div>
         </form>
-      </Modal>
+        </div>
+      )}
 
       {/* AI Vision Purchase Invoice OCR Scanner Modal */}
       <PurchaseOcrModal
@@ -1495,13 +1584,17 @@ export function PurchasesPage() {
         onApplyInvoice={handleApplyOcrInvoice}
       />
 
-      {/* Supplier Modal */}
-      <Modal
-        open={supModalOpen}
-        onClose={() => setSupModalOpen(false)}
-        title={editingSup ? 'تعديل بيانات المورد' : '+ إضافة مورد جديد'}
-        maxWidthClass="max-w-sm"
-      >
+      {/* Supplier Inline Form Card */}
+      {supModalOpen && (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <h2 className="text-base font-extrabold text-gray-900">
+            {editingSup ? '✏️ تعديل بيانات المورد' : '🤝 إضافة مورد جديد'}
+          </h2>
+          <button type="button" onClick={() => setSupModalOpen(false)} className="btn btn-secondary btn-sm">
+            ← إغلاق النموذج
+          </button>
+        </div>
         <form onSubmit={handleSaveSup} className="space-y-3 text-xs">
           <div>
             <label className="font-bold text-gray-700 block mb-1">اسم المورد *</label>
@@ -1593,7 +1686,8 @@ export function PurchasesPage() {
             </button>
           </div>
         </form>
-      </Modal>
+      </div>
+      )}
 
       {/* Installment Payment Modal */}
       <Modal
@@ -1798,15 +1892,22 @@ export function PurchasesPage() {
         )}
       </Modal>
 
-      {/* Bulk FIFO Supplier Payment Voucher Modal */}
-      <Modal
-        open={Boolean(bulkPaySupplier)}
-        onClose={() => setBulkPaySupplier(null)}
-        title={`💵 سند صرف عام (توزيع تلقائي) — ${bulkPaySupplier?.name || ''}`}
-        subtitle="يتم توزيع المبلغ تلقائياً على أقدم فواتير المورد غير المسددة (FIFO)"
-        maxWidthClass="max-w-md"
-      >
-        {bulkPaySupplier && (
+      {/* Bulk FIFO Supplier Payment Voucher Inline Card */}
+      {bulkPaySupplier && (
+      <div className="bg-white rounded-2xl border-2 border-amber-400/60 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <div>
+            <h2 className="text-base font-extrabold text-gray-900">
+              💵 سند صرف عام (توزيع تلقائي FIFO) — {bulkPaySupplier.name}
+            </h2>
+            <p className="text-xs text-gray-500">
+              يتم توزيع المبلغ تلقائياً على أقدم فواتير المورد غير المسددة
+            </p>
+          </div>
+          <button type="button" onClick={() => setBulkPaySupplier(null)} className="btn btn-secondary btn-sm">
+            ← إغلاق
+          </button>
+        </div>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -1946,8 +2047,8 @@ export function PurchasesPage() {
               </button>
             </div>
           </form>
-        )}
-      </Modal>
+      </div>
+      )}
 
       {/* Printable Supplier Account Statement Modal (A4 + 80mm + CSV + WhatsApp) */}
       <AccountStatementModal

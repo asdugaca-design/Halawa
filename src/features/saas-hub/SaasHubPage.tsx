@@ -1012,7 +1012,18 @@ export function SaasHubPage() {
       )}
 
       {/* TAB 3: Products Catalog */}
-      {tab === 'products' && (
+      {tab === 'products' && prodModalOpen && (
+        <ProductFormModal
+          open
+          inline
+          onClose={() => {
+            setProdModalOpen(false);
+            setEditingProduct(null);
+          }}
+          product={editingProduct}
+        />
+      )}
+      {tab === 'products' && !prodModalOpen && (
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -1244,15 +1255,6 @@ export function SaasHubPage() {
           </div>
         </form>
       </Modal>
-
-      <ProductFormModal
-        open={prodModalOpen}
-        onClose={() => {
-          setProdModalOpen(false);
-          setEditingProduct(null);
-        }}
-        product={editingProduct}
-      />
 
       <MenuDesignerModal open={menuDesignerOpen} onClose={() => setMenuDesignerOpen(false)} />
     </div>

@@ -992,13 +992,17 @@ export function CustomersDirectoryModal({
         </div>
       </div>
 
-      {/* Add / Edit Wholesale & Credit Customer Modal */}
-      <Modal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={editingCustomerId ? '✏️ تعديل بطاقة العميل وحد الآجل' : '➕ إضافة عميل جملة / آجل جديد'}
-        maxWidthClass="max-w-lg"
-      >
+      {/* Add / Edit Wholesale & Credit Customer Inline Card */}
+      {formOpen && (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <h2 className="text-base font-extrabold text-gray-900">
+            {editingCustomerId ? '✏️ تعديل بطاقة العميل وحد الآجل' : '➕ إضافة عميل جملة / آجل جديد'}
+          </h2>
+          <button type="button" onClick={() => setFormOpen(false)} className="btn btn-secondary btn-sm">
+            ← إغلاق النموذج
+          </button>
+        </div>
         <form onSubmit={handleSaveCustomerForm} className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -1214,20 +1218,20 @@ export function CustomersDirectoryModal({
             </button>
           </div>
         </form>
-      </Modal>
+      </div>
+      )}
 
-      {/* Collect Credit Payment Modal */}
-      <Modal
-        open={Boolean(paymentTargetRow)}
-        onClose={() => setPaymentTargetRow(null)}
-        title={
-          paymentTargetRow
-            ? `💵 تحصيل دفعة آجل — ${paymentTargetRow.name}`
-            : '💵 تحصيل دفعة آجل'
-        }
-        maxWidthClass="max-w-lg"
-      >
-        {paymentTargetRow && (
+      {/* Collect Credit Payment Inline Card */}
+      {paymentTargetRow && (
+      <div className="bg-white rounded-2xl border-2 border-emerald-400/50 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <h2 className="text-base font-extrabold text-gray-900">
+            💵 تحصيل دفعة آجل — {paymentTargetRow.name}
+          </h2>
+          <button type="button" onClick={() => setPaymentTargetRow(null)} className="btn btn-secondary btn-sm">
+            ← إغلاق
+          </button>
+        </div>
           <div className="space-y-4">
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
               <div>
@@ -1424,8 +1428,8 @@ export function CustomersDirectoryModal({
               </div>
             )}
           </div>
-        )}
-      </Modal>
+      </div>
+      )}
 
       {/* Printable Account Statement Modal (A4 + 80mm + CSV) */}
       <AccountStatementModal

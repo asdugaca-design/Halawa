@@ -27,6 +27,7 @@ import { useUiStore } from '../../stores/uiStore';
 interface ProductFormModalProps {
   open: boolean;
   onClose: () => void;
+  inline?: boolean;
   product: Product | null;
 }
 
@@ -43,7 +44,7 @@ interface DraftRecipeRow {
   input_unit?: string;
 }
 
-export function ProductFormModal({ open, onClose, product }: ProductFormModalProps) {
+export function ProductFormModal({ open, onClose, inline = false, product }: ProductFormModalProps) {
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
   const activeStaff = useAuthStore((s) => s.activeStaff);
@@ -330,13 +331,9 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={product ? '✏️ تعديل الصنف والإضافات والوصفة' : '➕ إضافة صنف جديد'}
-      maxWidthClass="max-w-lg"
-    >
+  if (!inline && !open) return null;
+
+  const formContent = (
       <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
         <div className="grid grid-cols-12 gap-2.5 items-center">
           <div className="col-span-3 sm:col-span-2 flex flex-col items-center gap-1">
@@ -969,6 +966,32 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
           </button>
         </div>
       </form>
+  );
+
+  if (inline) {
+    return (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <h2 className="text-base font-extrabold text-gray-900">
+            {product ? '✏️ تعديل الصنف والإضافات والوصفة (BOM)' : '➕ إضافة صنف جديد للمنيو'}
+          </h2>
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+            ← العودة لقائمة الأصناف
+          </button>
+        </div>
+        {formContent}
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={product ? '✏️ تعديل الصنف والإضافات والوصفة' : '➕ إضافة صنف جديد'}
+      maxWidthClass="max-w-lg"
+    >
+      {formContent}
     </Modal>
   );
 }
