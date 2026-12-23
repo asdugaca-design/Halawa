@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Modal, PaginationBar } from '../../components/ui';
+import type { AccountStatementDocument } from '../../contracts/aiTypes';
 import { TABLE_PAGINATION_SIZE, type VatMode } from '../../contracts/constants';
 import type { Purchase, PurchaseItem, Supplier } from '../../contracts/types';
 import { db } from '../../db/dexie';
+import { addDaysIso } from '../../services/creditLedger';
 import { generateUuidV4 } from '../../services/crypto';
 import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
 import {
@@ -22,11 +24,20 @@ import {
   evaluatePurchaseItemPriceAlert,
   type EnrichedOcrInvoice,
 } from '../../services/purchaseOcr';
+import {
+  buildSupplierPaymentWhatsAppText,
+  buildSupplierStatementDocument,
+  buildSupplierStatementWhatsAppText,
+  computeSupplierBalanceSummary,
+  getEffectivePurchaseDueDate,
+} from '../../services/supplierLedger';
+import { sendWhatsAppMessage } from '../../services/whatsappAutomation';
 import { SMART_PO_DRAFT_STORAGE_KEY } from '../../services/bakeryIntelligence';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
+import { AccountStatementModal } from '../ai-assistant/AccountStatementModal';
 import { PurchaseOcrModal } from './PurchaseOcrModal';
 
 const PURCHASE_CATEGORIES = [
@@ -65,6 +76,7 @@ export function PurchasesPage() {
   const deleteSupplier = useFinanceStore((s) => s.deleteSupplier);
   const savePurchase = useFinanceStore((s) => s.savePurchase);
   const addPurchasePayment = useFinanceStore((s) => s.addPurchasePayment);
+  const recordSupplierBulkPayment = useFinanceStore((s) => s.recordSupplierBulkPayment);
   const deletePurchasePayment = useFinanceStore((s) => s.deletePurchasePayment);
   const deletePurchase = useFinanceStore((s) => s.deletePurchase);
 
@@ -90,6 +102,7 @@ export function PurchasesPage() {
   const [costDriftItems, setCostDriftItems] = useState<BomCostDriftItem[]>([]);
   const [applyingDrift, setApplyingDrift] = useState(false);
   const [pDate, setPDate] = useState(todayIso);
+  const [pDueDate, setPDueDate] = useState('');
   const [pSupplierId, setPSupplierId] = useState('');
   const [pCategory, setPCategory] = useState(PURCHASE_CATEGORIES[0]);
   const [pVatMode, setPVatMode] = useState<VatMode>('exclusive');
@@ -105,8 +118,20 @@ export function PurchasesPage() {
   const [supName, setSupName] = useState('');
   const [supPhone, setSupPhone] = useState('');
   const [supVat, setSupVat] = useState('');
+  const [supOpeningBalance, setSupOpeningBalance] = useState('0');
+  const [supTermsDays, setSupTermsDays] = useState('0');
+  const [supCreditLimit, setSupCreditLimit] = useState('0');
   const [supNotes, setSupNotes] = useState('');
   const [savingSup, setSavingSup] = useState(false);
+
+  // Supplier Account Statement & Bulk FIFO Payment Voucher Modals
+  const [statementDoc, setStatementDoc] = useState<AccountStatementDocument | null>(null);
+  const [bulkPaySupplier, setBulkPaySupplier] = useState<Supplier | null>(null);
+  const [bulkPayAmount, setBulkPayAmount] = useState('');
+  const [bulkPayMethod, setBulkPayMethod] = useState<'cash' | 'transfer' | 'card'>('transfer');
+  const [bulkPayDate, setBulkPayDate] = useState(todayIso);
+  const [bulkPayNote, setBulkPayNote] = useState('');
+  const [savingBulkPay, setSavingBulkPay] = useState(false);
 
   // Settle Payment & Detail Preview Modals
   const [payingPurchase, setPayingPurchase] = useState<Purchase | null>(null);
@@ -509,6 +534,7 @@ export function PurchasesPage() {
         tenantId: activeTenant.id,
         branchId: activeBranch.id,
         purchaseDate: pDate,
+        dueDate: pDueDate || null,
         supplierId: sup?.id || null,
         supplierName: sup?.name || 'مورد نقدي',
         category: pCategory,
@@ -557,11 +583,17 @@ export function PurchasesPage() {
       setSupName(sup.name);
       setSupPhone(sup.phone);
       setSupVat(sup.vat_number);
+      setSupOpeningBalance(String(sup.opening_balance ?? 0));
+      setSupTermsDays(String(sup.payment_terms_days ?? 0));
+      setSupCreditLimit(String(sup.credit_limit ?? 0));
       setSupNotes(sup.notes);
     } else {
       setSupName('');
       setSupPhone('');
       setSupVat('');
+      setSupOpeningBalance('0');
+      setSupTermsDays('0');
+      setSupCreditLimit('0');
       setSupNotes('');
     }
     setSupModalOpen(true);
@@ -578,6 +610,9 @@ export function PurchasesPage() {
         name: supName,
         phone: supPhone,
         vat_number: supVat,
+        opening_balance: Number(supOpeningBalance) || 0,
+        payment_terms_days: Number(supTermsDays) || 0,
+        credit_limit: Number(supCreditLimit) || 0,
         notes: supNotes,
       });
       setSupModalOpen(false);
@@ -784,13 +819,26 @@ export function PurchasesPage() {
                     </td>
                   </tr>
                 ) : (
-                  pagedPurchases.map((pur) => (
+                  pagedPurchases.map((pur) => {
+                    const linkedSup = pur.supplier_id
+                      ? suppliers.find((s) => s.id === pur.supplier_id)
+                      : null;
+                    const effDue = getEffectivePurchaseDueDate(pur, linkedSup);
+                    const isOverdue = Boolean(
+                      effDue && effDue < todayIso && (Number(pur.remaining_amount) || 0) > 0
+                    );
+                    return (
                     <tr key={pur.id} className="hover:bg-stoneBg/60">
                       <td className="py-3 px-4 font-mono font-extrabold text-forest whitespace-nowrap">
                         {pur.reference_number}
                       </td>
                       <td className="py-3 px-3 font-mono text-xs text-gray-600 whitespace-nowrap">
-                        {pur.purchase_date}
+                        <div>{pur.purchase_date}</div>
+                        {effDue && (
+                          <div className={`text-[10px] font-sans font-bold ${isOverdue ? 'text-rose-700' : 'text-gray-500'}`}>
+                            {isOverdue ? `⚠️ متأخرة (${effDue})` : `استحقاق: ${effDue}`}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 font-bold text-gray-900">{pur.supplier_name}</td>
                       <td className="py-3 px-3 text-xs text-gray-500">{pur.category}</td>
@@ -869,7 +917,8 @@ export function PurchasesPage() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -886,32 +935,107 @@ export function PurchasesPage() {
               <thead>
                 <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
                   <th className="py-3 px-4">اسم المورد</th>
-                  <th className="py-3 px-3">الجوال / الضريبي</th>
-                  <th className="py-3 px-3 text-center">فواتير الفرع</th>
-                  <th className="py-3 px-3">مشتريات الفرع</th>
+                  <th className="py-3 px-3">الجوال / الضريبي / المهلة</th>
+                  <th className="py-3 px-3 text-center">الفواتير</th>
+                  <th className="py-3 px-3">افتتاحي</th>
+                  <th className="py-3 px-3">المشتريات</th>
                   <th className="py-3 px-3">المدفوع</th>
-                  <th className="py-3 px-3">المتبقي بالفرع</th>
-                  <th className="py-3 px-4 text-center">إجراءات</th>
+                  <th className="py-3 px-3">المستحق الحالي</th>
+                  <th className="py-3 px-4 text-center">إجراءات المحاسبة</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-xs sm:text-sm">
                 {suppliers.map((s) => {
-                  const sOrders = purchases.filter((p) => p.supplier_id === s.id);
-                  const tot = roundMoney(sOrders.reduce((acc, o) => acc + o.total, 0), dec);
-                  const paid = roundMoney(sOrders.reduce((acc, o) => acc + o.paid_amount, 0), dec);
-                  const rem = roundMoney(sOrders.reduce((acc, o) => acc + o.remaining_amount, 0), dec);
+                  const summary = computeSupplierBalanceSummary({
+                    supplier: s,
+                    purchases,
+                    decimals: dec,
+                    todayIso,
+                  });
                   return (
                     <tr key={s.id} className="hover:bg-stoneBg/60">
-                      <td className="py-3 px-4 font-extrabold text-gray-900">{s.name}</td>
-                      <td className="py-3 px-3 text-xs font-mono text-gray-500">
-                        {s.phone || '-'} {s.vat_number ? `• ${s.vat_number}` : ''}
+                      <td className="py-3 px-4 font-extrabold text-gray-900">
+                        <div>{s.name}</div>
+                        {summary.overdueAmount > 0 && (
+                          <span className="inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                            ⚠️ متأخر: {fmt(summary.overdueAmount)} ({summary.overdueInvoicesCount})
+                          </span>
+                        )}
                       </td>
-                      <td className="py-3 px-3 text-center font-bold">{sOrders.length}</td>
-                      <td className="py-3 px-3 font-extrabold text-gray-900">{fmt(tot)}</td>
-                      <td className="py-3 px-3 font-bold text-emerald-700">{fmt(paid)}</td>
-                      <td className="py-3 px-3 font-extrabold text-amber-700">{fmt(rem)}</td>
+                      <td className="py-3 px-3 text-xs font-mono text-gray-500">
+                        <div>{s.phone || '-'}</div>
+                        <div className="text-[10px] font-sans">
+                          {s.vat_number ? `ضريبي: ${s.vat_number}` : ''}
+                          {summary.paymentTermsDays > 0 ? ` • مهلة ${summary.paymentTermsDays} يوم` : ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-center font-bold">{summary.totalInvoicesCount}</td>
+                      <td className="py-3 px-3 font-semibold text-gray-600">
+                        {summary.openingBalance > 0 ? fmt(summary.openingBalance) : '—'}
+                      </td>
+                      <td className="py-3 px-3 font-extrabold text-gray-900">{fmt(summary.totalInvoiced)}</td>
+                      <td className="py-3 px-3 font-bold text-emerald-700">{fmt(summary.totalPaid)}</td>
+                      <td className={`py-3 px-3 font-extrabold ${summary.currentBalance > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        {fmt(summary.currentBalance)}
+                      </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="tbl-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const doc = buildSupplierStatementDocument({
+                                supplier: s,
+                                purchases,
+                                tenant: activeTenant,
+                                branchName: activeBranch?.name || '',
+                              });
+                              setStatementDoc(doc);
+                            }}
+                            className="btn btn-soft btn-sm"
+                            title="عرض وطباعة كشف حساب المورد (A4 / 80mm / CSV)"
+                          >
+                            📑 كشف حساب
+                          </button>
+                          {summary.openInvoicesCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBulkPaySupplier(s);
+                                setBulkPayAmount(String(summary.currentBalance));
+                                setBulkPayDate(todayIso);
+                                setBulkPayNote('');
+                              }}
+                              className="btn btn-primary btn-sm"
+                              title="سند صرف عام يُوزّع تلقائياً على أقدم فواتير المورد"
+                            >
+                              💵 سند صرف
+                            </button>
+                          )}
+                          {s.phone && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const text = buildSupplierStatementWhatsAppText({
+                                  supplier: s,
+                                  summary,
+                                  tenant: activeTenant,
+                                });
+                                const res = await sendWhatsAppMessage({
+                                  phone: s.phone,
+                                  text,
+                                  tenant: activeTenant,
+                                  allowFallbackToWaMe: true,
+                                });
+                                if (res.ok && res.via !== 'wa_me') {
+                                  showToast(`💬 تم إرسال ملخص الحساب للمورد ${s.name} عبر واتساب`, 'forest');
+                                }
+                              }}
+                              className="btn btn-secondary btn-sm"
+                              title="إرسال ملخص كشف الحساب للمورد عبر واتساب"
+                            >
+                              💬
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -921,7 +1045,7 @@ export function PurchasesPage() {
                               setDebouncedQuery('');
                               setPage(1);
                             }}
-                            className="btn btn-soft btn-sm"
+                            className="btn btn-secondary btn-sm"
                           >
                             🧾 فواتيره
                           </button>
@@ -986,7 +1110,14 @@ export function PurchasesPage() {
               <select
                 id="pur-sup-sel"
                 value={pSupplierId}
-                onChange={(e) => setPSupplierId(e.target.value)}
+                onChange={(e) => {
+                  const nextSupId = e.target.value;
+                  setPSupplierId(nextSupId);
+                  const chosen = suppliers.find((s) => s.id === nextSupId);
+                  if (chosen && (chosen.payment_terms_days || 0) > 0) {
+                    setPDueDate(addDaysIso(pDate, chosen.payment_terms_days || 0));
+                  }
+                }}
                 className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               >
                 <option value="">مورد مباشر</option>
@@ -1005,6 +1136,16 @@ export function PurchasesPage() {
                 required
                 value={pDate}
                 onChange={(e) => setPDate(e.target.value)}
+                className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              />
+            </div>
+            <div>
+              <label htmlFor="pur-due-date-inp" className="font-bold text-gray-700 block mb-1">الاستحقاق (للآجل):</label>
+              <input
+                id="pur-due-date-inp"
+                type="date"
+                value={pDueDate}
+                onChange={(e) => setPDueDate(e.target.value)}
                 className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               />
             </div>
@@ -1383,6 +1524,50 @@ export function PurchasesPage() {
               className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
             />
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="sup-opening-inp" className="font-bold text-gray-700 block mb-1">رصيد افتتاحي منقول</label>
+              <input
+                id="sup-opening-inp"
+                name="supplier_opening_balance"
+                type="number"
+                min="0"
+                step="any"
+                dir="ltr"
+                value={supOpeningBalance}
+                onChange={(e) => setSupOpeningBalance(e.target.value)}
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label htmlFor="sup-terms-inp" className="font-bold text-gray-700 block mb-1">مهلة السداد (أيام)</label>
+              <input
+                id="sup-terms-inp"
+                name="supplier_payment_terms_days"
+                type="number"
+                min="0"
+                max="365"
+                dir="ltr"
+                value={supTermsDays}
+                onChange={(e) => setSupTermsDays(e.target.value)}
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="sup-limit-inp" className="font-bold text-gray-700 block mb-1">حد الائتمان لدى المورد (اختياري)</label>
+            <input
+              id="sup-limit-inp"
+              name="supplier_credit_limit"
+              type="number"
+              min="0"
+              step="any"
+              dir="ltr"
+              value={supCreditLimit}
+              onChange={(e) => setSupCreditLimit(e.target.value)}
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+            />
+          </div>
           <input name="purchases_page_text_12"
             type="text"
             value={supNotes}
@@ -1603,6 +1788,143 @@ export function PurchasesPage() {
           </div>
         )}
       </Modal>
+
+      {/* Bulk FIFO Supplier Payment Voucher Modal */}
+      <Modal
+        open={Boolean(bulkPaySupplier)}
+        onClose={() => setBulkPaySupplier(null)}
+        title={`💵 سند صرف عام (توزيع تلقائي) — ${bulkPaySupplier?.name || ''}`}
+        subtitle="يتم توزيع المبلغ تلقائياً على أقدم فواتير المورد غير المسددة (FIFO)"
+        maxWidthClass="max-w-md"
+      >
+        {bulkPaySupplier && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (savingBulkPay) return;
+              setSavingBulkPay(true);
+              try {
+                const res = await recordSupplierBulkPayment({
+                  tenantId: activeTenant.id,
+                  supplierId: bulkPaySupplier.id,
+                  amount: Number(bulkPayAmount),
+                  method: bulkPayMethod,
+                  date: bulkPayDate,
+                  note: bulkPayNote,
+                  decimals: dec,
+                });
+                if (!res.ok) {
+                  showToast(res.error || 'تعذر تسجيل سند الصرف', 'amber');
+                  return;
+                }
+                const updatedSummary = computeSupplierBalanceSummary({
+                  supplier: bulkPaySupplier,
+                  purchases: useFinanceStore.getState().purchases,
+                  decimals: dec,
+                  todayIso,
+                });
+                showToast(
+                  `✅ تم اعتماد سند الصرف وتوزيع ${fmt(res.totalAllocated)} على ${res.allocatedCount} فاتورة (${res.affectedReferences.join('، ')})`,
+                  'forest'
+                );
+                if (bulkPaySupplier.phone) {
+                  const waText = buildSupplierPaymentWhatsAppText({
+                    supplier: bulkPaySupplier,
+                    amount: res.totalAllocated,
+                    method: bulkPayMethod,
+                    date: bulkPayDate,
+                    affectedRefs: res.affectedReferences,
+                    newBalance: updatedSummary.currentBalance,
+                    tenant: activeTenant,
+                    note: bulkPayNote,
+                  });
+                  void sendWhatsAppMessage({
+                    phone: bulkPaySupplier.phone,
+                    text: waText,
+                    tenant: activeTenant,
+                    allowFallbackToWaMe: false,
+                  });
+                }
+                setBulkPaySupplier(null);
+              } finally {
+                setSavingBulkPay(false);
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="bulk-pay-amt" className="font-bold text-gray-700 block mb-1">المبلغ المدفوع *</label>
+                <input
+                  id="bulk-pay-amt"
+                  name="bulk_pay_amount"
+                  type="number"
+                  required
+                  min="0.01"
+                  step="any"
+                  dir="ltr"
+                  value={bulkPayAmount}
+                  onChange={(e) => setBulkPayAmount(e.target.value)}
+                  className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
+                />
+              </div>
+              <div>
+                <label htmlFor="bulk-pay-date" className="font-bold text-gray-700 block mb-1">تاريخ الصرف *</label>
+                <input
+                  id="bulk-pay-date"
+                  name="bulk_pay_date"
+                  type="date"
+                  required
+                  value={bulkPayDate}
+                  onChange={(e) => setBulkPayDate(e.target.value)}
+                  className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="bulk-pay-method" className="font-bold text-gray-700 block mb-1">طريقة الدفع</label>
+              <select
+                id="bulk-pay-method"
+                name="bulk_pay_method"
+                value={bulkPayMethod}
+                onChange={(e) => setBulkPayMethod(e.target.value as 'cash' | 'transfer' | 'card')}
+                className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              >
+                <option value="transfer">🏦 تحويل بنكي</option>
+                <option value="cash">💵 نقدي من الخزينة</option>
+                <option value="card">💳 بطاقة / مدى</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="bulk-pay-note" className="font-bold text-gray-700 block mb-1">بيان / رقم الحوالة</label>
+              <input
+                id="bulk-pay-note"
+                name="bulk_pay_note"
+                type="text"
+                value={bulkPayNote}
+                onChange={(e) => setBulkPayNote(e.target.value)}
+                placeholder="مثال: حوالة بنكية رقم..."
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl"
+              />
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <button type="submit" disabled={savingBulkPay} className="btn btn-primary btn-md flex-1">
+                {savingBulkPay ? '⏳ جاري التوزيع...' : '✅ اعتماد سند الصرف وتوزيعه'}
+              </button>
+              <button type="button" onClick={() => setBulkPaySupplier(null)} className="btn btn-ghost btn-md">
+                إلغاء
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Printable Supplier Account Statement Modal (A4 + 80mm + CSV + WhatsApp) */}
+      <AccountStatementModal
+        open={Boolean(statementDoc)}
+        onClose={() => setStatementDoc(null)}
+        statement={statementDoc}
+      />
 
       {/* BOM Cost Drift Alert Modal — warns owner when rising material prices squeeze product margins */}
       <Modal

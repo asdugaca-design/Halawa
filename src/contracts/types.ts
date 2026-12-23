@@ -597,6 +597,9 @@ export interface Supplier {
   name: string;
   phone: string;
   vat_number: string;
+  opening_balance?: number;
+  payment_terms_days?: number;
+  credit_limit?: number;
   notes: string;
   created_at: string;
 }
@@ -627,6 +630,7 @@ export interface Purchase {
   branch_id: string;
   reference_number: string;
   purchase_date: string;
+  due_date?: string | null;
   supplier_id: string | null;
   supplier_name: string;
   category: string;

@@ -22,9 +22,10 @@ import type {
   WasteReason,
 } from '../contracts/types';
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
+import { addDaysIso } from '../services/creditLedger';
 import { generateUuidV4 } from '../services/crypto';
 import { inferExpenseCostType } from '../services/financialAnalysis';
-import { buildSequentialNumber } from '../services/formatters';
+import { buildSequentialNumber, toLocalDateIso } from '../services/formatters';
 import { calculateTaxBreakdown, roundMoney } from '../services/mathEngine';
 import { computeProductionYieldMetrics } from '../services/workshopOps';
 import { useCatalogStore } from './catalogStore';
@@ -64,6 +65,9 @@ interface FinanceState {
     name: string;
     phone: string;
     vat_number: string;
+    opening_balance?: number;
+    payment_terms_days?: number;
+    credit_limit?: number;
     notes: string;
   }) => Promise<Supplier>;
   deleteSupplier: (supplierId: string, tenantId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -72,6 +76,7 @@ interface FinanceState {
     tenantId: string;
     branchId: string;
     purchaseDate: string;
+    dueDate?: string | null;
     supplierId: string | null;
     supplierName: string;
     category: string;
@@ -93,6 +98,23 @@ interface FinanceState {
     note: string;
     decimals?: number;
   }) => Promise<{ ok: boolean; error?: string }>;
+
+  recordSupplierBulkPayment: (params: {
+    tenantId: string;
+    supplierId: string;
+    amount: number;
+    method: 'cash' | 'transfer' | 'card';
+    date: string;
+    note: string;
+    decimals?: number;
+  }) => Promise<{
+    ok: boolean;
+    allocatedCount: number;
+    totalAllocated: number;
+    remainingUnallocated: number;
+    affectedReferences: string[];
+    error?: string;
+  }>;
 
   deletePurchasePayment: (params: {
     purchaseId: string;
@@ -391,14 +413,32 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     void useSyncStore.getState().refreshStats();
   },
 
-  saveSupplier: async ({ id, tenantId, name, phone, vat_number, notes }) => {
+  saveSupplier: async ({
+    id,
+    tenantId,
+    name,
+    phone,
+    vat_number,
+    opening_balance,
+    payment_terms_days,
+    credit_limit,
+    notes,
+  }) => {
     const existing = id ? get().suppliers.find((s) => s.id === id) : undefined;
+    const rawOpening = Number(opening_balance ?? existing?.opening_balance ?? 0);
+    const rawTerms = Number(payment_terms_days ?? existing?.payment_terms_days ?? 0);
+    const rawLimit = Number(credit_limit ?? existing?.credit_limit ?? 0);
     const record: Supplier = {
       id: id || generateUuidV4(),
       tenant_id: tenantId,
       name: name.trim(),
       phone: phone.trim(),
       vat_number: vat_number.trim(),
+      opening_balance: Number.isFinite(rawOpening) ? roundMoney(Math.max(0, rawOpening), 2) : 0,
+      payment_terms_days: Number.isFinite(rawTerms)
+        ? Math.max(0, Math.min(365, Math.floor(rawTerms)))
+        : 0,
+      credit_limit: Number.isFinite(rawLimit) ? roundMoney(Math.max(0, rawLimit), 2) : 0,
       notes: notes.trim(),
       created_at: existing?.created_at || new Date().toISOString(),
     };
@@ -462,6 +502,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     tenantId,
     branchId,
     purchaseDate,
+    dueDate,
     supplierId,
     supplierName,
     category,
@@ -535,6 +576,14 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     const nowIso = new Date().toISOString();
     const clientEventId = generateUuidV4();
 
+    const linkedSup = supplierId ? get().suppliers.find((s) => s.id === supplierId) : null;
+    const cleanDueDate =
+      dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+        ? dueDate
+        : linkedSup && (linkedSup.payment_terms_days || 0) > 0
+          ? addDaysIso(purchaseDate, linkedSup.payment_terms_days || 0)
+          : null;
+
     const purchase: Purchase = {
       id: generateUuidV4(),
       client_event_id: clientEventId,
@@ -542,6 +591,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       branch_id: branchId,
       reference_number: refNum,
       purchase_date: purchaseDate,
+      due_date: cleanDueDate,
       supplier_id: supplierId,
       supplier_name: supplierName.trim() || 'مورد نقدي',
       category,
@@ -760,6 +810,106 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     } finally {
       paymentMutationLocks.delete(purchaseId);
     }
+  },
+
+  recordSupplierBulkPayment: async ({
+    tenantId,
+    supplierId,
+    amount,
+    method,
+    date,
+    note,
+    decimals = 2,
+  }) => {
+    const cleanAmount = roundMoney(Number(amount), decimals);
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      return {
+        ok: false,
+        allocatedCount: 0,
+        totalAllocated: 0,
+        remainingUnallocated: 0,
+        affectedReferences: [],
+        error: 'أدخل مبلغ صرف صحيحاً أكبر من صفر',
+      };
+    }
+
+    const openPurchases = (await db.purchases.where('tenant_id').equals(tenantId).toArray())
+      .filter((p) => p.supplier_id === supplierId && (Number(p.remaining_amount) || 0) > 0)
+      .sort(
+        (a, b) =>
+          a.purchase_date.localeCompare(b.purchase_date) ||
+          a.created_at.localeCompare(b.created_at)
+      );
+
+    if (openPurchases.length === 0) {
+      return {
+        ok: false,
+        allocatedCount: 0,
+        totalAllocated: 0,
+        remainingUnallocated: cleanAmount,
+        affectedReferences: [],
+        error: 'لا توجد فواتير مشتريات مفتوحة أو مستحقة لهذا المورد حالياً',
+      };
+    }
+
+    let pool = cleanAmount;
+    let totalAllocated = 0;
+    const affectedReferences: string[] = [];
+    const updatedMap = new Map<string, Purchase>();
+
+    for (const p of openPurchases) {
+      if (pool <= 0) break;
+      const rem = roundMoney(Math.max(0, Number(p.remaining_amount) || 0), decimals);
+      if (rem <= 0) continue;
+      const alloc = roundMoney(Math.min(pool, rem), decimals);
+      if (alloc <= 0) continue;
+
+      const payment: PurchasePayment = {
+        id: generateUuidV4(),
+        date: date || toLocalDateIso(),
+        amount: alloc,
+        method,
+        note: note.trim() ? `سند صرف عام: ${note.trim()}` : 'سند صرف عام (توزيع تلقائي)',
+      };
+      const nextPaid = roundMoney((Number(p.paid_amount) || 0) + alloc, decimals);
+      const nextRem = roundMoney(Math.max(0, (Number(p.total) || 0) - nextPaid), decimals);
+      const nextStatus: Purchase['payment_status'] = nextRem === 0 ? 'paid' : 'partial';
+
+      const updated: Purchase = {
+        ...p,
+        paid_amount: nextPaid,
+        remaining_amount: nextRem,
+        payment_status: nextStatus,
+        payments: [...(p.payments || []), payment],
+      };
+
+      await writeWithOutbox({
+        table: db.purchases,
+        record: updated,
+        tenantId: updated.tenant_id,
+        entityType: 'purchase',
+      });
+
+      updatedMap.set(updated.id, updated);
+      affectedReferences.push(updated.reference_number);
+      pool = roundMoney(Math.max(0, pool - alloc), decimals);
+      totalAllocated = roundMoney(totalAllocated + alloc, decimals);
+    }
+
+    if (updatedMap.size > 0) {
+      set((state) => ({
+        purchases: state.purchases.map((p) => updatedMap.get(p.id) || p),
+      }));
+      void useSyncStore.getState().refreshStats();
+    }
+
+    return {
+      ok: true,
+      allocatedCount: updatedMap.size,
+      totalAllocated,
+      remainingUnallocated: pool,
+      affectedReferences,
+    };
   },
 
   deletePurchasePayment: async ({ purchaseId, paymentId, decimals = 2 }) => {

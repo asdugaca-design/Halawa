@@ -624,10 +624,19 @@ CREATE TABLE IF NOT EXISTS public.suppliers (
   name text NOT NULL,
   phone text NOT NULL DEFAULT '',
   vat_number text NOT NULL DEFAULT '',
+  opening_balance numeric(14, 4) NOT NULL DEFAULT 0,
+  payment_terms_days integer NOT NULL DEFAULT 0 CHECK (payment_terms_days >= 0 AND payment_terms_days <= 365),
+  credit_limit numeric(14, 4) NOT NULL DEFAULT 0 CHECK (credit_limit >= 0),
   notes text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS suppliers_tenant_id_idx ON public.suppliers (tenant_id);
+
+-- Idempotent B2B supplier accounting column upgrades for pre-existing databases
+ALTER TABLE public.suppliers
+  ADD COLUMN IF NOT EXISTS opening_balance numeric(14, 4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS payment_terms_days integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS credit_limit numeric(14, 4) NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS public.purchases (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -636,6 +645,7 @@ CREATE TABLE IF NOT EXISTS public.purchases (
   branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
   reference_number text NOT NULL,
   purchase_date date NOT NULL DEFAULT current_date,
+  due_date date,
   supplier_id uuid REFERENCES public.suppliers(id) ON DELETE SET NULL,
   supplier_name text NOT NULL DEFAULT '',
   category text NOT NULL DEFAULT 'مواد خام ومكونات',
@@ -653,6 +663,9 @@ CREATE TABLE IF NOT EXISTS public.purchases (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS purchases_tenant_date_idx ON public.purchases (tenant_id, purchase_date DESC);
+
+ALTER TABLE public.purchases
+  ADD COLUMN IF NOT EXISTS due_date date;
 
 -- Idempotent domain-bound CHECK upgrades for pre-existing databases
 DO $$
