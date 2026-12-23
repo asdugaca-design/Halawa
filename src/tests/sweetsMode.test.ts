@@ -25,11 +25,17 @@ describe('Batch 1: Sweets-Shop Mode, Gram Recipes, Pricing Calculator & Starter 
   it('detects no-tables sweets mode and auto prep-ticket flags accurately', () => {
     const restaurantTenant = {
       business_type: 'مطعم وكافيه',
-      menu_design: getDefaultMenuDesignConfig(),
+      menu_design: {
+        ...getDefaultMenuDesignConfig(),
+        disableTables: false,
+      },
     };
     expect(isTablesDisabledForTenant(restaurantTenant)).toBe(false);
     expect(isSweetsOrBakeryBusiness(restaurantTenant)).toBe(false);
     expect(isAutoPrintPrepEnabled(restaurantTenant)).toBe(false);
+
+    // Default config disables tables for sweets workshop
+    expect(getDefaultMenuDesignConfig().disableTables).toBe(true);
 
     const sweetsTenant = {
       business_type: 'مخبز وحلويات',

@@ -929,7 +929,7 @@ export function getDefaultMenuDesignConfig(primary = '#1E4D3B', accent = '#D9770
     showStoriesBar: true,
     showActiveCouponsInMenu: true,
     showSoldOutItems: false,
-    disableTables: false,
+    disableTables: true,
     autoPrintPrepTicket: false,
     wifiInfo: '',
     workingHours: '',

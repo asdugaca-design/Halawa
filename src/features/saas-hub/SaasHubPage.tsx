@@ -658,9 +658,10 @@ export function SaasHubPage() {
                   className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold"
                 />
               </div>
+            {!disableTables && (
               <div>
                 <label htmlFor="hub-tables" className="font-bold text-gray-700 block mb-1">
-                  عدد الطاولات {disableTables && <span className="text-[10px] text-amber-700">(معطّل)</span>}
+                  عدد الطاولات
                 </label>
                 <input
                   id="hub-tables"
@@ -668,12 +669,12 @@ export function SaasHubPage() {
                   min="1"
                   max="200"
                   dir="ltr"
-                  disabled={disableTables}
                   value={tableCount}
                   onChange={(e) => setTableCount(e.target.value)}
-                  className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold disabled:opacity-50"
+                  className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold"
                 />
               </div>
+            )}
             </div>
 
             {/* Sweets Shop / Direct Counter Operation Mode Toggles */}
@@ -816,12 +817,6 @@ export function SaasHubPage() {
                     style={{ backgroundColor: primaryCol }}
                   >
                     ✅ إتمام البيع
-                  </span>
-                  <span
-                    className="px-2.5 py-1.5 rounded-xl text-white font-extrabold text-[11px]"
-                    style={{ backgroundColor: 'rgb(var(--accent-dark-rgb))' }}
-                  >
-                    🔔 نداء
                   </span>
                 </div>
               </div>

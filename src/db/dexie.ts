@@ -496,12 +496,13 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
     }
 
     const existingDemoTenant = await db.tenants.get(DEMO_IDS.TENANT_ALASALAH);
-    const sweetsMigrated = await db.app_meta.get('demo_sweets_catalog_v2');
+    const sweetsMigrated = await db.app_meta.get('demo_sweets_no_tables_v3');
     const needsLegacyDemoUpgrade =
       Boolean(existingDemoTenant) &&
       !sweetsMigrated &&
       (existingDemoTenant?.name_ar === 'مطعم ومقهى الأصالة' ||
-        existingDemoTenant?.business_type === 'مطعم وكافيه');
+        existingDemoTenant?.business_type === 'مطعم وكافيه' ||
+        !existingDemoTenant?.menu_design?.disableTables);
     if (existingDemoTenant && !needsLegacyDemoUpgrade) return;
 
     // Avoid Dexie `&slug` ConstraintError if a real production tenant already owns 'alasalah' or 'rashfa'
@@ -539,13 +540,14 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         currency_symbol: 'ر.س',
         vat_mode: 'exclusive',
         vat_rate: 15,
-        table_count: 12,
+        table_count: 1,
         plan_id: 'pro',
         subscription_status: 'active',
         expires_at: exp180,
         feature_overrides: null,
         menu_design: {
           ...getDefaultMenuDesignConfig('#1E4D3B', '#D97706'),
+          disableTables: true,
           featuredTitle: '🌟 اختيارات الشيف للحلويات',
         },
         qr_design: getDefaultQRDesign(),
@@ -587,12 +589,15 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         currency_symbol: 'ر.س',
         vat_mode: 'exclusive',
         vat_rate: 15,
-        table_count: 8,
+        table_count: 1,
         plan_id: 'basic',
         subscription_status: 'trial',
         expires_at: exp14,
         feature_overrides: null,
-        menu_design: getDefaultMenuDesignConfig('#7C2D12', '#D97706'),
+        menu_design: {
+          ...getDefaultMenuDesignConfig('#7C2D12', '#D97706'),
+          disableTables: true,
+        },
         qr_design: getDefaultQRDesign(),
         zatca_config: {
           env: 'sandbox',
@@ -1228,6 +1233,7 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         await db.suppliers.bulkPut(suppliers);
         await db.coupons.bulkPut(coupons);
         await db.app_meta.put({ key: 'demo_sweets_catalog_v2', value: true });
+        await db.app_meta.put({ key: 'demo_sweets_no_tables_v3', value: true });
         // Never overwrite customized Super Admin local config when re-seeding demo tenants
         const existingAdminCfg = await db.app_meta.get('super_admin_config');
         if (!existingAdminCfg) {

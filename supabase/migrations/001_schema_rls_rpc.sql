@@ -4218,6 +4218,8 @@ BEGIN
     'showStoriesBar', true,
     'showActiveCouponsInMenu', true,
     'showSoldOutItems', false,
+    'disableTables', true,
+    'autoPrintPrepTicket', false,
     'wifiInfo', '',
     'workingHours', '',
     'instagramHandle', '',
@@ -4234,9 +4236,9 @@ BEGIN
     'qrEyeColor', '',
     'qrBgColor', '#FFFFFF',
     'centerLogo', 'brand',
-    'centerIcon', '🍽️',
+    'centerIcon', '🧁',
     'showHeaderLogo', true,
-    'showTableBadge', true,
+    'showTableBadge', false,
     'headlineText', 'امسح الكود لتصفح المنيو',
     'sublineText', 'واطلب مباشرة دون انتظار • Scan to Order'
   );

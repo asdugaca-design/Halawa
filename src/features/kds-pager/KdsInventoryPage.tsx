@@ -682,7 +682,7 @@ export function KdsInventoryPage() {
                 }
                 className="btn btn-accent btn-sm flex-1"
               >
-                🔔 جاهز + رن البيجر
+                ✅ جاهز للتسليم
               </button>
             </>
           )}
@@ -708,8 +708,9 @@ export function KdsInventoryPage() {
                   })
                 }
                 className="btn btn-accent btn-sm flex-1"
+                title="إعادة تنبيه الجاهزية"
               >
-                🔔 رنّ
+                🔔 تنبيه
               </button>
               {waPhone && (
                 <button
@@ -754,16 +755,16 @@ export function KdsInventoryPage() {
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold text-gray-900">
             {canViewKdsBoard && canManageInventory
-              ? '👨‍🍳 المخزون والوصفات (BOM) وشاشة المطبخ (KDS) والبيجر'
+              ? '👨‍🍳 المخزون والوصفات (BOM) وشاشة التحضير (KDS)'
               : canViewKdsBoard
-                ? '👨‍🍳 شاشة تحضير المطبخ (KDS) ولوحة نداء البيجر'
+                ? '👨‍🍳 شاشة تحضير المعمل (KDS)'
                 : '📦 المخزون والمواد الخام ووصفات الأصناف (BOM)'}
           </h1>
           <p className="text-xs text-gray-500">
             {canViewKdsBoard && canManageInventory
-              ? 'ربط الأصناف بالمواد الخام، خصم تلقائي عند البيع مع تنبيه النواقص، شاشة تحضير المطبخ المباشرة، ونداء البيجر'
+              ? 'ربط الأصناف بالمواد الخام، خصم تلقائي عند البيع مع تنبيه النواقص، وشاشة تحضير المعمل المباشرة'
               : canViewKdsBoard
-                ? 'متابعة تذاكر التحضير المباشرة وتحديث حالة الطلبات وإرسال نداء البيجر للعملاء عند الجاهزية'
+                ? 'متابعة تذاكر التحضير المباشرة وتحديث حالة الطلبات حتى التسليم'
                 : 'متابعة أرصدة المواد الخام وتنبيه النواقص وربط الأصناف بوصفاتها وتكلفتها'}
           </p>
         </div>
@@ -776,14 +777,7 @@ export function KdsInventoryPage() {
                 className="btn btn-secondary btn-md"
               >
                 <span>🖥️</span>
-                <span>شاشة المطبخ (مستقلة)</span>
-              </Link>
-              <Link
-                to={`/tv-pager/${encodeURIComponent(activeTenant.slug)}?branch=${encodeURIComponent(activeBranch.id)}`}
-                className="btn btn-secondary btn-md"
-              >
-                <span>📟</span>
-                <span>شاشة النداء TV</span>
+                <span>شاشة التحضير (مستقلة)</span>
               </Link>
             </>
           )}
@@ -803,22 +797,13 @@ export function KdsInventoryPage() {
       {/* Sub-Navigation */}
       <div className="segmented-group overflow-x-auto max-w-full">
         {canViewKdsBoard && (
-          <>
-            <button
-              type="button"
-              onClick={() => switchTab('kds')}
-              className={`segmented-item ${tab === 'kds' ? 'is-active' : ''}`}
-            >
-              👨‍🍳 شاشة تحضير المطبخ ({pending.length + preparing.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab('pager')}
-              className={`segmented-item ${tab === 'pager' ? 'is-active' : ''}`}
-            >
-              📟 لوحة نداء البيجر ({ready.length})
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => switchTab('kds')}
+            className={`segmented-item ${tab === 'kds' ? 'is-active' : ''}`}
+          >
+            👨‍🍳 شاشة تحضير المعمل ({pending.length + preparing.length})
+          </button>
         )}
         {(canManageInventory || canViewKdsBoard) && (
           <>

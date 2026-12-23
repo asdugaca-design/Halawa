@@ -263,9 +263,9 @@ export function ReceiptModal({
                 {order.source === 'QR' ? 'منيو الزبون (QR)' : 'شاشة الكاشير'}
               </span>
             </div>
-            {order.pager_number && (
+            {order.pager_number && !order.tenant_id?.includes('demo') && (
               <div className="flex justify-between text-forest font-extrabold">
-                <span>📟 رقم البيجر / النداء:</span>
+                <span>رقم الطلب / التسليم:</span>
                 <span className="font-mono">{order.pager_number}</span>
               </div>
             )}

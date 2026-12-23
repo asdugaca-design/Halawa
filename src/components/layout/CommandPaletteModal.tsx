@@ -142,7 +142,7 @@ export function CommandPaletteModal({
         section: 'kds',
         to: '/kds',
         icon: '👨‍🍳',
-        title: canManageInventory ? 'شاشة المطبخ (KDS) والمخزون' : 'شاشة المطبخ (KDS) والبيجر',
+        title: canManageInventory ? 'شاشة التحضير (KDS) والمخزون' : 'شاشة التحضير (KDS)',
         sub: 'التنقل السريع',
       },
       { id: 'nav-mgmt', section: 'management', to: '/management', icon: '📊', title: 'لوحة الأرباح والإدارة', sub: 'التنقل السريع' },
@@ -151,7 +151,7 @@ export function CommandPaletteModal({
       { id: 'nav-exp', section: 'expenses', to: '/expenses', icon: '💸', title: 'المصروفات التشغيلية', sub: 'المحاسبة' },
       { id: 'nav-hub', section: 'saas-hub', to: '/saas-hub', icon: '🏢', title: 'مركز المنشأة والهوية والمنيو', sub: 'الإعدادات' },
       { id: 'nav-cloud', section: 'cloud-zatca', to: '/cloud-zatca', icon: '☁️', title: 'السحابة (Supabase) و ZATCA و ESC/POS', sub: 'الربط التقني' },
-      { id: 'nav-qr', section: 'qr-studio', to: '/qr-studio', icon: '🔳', title: 'باركود الطاولات وإعدادات المتجر', sub: 'الإعدادات' },
+      { id: 'nav-qr', section: 'qr-studio', to: '/qr-studio', icon: '🔳', title: 'باركود المنيو وإعدادات المتجر', sub: 'الإعدادات' },
     ];
 
     const list: CommandItem[] = [];

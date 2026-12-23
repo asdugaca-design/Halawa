@@ -130,7 +130,6 @@ export function PosPage() {
   const mergeQrOrderIntoTableTab = useOpsStore((s) => s.mergeQrOrderIntoTableTab);
   const rejectQrPendingOrder = useOpsStore((s) => s.rejectQrPendingOrder);
   const advanceKdsTicketStatus = useOpsStore((s) => s.advanceKdsTicketStatus);
-  const ringKdsTicketPager = useOpsStore((s) => s.ringKdsTicketPager);
   const ringPagerForOrder = useOpsStore((s) => s.ringPagerForOrder);
   const resolveWaiterCall = useOpsStore((s) => s.resolveWaiterCall);
   const submitCreditNote = useOpsStore((s) => s.submitCreditNote);
@@ -810,10 +809,7 @@ export function PosPage() {
     setReceiptModalOrder(res.order);
     void maybeAutoPrintEscPos(res.order);
     void maybeAutoSendWhatsAppInvoice(res.order);
-    showToast(
-      `✅ تم إصدار الفاتورة #${res.order.invoice_number} • بيجر ${res.order.pager_number}`,
-      'forest'
-    );
+    showToast(`✅ تم إصدار الفاتورة #${res.order.invoice_number}`, 'forest');
   };
 
   const handleHoldCurrent = async () => {
@@ -1802,18 +1798,6 @@ export function PosPage() {
                       💬
                     </a>
                   )}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await ringKdsTicketPager(tk.id);
-                      playPagerChime(activeTenant.sound_enabled ?? true);
-                      showToast(`🔔 تم إعادة نداء بيجر ${tk.pager_number}`, 'forest');
-                    }}
-                    className="btn btn-accent btn-sm !h-7 !px-2"
-                    title="إعادة رن البيجر"
-                  >
-                    🔔
-                  </button>
                   <button
                     type="button"
                     onClick={() => void advanceKdsTicketStatus(tk.id, 'completed')}

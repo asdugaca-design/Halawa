@@ -76,7 +76,7 @@ export interface FeatureCatalogItem {
 export const SAAS_FEATURE_CATALOG: readonly FeatureCatalogItem[] = [
   { key: 'qrMenu', icon: '📱', name: 'منيو الزبون التفاعلي (QR)', minPlan: 'free' },
   { key: 'menuDesigner', icon: '🎨', name: 'استوديو تصميم المنيو وطباعة PDF', minPlan: 'basic' },
-  { key: 'kdsPager', icon: '👨‍🍳', name: 'شاشة المطبخ المباشرة (KDS) والبيجر', minPlan: 'basic' },
+  { key: 'kdsPager', icon: '👨‍🍳', name: 'شاشة التحضير المباشرة (KDS)', minPlan: 'basic' },
   { key: 'inventoryBom', icon: '📦', name: 'المخزون والوصفات (BOM) والنواقص', minPlan: 'pro' },
   { key: 'purchases', icon: '🛒', name: 'المشتريات والموردون والذمم الآجلة', minPlan: 'basic' },
   { key: 'expenses', icon: '💸', name: 'المصروفات التشغيلية', minPlan: 'free' },
@@ -205,7 +205,7 @@ export interface StaffPermissions {
 
 export const PERMISSION_LABELS_AR: Record<keyof StaffPermissions, string> = {
   canSell: 'البيع في الكاشير',
-  canViewKds: 'شاشة التحضير (KDS) والبيجر',
+  canViewKds: 'شاشة التحضير (KDS)',
   canDiscount: 'تطبيق خصم يدوي',
   canSellCredit: 'البيع بالآجل وتحصيل الذمم',
   canRefund: 'إصدار مرتجع / دائن',
