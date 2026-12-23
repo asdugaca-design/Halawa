@@ -51,6 +51,7 @@ import { CustomerWalletModal } from '../menu/CustomerWalletModal';
 interface CustomersDirectoryModalProps {
   open: boolean;
   onClose: () => void;
+  inline?: boolean;
   orders: Order[];
   creditNotes?: CreditNote[];
   customers: Customer[];
@@ -85,6 +86,7 @@ const PAYMENT_METHOD_OPTIONS: Array<{ value: CustomerPaymentMethod; label: strin
 export function CustomersDirectoryModal({
   open,
   onClose,
+  inline = false,
   orders,
   creditNotes = [],
   customers,
@@ -561,14 +563,10 @@ export function CustomersDirectoryModal({
       .slice(0, 10);
   }, [paymentTargetRow, customerPayments]);
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="🏪 دليل العملاء والبيع بالجملة وحسابات الآجل"
-      subtitle="إدارة عملاء المحلات والآجل، حدود الائتمان، تسجيل التحصيلات، وكشوف الحسابات والولاء"
-      maxWidthClass="max-w-4xl"
-    >
+  if (!inline && !open) return null;
+
+  const content = (
+    <>
       <div className="space-y-3.5">
         {/* KPI Summary Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
@@ -1456,6 +1454,37 @@ export function CustomersDirectoryModal({
           onNotify={(msg) => showToast(msg, 'forest')}
         />
       )}
+    </>
+  );
+
+  if (inline) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-2xl p-4 border border-gray-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg sm:text-xl font-extrabold text-gray-900 flex items-center gap-2">
+              <span>🏪</span>
+              <span>دليل العملاء والبيع بالجملة وحسابات الآجل</span>
+            </h1>
+            <p className="text-xs text-gray-500">
+              إدارة عملاء المحلات والآجل، حدود الائتمان، تسجيل التحصيلات، وكشوف الحسابات والولاء
+            </p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">{content}</div>
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="🏪 دليل العملاء والبيع بالجملة وحسابات الآجل"
+      subtitle="إدارة عملاء المحلات والآجل، حدود الائتمان، تسجيل التحصيلات، وكشوف الحسابات والولاء"
+      maxWidthClass="max-w-4xl"
+    >
+      {content}
     </Modal>
   );
 }

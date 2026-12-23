@@ -48,9 +48,11 @@ function downloadJsonSpecFile(filename: string, obj: unknown) {
 export function WalletPassStudioModal({
   open,
   onClose,
+  inline = false,
 }: {
   open: boolean;
   onClose: () => void;
+  inline?: boolean;
 }) {
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeStaff = useAuthStore((s) => s.activeStaff);
@@ -305,15 +307,7 @@ export function WalletPassStudioModal({
 
   const targetStamps = Math.max(3, Math.min(12, Number(draft.stampsTarget) || 8));
 
-  return (
-    <>
-      <Modal
-        open={open}
-        onClose={onClose}
-        title="💳 استوديو بطاقة المحفظة الذكية وإشعار القرب (Apple / Google Wallet)"
-        subtitle="بطاقة ولاء يضيفها الزبون لمحفظة جواله وتُظهر إشعار الترحيب تلقائياً عند اقترابه من الفرع"
-        maxWidthClass="max-w-4xl"
-      >
+  const innerContent = (
         <div className="space-y-4 text-xs">
           <div className="segmented-group">
             <button
@@ -872,7 +866,33 @@ export function WalletPassStudioModal({
             </div>
           </div>
         </div>
-      </Modal>
+  );
+
+  return (
+    <>
+      {inline ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
+          <div className="border-b border-gray-100 pb-3">
+            <h2 className="text-base font-extrabold text-gray-900">
+              💳 استوديو بطاقة المحفظة الذكية وإشعار القرب (Apple / Google Wallet)
+            </h2>
+            <p className="text-xs text-gray-500">
+              بطاقة ولاء يضيفها الزبون لمحفظة جواله وتُظهر إشعار الترحيب تلقائياً عند اقترابه من الفرع
+            </p>
+          </div>
+          {innerContent}
+        </div>
+      ) : (
+        <Modal
+          open={open}
+          onClose={onClose}
+          title="💳 استوديو بطاقة المحفظة الذكية وإشعار القرب (Apple / Google Wallet)"
+          subtitle="بطاقة ولاء يضيفها الزبون لمحفظة جواله وتُظهر إشعار الترحيب تلقائياً عند اقترابه من الفرع"
+          maxWidthClass="max-w-4xl"
+        >
+          {innerContent}
+        </Modal>
+      )}
 
       <CustomerWalletModal
         open={open && customerPreviewOpen}

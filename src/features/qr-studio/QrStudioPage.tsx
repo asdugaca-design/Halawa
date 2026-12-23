@@ -542,32 +542,46 @@ export function QrStudioPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (!isSuperAdmin && !hasSubscriptionFeature(activeTenant, planMatrix, 'menuDesigner')) {
-                openFeatureLockedModal('menuDesigner');
-                return;
-              }
-              setMenuDesignerOpen(true);
-            }}
-            className="btn btn-soft btn-md"
-          >
-            🎨 استوديو المنيو
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!isSuperAdmin && !hasSubscriptionFeature(activeTenant, planMatrix, 'walletPass')) {
-                openFeatureLockedModal('walletPass');
-                return;
-              }
-              setWalletStudioOpen(true);
-            }}
-            className="btn btn-secondary btn-md"
-          >
-            💳 بطاقة المحفظة
-          </button>
+          <div className="segmented-group overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuDesignerOpen(false);
+                setWalletStudioOpen(false);
+              }}
+              className={`segmented-item ${!menuDesignerOpen && !walletStudioOpen ? 'is-active' : ''}`}
+            >
+              🔳 باركود QR والإعدادات
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isSuperAdmin && !hasSubscriptionFeature(activeTenant, planMatrix, 'menuDesigner')) {
+                  openFeatureLockedModal('menuDesigner');
+                  return;
+                }
+                setWalletStudioOpen(false);
+                setMenuDesignerOpen(true);
+              }}
+              className={`segmented-item ${menuDesignerOpen ? 'is-active' : ''}`}
+            >
+              🎨 استوديو المنيو
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isSuperAdmin && !hasSubscriptionFeature(activeTenant, planMatrix, 'walletPass')) {
+                  openFeatureLockedModal('walletPass');
+                  return;
+                }
+                setMenuDesignerOpen(false);
+                setWalletStudioOpen(true);
+              }}
+              className={`segmented-item ${walletStudioOpen ? 'is-active' : ''}`}
+            >
+              💳 بطاقة المحفظة
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -581,23 +595,30 @@ export function QrStudioPage() {
           >
             ⭐ تقييمات الزبائن ({feedbacks.length})
           </button>
-          <button
-            type="button"
-            disabled={savingQr}
-            onClick={() => {
-              if (!hasQrMenuFeature) {
-                openFeatureLockedModal('qrMenu');
-                return;
-              }
-              void handleSaveQrDesign();
-            }}
-            className="btn btn-primary btn-md"
-          >
-            {savingQr ? 'جاري الحفظ...' : '💾 حفظ تصميم QR'}
-          </button>
+          {!menuDesignerOpen && !walletStudioOpen && (
+            <button
+              type="button"
+              disabled={savingQr}
+              onClick={() => {
+                if (!hasQrMenuFeature) {
+                  openFeatureLockedModal('qrMenu');
+                  return;
+                }
+                void handleSaveQrDesign();
+              }}
+              className="btn btn-primary btn-md"
+            >
+              {savingQr ? 'جاري الحفظ...' : '💾 حفظ تصميم QR'}
+            </button>
+          )}
         </div>
       </div>
 
+      {menuDesignerOpen ? (
+        <MenuDesignerModal open inline onClose={() => setMenuDesignerOpen(false)} />
+      ) : walletStudioOpen ? (
+        <WalletPassStudioModal open inline onClose={() => setWalletStudioOpen(false)} />
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Card Live Preview + Export Actions (7 cols) */}
         <div className="lg:col-span-7 space-y-5">
@@ -1520,12 +1541,7 @@ export function QrStudioPage() {
           </div>
         </div>
       </div>
-
-      {/* Menu Designer Modal */}
-      <MenuDesignerModal open={menuDesignerOpen} onClose={() => setMenuDesignerOpen(false)} />
-
-      {/* Wallet Pass & Geofence Studio Modal */}
-      <WalletPassStudioModal open={walletStudioOpen} onClose={() => setWalletStudioOpen(false)} />
+      )}
 
       {/* Customer CSAT Feedbacks Modal */}
       <Modal

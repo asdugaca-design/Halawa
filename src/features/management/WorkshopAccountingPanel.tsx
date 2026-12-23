@@ -149,7 +149,7 @@ export function WorkshopAccountingPanel({
         <div className="bg-white rounded-2xl p-4 border border-emerald-200 space-y-1">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-gray-600">لك عند المحلات (ذمم مدينة)</span>
-            <Link to="/invoices" className="text-[11px] font-extrabold text-forest hover:underline">
+            <Link to="/invoices?tab=customers" className="text-[11px] font-extrabold text-forest hover:underline">
               العملاء ←
             </Link>
           </div>

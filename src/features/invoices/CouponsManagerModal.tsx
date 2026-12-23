@@ -11,6 +11,7 @@ import { useUiStore } from '../../stores/uiStore';
 interface CouponsManagerModalProps {
   open: boolean;
   onClose: () => void;
+  inline?: boolean;
   coupons: Coupon[];
   tenant: Tenant;
 }
@@ -18,6 +19,7 @@ interface CouponsManagerModalProps {
 export function CouponsManagerModal({
   open,
   onClose,
+  inline = false,
   coupons,
   tenant,
 }: CouponsManagerModalProps) {
@@ -113,14 +115,7 @@ export function CouponsManagerModal({
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="🎟️ إدارة أكواد الخصم والعروض الترويجية"
-      subtitle="تعمل تلقائياً في سلة منيو الزبون (QR) وشاشة الكاشير مع متابعة عدد الاستخدامات"
-      maxWidthClass="max-w-2xl"
-    >
+  const innerContent = (
       <div className="space-y-4">
         <form
           onSubmit={handleSubmit}
@@ -292,6 +287,34 @@ export function CouponsManagerModal({
           )}
         </div>
       </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">
+          <h1 className="text-lg sm:text-xl font-extrabold text-gray-900 flex items-center gap-2">
+            <span>🎟️</span>
+            <span>إدارة أكواد الخصم والعروض الترويجية</span>
+          </h1>
+          <p className="text-xs text-gray-500">
+            تعمل تلقائياً في سلة منيو الزبون (QR) وشاشة الكاشير مع متابعة عدد الاستخدامات
+          </p>
+        </div>
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">{innerContent}</div>
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="🎟️ إدارة أكواد الخصم والعروض الترويجية"
+      subtitle="تعمل تلقائياً في سلة منيو الزبون (QR) وشاشة الكاشير مع متابعة عدد الاستخدامات"
+      maxWidthClass="max-w-2xl"
+    >
+      {innerContent}
     </Modal>
   );
 }

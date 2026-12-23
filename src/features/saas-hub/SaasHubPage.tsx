@@ -22,7 +22,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { MenuDesignerModal } from '../menu-studio/MenuDesignerModal';
 import { ProductFormModal } from './ProductFormModal';
 
-type HubTab = 'brand' | 'categories' | 'products';
+type HubTab = 'brand' | 'categories' | 'products' | 'menu-designer';
 
 const BRAND_PRESETS = [
   { label: 'الأخضر الملكي', primary: '#1E4D3B', accent: '#D97706' },
@@ -396,7 +396,7 @@ export function SaasHubPage() {
                 openFeatureLockedModal('menuDesigner');
                 return;
               }
-              setMenuDesignerOpen(true);
+              setTab('menu-designer');
             }}
             className="btn btn-secondary btn-md"
           >
@@ -438,7 +438,24 @@ export function SaasHubPage() {
         >
           🧁 الأصناف والأسعار ({products.length})
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!hasDesignerFeature) {
+              openFeatureLockedModal('menuDesigner');
+              return;
+            }
+            setTab('menu-designer');
+          }}
+          className={`segmented-item ${tab === 'menu-designer' ? 'is-active' : ''}`}
+        >
+          🎨 تصميم منيو QR
+        </button>
       </div>
+
+      {tab === 'menu-designer' && (
+        <MenuDesignerModal open inline onClose={() => setTab('brand')} />
+      )}
 
       {/* TAB 1: Brand, Tax & Live Receipt Preview */}
       {tab === 'brand' && (

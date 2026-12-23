@@ -90,14 +90,21 @@ export function InvoicesPage() {
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
   const showToast = useUiStore((s) => s.showToast);
 
-  const activeSection: 'invoices' | 'preorders' =
-    searchParams.get('tab') === 'preorders' ? 'preorders' : 'invoices';
-  const setActiveSection = (next: 'invoices' | 'preorders') => {
+  const tabParam = searchParams.get('tab');
+  const activeSection: 'invoices' | 'customers' | 'preorders' | 'coupons' =
+    tabParam === 'customers'
+      ? 'customers'
+      : tabParam === 'preorders'
+        ? 'preorders'
+        : tabParam === 'coupons'
+          ? 'coupons'
+          : 'invoices';
+  const setActiveSection = (next: 'invoices' | 'customers' | 'preorders' | 'coupons') => {
     const nextParams = new URLSearchParams(searchParams);
-    if (next === 'preorders') {
-      nextParams.set('tab', 'preorders');
-    } else {
+    if (next === 'invoices') {
       nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', next);
     }
     setSearchParams(nextParams, { replace: true });
   };
@@ -115,8 +122,6 @@ export function InvoicesPage() {
   const [returnAuthorizedBySupOrderId, setReturnAuthorizedBySupOrderId] = useState<string | null>(null);
   const [pendingSupReturnOrder, setPendingSupReturnOrder] = useState<Order | null>(null);
   const [previewCreditNote, setPreviewCreditNote] = useState<CreditNote | null>(null);
-  const [customersModalOpen, setCustomersModalOpen] = useState(false);
-  const [couponsModalOpen, setCouponsModalOpen] = useState(false);
   const [ringingOrderIds, setRingingOrderIds] = useState<Set<string>>(() => new Set());
 
   // Close all modals & clear supervisor refund grants on tenant, branch, staff switch, or POS PIN lock
@@ -126,8 +131,6 @@ export function InvoicesPage() {
     setReturnAuthorizedBySupOrderId(null);
     setPendingSupReturnOrder(null);
     setPreviewCreditNote(null);
-    setCustomersModalOpen(false);
-    setCouponsModalOpen(false);
   }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, posLocked]);
 
   useEffect(() => {
@@ -408,14 +411,26 @@ export function InvoicesPage() {
 
   return (
     <div className="space-y-5">
-      {/* Top Section Switcher: Invoices vs Events Pre-Orders */}
+      {/* Top Section Switcher: Invoices, Customers & Credit, Pre-Orders, Coupons */}
       <div className="segmented-group overflow-x-auto max-w-full">
         <button
           type="button"
           onClick={() => setActiveSection('invoices')}
           className={`segmented-item ${activeSection === 'invoices' ? 'is-active' : ''}`}
         >
-          🧾 سجل الفواتير والعملاء ({orders.length})
+          🧾 سجل الفواتير ({orders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('customers')}
+          className={`segmented-item ${activeSection === 'customers' ? 'is-active' : ''}`}
+        >
+          🏪 العملاء والآجل
+          {totalOpenReceivables > 0 && (
+            <span className="ms-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
+              {formatAmountNumber(totalOpenReceivables, activeTenant.currency_code)}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -429,9 +444,51 @@ export function InvoicesPage() {
             </span>
           )}
         </button>
+        {canManageCatalog && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!hasCouponsFeature) {
+                openFeatureLockedModal('couponsLoyalty');
+                return;
+              }
+              setActiveSection('coupons');
+            }}
+            className={`segmented-item ${activeSection === 'coupons' ? 'is-active' : ''}`}
+          >
+            🎟️ أكواد الخصم ({coupons.length})
+          </button>
+        )}
       </div>
 
-      {activeSection === 'preorders' ? (
+      {activeSection === 'customers' ? (
+        <CustomersDirectoryModal
+          open
+          inline
+          onClose={() => setActiveSection('invoices')}
+          orders={orders}
+          creditNotes={creditNotes}
+          customers={customers}
+          customerPayments={customerPayments}
+          tenant={activeTenant}
+          branch={activeBranch}
+          onFilterByCustomer={(q) => {
+            setSearchInput(q);
+            setDebouncedQuery(q.trim().toLowerCase());
+            setDateRange('all');
+            setPage(1);
+            setActiveSection('invoices');
+          }}
+        />
+      ) : activeSection === 'coupons' && canManageCatalog ? (
+        <CouponsManagerModal
+          open
+          inline
+          onClose={() => setActiveSection('invoices')}
+          coupons={coupons}
+          tenant={activeTenant}
+        />
+      ) : activeSection === 'preorders' ? (
         <PreOrdersPanel
           tenant={activeTenant}
           branch={activeBranch}
@@ -479,37 +536,6 @@ export function InvoicesPage() {
               </button>
             ))}
           </div>
-
-          {canManageCatalog && (
-            <button
-              type="button"
-              onClick={() => {
-                if (!hasCouponsFeature) {
-                  openFeatureLockedModal('couponsLoyalty');
-                  return;
-                }
-                setCouponsModalOpen(true);
-              }}
-              className="btn btn-secondary btn-md"
-            >
-              <span>🎟️</span>
-              <span>أكواد الخصم</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setCustomersModalOpen(true)}
-            className="btn btn-secondary btn-md"
-          >
-            <span>🏪</span>
-            <span>العملاء والآجل</span>
-            {totalOpenReceivables > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
-                {formatAmountNumber(totalOpenReceivables, activeTenant.currency_code)}
-              </span>
-            )}
-          </button>
 
           <button type="button" onClick={handleExportCsv} className="btn btn-secondary btn-md">
             <span>⬇️</span>
@@ -957,32 +983,6 @@ export function InvoicesPage() {
         }}
         onCancel={() => setPendingSupReturnOrder(null)}
       />
-
-      <CustomersDirectoryModal
-        open={customersModalOpen}
-        onClose={() => setCustomersModalOpen(false)}
-        orders={orders}
-        creditNotes={creditNotes}
-        customers={customers}
-        customerPayments={customerPayments}
-        tenant={activeTenant}
-        branch={activeBranch}
-        onFilterByCustomer={(q) => {
-          setSearchInput(q);
-          setDebouncedQuery(q.trim().toLowerCase());
-          setDateRange('all');
-          setPage(1);
-        }}
-      />
-
-      {canManageCatalog && (
-        <CouponsManagerModal
-          open={couponsModalOpen}
-          onClose={() => setCouponsModalOpen(false)}
-          coupons={coupons}
-          tenant={activeTenant}
-        />
-      )}
         </>
       )}
     </div>

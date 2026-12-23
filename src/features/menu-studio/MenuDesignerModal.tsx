@@ -42,11 +42,12 @@ function safeCssColor(val: string | undefined, fallback: string): string {
 interface MenuDesignerModalProps {
   open: boolean;
   onClose: () => void;
+  inline?: boolean;
 }
 
 type StudioTab = 'appearance' | 'layout' | 'content' | 'delivery';
 
-export function MenuDesignerModal({ open, onClose }: MenuDesignerModalProps) {
+export function MenuDesignerModal({ open, onClose, inline = false }: MenuDesignerModalProps) {
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
   const activeStaff = useAuthStore((s) => s.activeStaff);
@@ -383,15 +384,7 @@ ${fontLinksHtml}
     });
   };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      busy={saving || uploadingCover}
-      title="🎨 استوديو تصميم منيو الزبون (QR)"
-      subtitle="تحكم كامل في المظهر والتخطيط والخطوط والألوان لكل منشأة"
-      maxWidthClass="max-w-lg"
-    >
+  const innerContent = (
       <div className="space-y-4 text-xs">
         <div className="segmented-group w-full grid grid-cols-2 sm:grid-cols-4">
           <button
@@ -1123,6 +1116,32 @@ ${fontLinksHtml}
           </button>
         </div>
       </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4">
+        <div className="border-b border-gray-100 pb-3">
+          <h2 className="text-base font-extrabold text-gray-900">🎨 استوديو تصميم منيو الزبون (QR)</h2>
+          <p className="text-xs text-gray-500">
+            تحكم كامل في المظهر والتخطيط والخطوط والألوان لكل منشأة
+          </p>
+        </div>
+        {innerContent}
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      busy={saving || uploadingCover}
+      title="🎨 استوديو تصميم منيو الزبون (QR)"
+      subtitle="تحكم كامل في المظهر والتخطيط والخطوط والألوان لكل منشأة"
+      maxWidthClass="max-w-lg"
+    >
+      {innerContent}
     </Modal>
   );
 }
