@@ -147,9 +147,9 @@ describe('Batch 1: Supplier Accounts Payable Ledger, Statements & FIFO Bulk Paym
     expect(doc.rows.length).toBe(3);
     expect(doc.rows[0].ref).toBe('OPEN');
     expect(doc.rows[0].balance).toBe(200);
-    expect(doc.rows[1].credit).toBe(500);
+    expect(doc.rows[1].debit).toBe(500);
     expect(doc.rows[1].balance).toBe(700);
-    expect(doc.rows[2].debit).toBe(300);
+    expect(doc.rows[2].credit).toBe(300);
     expect(doc.rows[2].balance).toBe(400);
     expect(doc.csvRows.length).toBe(3);
   });

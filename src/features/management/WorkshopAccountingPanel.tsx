@@ -153,8 +153,8 @@ export function WorkshopAccountingPanel({
               العملاء ←
             </Link>
           </div>
-          <p className="text-xl font-extrabold text-emerald-700" dir="ltr">
-            {fmt(arAging.totals.totalDue)}
+          <p className="text-xl font-extrabold text-emerald-700">
+            <span dir="ltr" className="inline-block">{fmt(arAging.totals.totalDue)}</span>
           </p>
           <p className="text-[11px] text-rose-700 font-bold">
             {arAging.totals.totalOverdue > 0
@@ -170,8 +170,8 @@ export function WorkshopAccountingPanel({
               الموردون ←
             </Link>
           </div>
-          <p className="text-xl font-extrabold text-amber-700" dir="ltr">
-            {fmt(apAging.totals.totalDue)}
+          <p className="text-xl font-extrabold text-amber-700">
+            <span dir="ltr" className="inline-block">{fmt(apAging.totals.totalDue)}</span>
           </p>
           <p className="text-[11px] text-rose-700 font-bold">
             {apAging.totals.totalOverdue > 0
@@ -186,9 +186,8 @@ export function WorkshopAccountingPanel({
             className={`text-xl font-extrabold ${
               netCreditPosition >= 0 ? 'text-forest' : 'text-rose-700'
             }`}
-            dir="ltr"
           >
-            {fmt(netCreditPosition)}
+            <span dir="ltr" className="inline-block">{fmt(netCreditPosition)}</span>
           </p>
           <p className="text-[11px] text-gray-500">
             {netCreditPosition >= 0
@@ -203,9 +202,8 @@ export function WorkshopAccountingPanel({
             className={`text-xl font-extrabold ${
               cashbook.netCashflow >= 0 ? 'text-forest' : 'text-rose-700'
             }`}
-            dir="ltr"
           >
-            {fmt(cashbook.netCashflow)}
+            <span dir="ltr" className="inline-block">{fmt(cashbook.netCashflow)}</span>
           </p>
           <p className="text-[11px] text-gray-600">
             داخل: <strong className="text-emerald-700">{fmt(cashbook.totalInflow)}</strong> • خارج:{' '}

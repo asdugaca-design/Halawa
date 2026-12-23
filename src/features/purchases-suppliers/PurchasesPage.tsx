@@ -343,8 +343,12 @@ export function PurchasesPage() {
       rem = roundMoney(rem + p.remaining_amount, dec);
       if (p.remaining_amount > 0) dueCount += 1;
     }
-    return { total, vat, paid, rem, dueCount };
-  }, [purchases, dec]);
+    const openingTotal = roundMoney(
+      suppliers.reduce((acc, s) => acc + Math.max(0, Number(s.opening_balance) || 0), 0),
+      dec
+    );
+    return { total, vat, paid, rem: roundMoney(rem + openingTotal, dec), dueCount };
+  }, [purchases, suppliers, dec]);
 
   if (!activeTenant || !activeBranch || (!activeStaff && !isSuperAdmin)) return null;
 

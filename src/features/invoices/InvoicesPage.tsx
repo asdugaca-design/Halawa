@@ -695,11 +695,6 @@ export function InvoicesPage() {
                           <span className="font-mono font-extrabold text-forest">
                             {ord.invoice_number}
                           </span>
-                          {ord.pager_number && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-stoneBg border border-gray-200 text-[10px] font-mono font-extrabold text-gray-700">
-                              📟 {ord.pager_number}
-                            </span>
-                          )}
                         </div>
                         {retSummary.isFullyReturned ? (
                           <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-extrabold">
@@ -804,14 +799,6 @@ export function InvoicesPage() {
 
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="tbl-actions">
-                          <button
-                            type="button"
-                            disabled={ringingOrderIds.has(ord.id)}
-                            onClick={() => void handleRingOrder(ord)}
-                            className="btn btn-accent btn-sm"
-                          >
-                            🔔 نداء
-                          </button>
                           <button
                             type="button"
                             onClick={() => setReceiptOrder(ord)}

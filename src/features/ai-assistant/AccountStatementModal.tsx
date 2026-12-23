@@ -161,7 +161,7 @@ export function AccountStatementModal({
           </div>
 
           {/* Summary KPI Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className={`grid grid-cols-2 gap-2.5 ${statement.metrics.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
             {statement.metrics.map((m, idx) => {
               const toneClass =
                 m.tone === 'positive'

@@ -1,7 +1,7 @@
 import type { AccountStatementDocument, StatementLedgerRow } from '../contracts/aiTypes';
 import type { Purchase, Supplier, Tenant } from '../contracts/types';
 import { addDaysIso } from './creditLedger';
-import { formatDateTime, normalizePhoneKey, toLocalDateIso } from './formatters';
+import { normalizePhoneKey, toLocalDateIso } from './formatters';
 import { formatAmountNumber, formatMoney, getCurrencyInfo, roundMoney } from './mathEngine';
 
 export interface SupplierBalanceSummary {
@@ -170,8 +170,8 @@ export function buildSupplierStatementDocument(params: {
       date: p.purchase_date,
       ref: p.reference_number,
       description: `فاتورة مشتريات — ${itemsSummary}`,
-      debit: 0,
-      credit: roundMoney(Math.max(0, Number(p.total) || 0), dec),
+      debit: roundMoney(Math.max(0, Number(p.total) || 0), dec),
+      credit: 0,
       note: due ? `استحقاق: ${due}` : p.notes || undefined,
     });
 
@@ -183,8 +183,8 @@ export function buildSupplierStatementDocument(params: {
         date: pay.date,
         ref: p.reference_number,
         description: `سند صرف للمورد (${methodLabel})`,
-        debit: roundMoney(Math.max(0, Number(pay.amount) || 0), dec),
-        credit: 0,
+        debit: 0,
+        credit: roundMoney(Math.max(0, Number(pay.amount) || 0), dec),
         note: pay.note || undefined,
       });
     }
@@ -200,21 +200,21 @@ export function buildSupplierStatementDocument(params: {
       date: '—',
       ref: 'OPEN',
       description: 'رصيد افتتاحي منقول للمورد',
-      debit: 0,
-      credit: summary.openingBalance,
+      debit: summary.openingBalance,
+      credit: 0,
       balance: running,
     });
   }
 
   for (const ev of events) {
     if (fromDate && ev.date < fromDate) {
-      running = roundMoney(Math.max(0, running + ev.credit - ev.debit), dec);
+      running = roundMoney(Math.max(0, running + ev.debit - ev.credit), dec);
       continue;
     }
     if (toDate && ev.date > toDate) {
       continue;
     }
-    running = roundMoney(Math.max(0, running + ev.credit - ev.debit), dec);
+    running = roundMoney(Math.max(0, running + ev.debit - ev.credit), dec);
     rows.push({
       date: ev.date,
       ref: ev.ref,
@@ -231,7 +231,7 @@ export function buildSupplierStatementDocument(params: {
       ? `${fromDate || 'البداية'} ← ${toDate || toLocalDateIso()}`
       : 'كامل الفترة حتى اليوم';
 
-  const csvHeaders = ['التاريخ', 'المرجع', 'البيان', 'مسدّد (مدين)', 'مستحق (دائن)', 'الرصيد للمورد', 'ملاحظات'];
+  const csvHeaders = ['التاريخ', 'المرجع', 'البيان', 'قيمة الفاتورة', 'دفعة مسددة', 'الرصيد للمورد', 'ملاحظات'];
   const csvRows = rows.map((r) => [
     r.date,
     r.ref,
@@ -250,7 +250,7 @@ export function buildSupplierStatementDocument(params: {
     title: 'كشف حساب مورد (الذمم الدائنة)',
     subtitle: tenant.name_ar,
     periodLabel,
-    generatedAt: formatDateTime(new Date().toISOString()),
+    generatedAt: new Date().toISOString(),
     tenantName: tenant.name_ar,
     branchName: params.branchName || '',
     currencyCode: tenant.currency_code,
