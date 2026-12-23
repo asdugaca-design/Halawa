@@ -56,7 +56,20 @@ import { CloseShiftModal } from '../shifts-returns-staff/CloseShiftModal';
 import { CreditNoteModal } from '../shifts-returns-staff/CreditNoteModal';
 import { OpenShiftModal } from '../shifts-returns-staff/OpenShiftModal';
 import { ReturnModal } from '../shifts-returns-staff/ReturnModal';
+import {
+  connectDigitalScale,
+  disconnectDigitalScale,
+  isDigitalScaleWebSerialSupported,
+  type ScaleReading,
+} from '../../services/digitalScale';
+import { matchProductFromBarcodeOrScale } from '../../services/scaleBarcode';
+import {
+  buildInvoiceWhatsAppMessage,
+  getTenantWhatsAppConfig,
+  sendWhatsAppMessage,
+} from '../../services/whatsappAutomation';
 import { HeldOrdersModal } from './HeldOrdersModal';
+import { BarcodeCameraScannerModal } from './BarcodeCameraScannerModal';
 import { PreCheckModal } from './PreCheckModal';
 import { ProductCustomizationModal } from './ProductCustomizationModal';
 import { QuickAvailabilityModal } from './QuickAvailabilityModal';
@@ -222,6 +235,12 @@ export function PosPage() {
   const [lastSentKdsTicket, setLastSentKdsTicket] = useState<KdsTicket | null>(null);
   const [isSendingToKitchen, setIsSendingToKitchen] = useState(false);
   const [pendingVoidTabPinTarget, setPendingVoidTabPinTarget] = useState<TableTab | null>(null);
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+  const [scaleBarOpen, setScaleBarOpen] = useState(false);
+  const [scaleLabel, setScaleLabel] = useState('');
+  const [scaleReading, setScaleReading] = useState<ScaleReading | null>(null);
+  const [scaleBusy, setScaleBusy] = useState(false);
+  const [manualWeightKg, setManualWeightKg] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const shiftPopoverRef = useRef<HTMLDivElement>(null);
@@ -581,16 +600,166 @@ export function PosPage() {
     if (!activeTenant) return;
     if (!isSuperAdmin && !hasSubscriptionFeature(activeTenant, planMatrix, 'escPos')) return;
     try {
-      const { buildEscPosReceiptBytes, getEscPosConfig, sendRawEscPosBytes } = await import(
+      const { buildSmartEscPosReceiptBytes, getEscPosConfig, sendRawEscPosBytes } = await import(
         '../../services/escpos'
       );
       const cfg = getEscPosConfig();
-      if (!cfg.autoPrint) return;
-      const bytes = buildEscPosReceiptBytes(ord, activeTenant, cfg);
+      if (!cfg.autoPrint || cfg.driver === 'ipad_airprint') return;
+      const bytes = buildSmartEscPosReceiptBytes(ord, activeTenant, cfg);
       await sendRawEscPosBytes(bytes, cfg);
     } catch {
       // Non-blocking auto print
     }
+  };
+
+  const maybeAutoSendWhatsAppInvoice = async (ord: Order) => {
+    if (!activeTenant || !ord.customer_phone) return;
+    const waCfg = getTenantWhatsAppConfig(activeTenant);
+    if (!waCfg.autoSendInvoice || waCfg.provider === 'wa_me' || !waCfg.baseUrl) return;
+    try {
+      const text = buildInvoiceWhatsAppMessage(ord, activeTenant);
+      const res = await sendWhatsAppMessage({
+        phone: ord.customer_phone,
+        text,
+        tenant: activeTenant,
+        configOverride: waCfg,
+        allowFallbackToWaMe: false,
+      });
+      if (res.ok) {
+        showToast('💬 تم إرسال الفاتورة تلقائياً عبر واتساب', 'forest');
+      }
+    } catch {
+      // Non-blocking WhatsApp notification
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      void disconnectDigitalScale();
+    };
+  }, []);
+
+  const activeScaleWeightKg = useMemo(() => {
+    const manualNum = Number(manualWeightKg);
+    if (Number.isFinite(manualNum) && manualNum > 0) {
+      return Number(manualNum.toFixed(3));
+    }
+    if (scaleReading && scaleReading.weightKg > 0) {
+      return scaleReading.weightKg;
+    }
+    return null;
+  }, [manualWeightKg, scaleReading]);
+
+  const handleToggleDigitalScale = async () => {
+    if (scaleBusy) return;
+    if (scaleLabel) {
+      await disconnectDigitalScale();
+      setScaleLabel('');
+      setScaleReading(null);
+      showToast('⚖️ تم فصل الميزان الرقمي', 'amber');
+      return;
+    }
+    setScaleBusy(true);
+    try {
+      const res = await connectDigitalScale({
+        onReading: (reading) => setScaleReading(reading),
+        onDisconnect: () => {
+          setScaleLabel('');
+          setScaleReading(null);
+        },
+      });
+      if (!res.ok) {
+        showToast(`⚠️ ${res.error}`, 'amber');
+        return;
+      }
+      setScaleLabel(res.label || 'ميزان متصل');
+      setScaleBarOpen(true);
+      showToast(`✅ تم ربط ${res.label || 'الميزان الرقمي'} — ضع الصنف ثم اضغط عليه لإضافته بالوزن`, 'forest');
+    } finally {
+      setScaleBusy(false);
+    }
+  };
+
+  const handleScannedBarcodeInput = (rawScanInput: string, fromCamera = false): boolean => {
+    const rawScan = rawScanInput.trim();
+    if (!rawScan) return false;
+    // 1. Customer Digital Wallet Loyalty QR barcode (LOY-<phone> / NUZUM-LOY-<phone>)
+    const loyMatch = /^(?:NUZUM-)?LOY-([0-9+\s-]{6,20})$/i.exec(rawScan);
+    if (loyMatch) {
+      const scannedPhone = loyMatch[1].replace(/[^0-9]/g, '');
+      setCustomerPhone(scannedPhone);
+      const existingCust = findCustomerByPhone(scannedPhone);
+      if (existingCust?.name) {
+        setCustomerName(existingCust.name);
+      }
+      setExtraDetailsOpen(true);
+      setSearchInput('');
+      setDebouncedQuery('');
+      showToast(
+        existingCust
+          ? `💳 تم ربط بطاقة العميل "${existingCust.name || scannedPhone}" (${existingCust.loyalty_points} نقطة)`
+          : `💳 تم ربط رقم العميل (${scannedPhone}) لجمع نقاط الولاء`,
+        'forest'
+      );
+      return true;
+    }
+
+    if (!canSell) {
+      showToast('🔒 حسابك للعرض فقط ولا يملك صلاحية البيع', 'amber');
+      return false;
+    }
+
+    // 2. Exact barcode OR Digital Scale EAN-13 (variable weight / variable price)
+    const matched = matchProductFromBarcodeOrScale(rawScan, products, pricingTier);
+    if (matched) {
+      const qtyToAdd =
+        matched.source === 'exact_barcode' && activeScaleWeightKg ? activeScaleWeightKg : matched.qty;
+      addProductToCart(matched.product, [], [], '', qtyToAdd);
+      if (manualWeightKg) setManualWeightKg('');
+      setSearchInput('');
+      setDebouncedQuery('');
+      if (matched.source === 'scale_weight') {
+        showToast(
+          `⚖️ باركود ميزان: أُضيف ${matched.product.name_ar} (${matched.qty} كجم)`,
+          'forest'
+        );
+      } else if (matched.source === 'scale_price') {
+        showToast(
+          `⚖️ باركود ميزان بالسعر: أُضيف ${matched.product.name_ar} (${matched.qty} كجم)`,
+          'forest'
+        );
+      } else if (fromCamera) {
+        showToast(`📷 تمت إضافة ${matched.product.name_ar} للسلة`, 'forest');
+      }
+      return true;
+    }
+
+    if (fromCamera) {
+      showToast(`⚠️ لم يتم العثور على صنف مطابق للباركود: ${rawScan}`, 'amber');
+      return false;
+    }
+
+    // 3. Single text match fallback on Enter key
+    const qClean = rawScan.toLowerCase();
+    const immediateMatches = products.filter(
+      (p) =>
+        p.available &&
+        (selectedCatId === 'ALL' ||
+          (selectedCatId === 'POPULAR'
+            ? popularProductIds.has(p.id)
+            : p.category_id === selectedCatId)) &&
+        (p.name_ar.toLowerCase().includes(qClean) ||
+          p.name_en.toLowerCase().includes(qClean) ||
+          (p.barcode && p.barcode.toLowerCase().includes(qClean)))
+    );
+    if (immediateMatches.length === 1) {
+      addProductToCart(immediateMatches[0], [], [], '', activeScaleWeightKg ?? 1);
+      if (manualWeightKg) setManualWeightKg('');
+      setSearchInput('');
+      setDebouncedQuery('');
+      return true;
+    }
+    return false;
   };
 
   const handleCheckout = async (bypassDiscountPin = false) => {
@@ -633,6 +802,7 @@ export function PosPage() {
     setCouponInput('');
     setReceiptModalOrder(res.order);
     void maybeAutoPrintEscPos(res.order);
+    void maybeAutoSendWhatsAppInvoice(res.order);
     showToast(
       `✅ تم إصدار الفاتورة #${res.order.invoice_number} • بيجر ${res.order.pager_number}`,
       'forest'
@@ -1648,56 +1818,37 @@ export function PosPage() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && searchInput.trim()) {
                     e.preventDefault();
-                    const rawScan = searchInput.trim();
-                    // Support Customer Digital Wallet Loyalty QR barcode (LOY-<phone> / NUZUM-LOY-<phone>)
-                    const loyMatch = /^(?:NUZUM-)?LOY-([0-9+\s-]{6,20})$/i.exec(rawScan);
-                    if (loyMatch) {
-                      const scannedPhone = loyMatch[1].replace(/[^0-9]/g, '');
-                      setCustomerPhone(scannedPhone);
-                      const existingCust = findCustomerByPhone(scannedPhone);
-                      if (existingCust?.name) {
-                        setCustomerName(existingCust.name);
-                      }
-                      setExtraDetailsOpen(true);
-                      setSearchInput('');
-                      setDebouncedQuery('');
-                      showToast(
-                        existingCust
-                          ? `💳 تم ربط بطاقة العميل "${existingCust.name || scannedPhone}" (${existingCust.loyalty_points} نقطة)`
-                          : `💳 تم ربط رقم العميل (${scannedPhone}) لجمع نقاط الولاء`,
-                        'forest'
-                      );
-                      return;
-                    }
-                    const qClean = rawScan.toLowerCase();
-                    const barcodeMatch = products.find(
-                      (p) => p.available && p.barcode && p.barcode.toLowerCase() === qClean
-                    );
-                    const immediateMatches = barcodeMatch
-                      ? [barcodeMatch]
-                      : products.filter(
-                          (p) =>
-                            p.available &&
-                            (selectedCatId === 'ALL' ||
-                              (selectedCatId === 'POPULAR'
-                                ? popularProductIds.has(p.id)
-                                : p.category_id === selectedCatId)) &&
-                            (p.name_ar.toLowerCase().includes(qClean) ||
-                              p.name_en.toLowerCase().includes(qClean) ||
-                              (p.barcode && p.barcode.toLowerCase().includes(qClean)))
-                        );
-                    const exactOne = immediateMatches.length === 1 ? immediateMatches[0] : null;
-                    if (exactOne && canSell) {
-                      addProductToCart(exactOne);
-                      setSearchInput('');
-                      setDebouncedQuery('');
-                    }
+                    handleScannedBarcodeInput(searchInput, false);
                   }
                 }}
-                placeholder="ابحث بالاسم أو امسح الباركود (F2)..."
+                placeholder="ابحث بالاسم أو امسح الباركود / ملصق الميزان (F2)..."
                 className="w-full h-9 pr-9 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => setCameraScannerOpen(true)}
+              className="btn btn-secondary btn-sm"
+              title="مسح باركود المنتج أو ملصق الميزان (EAN-13) بالكاميرا"
+            >
+              <span>📷</span>
+              <span className="hidden sm:inline">كاميرا</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setScaleBarOpen((v) => !v)}
+              className={`btn btn-sm ${
+                scaleLabel || activeScaleWeightKg ? 'btn-accent' : 'btn-secondary'
+              }`}
+              title="الميزان الرقمي والبيع بالوزن (كجم)"
+            >
+              <span>⚖️</span>
+              <span>
+                {activeScaleWeightKg ? `${activeScaleWeightKg} كجم` : scaleLabel ? 'ميزان متصل' : 'وزن / ميزان'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -1771,6 +1922,68 @@ export function PosPage() {
             ))}
           </div>
 
+          {/* Digital Scale & Quick Weight Bar for Sweets / Bakery Weight Sales */}
+          {scaleBarOpen && (
+            <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-extrabold text-amber-950">⚖️ البيع بالوزن (كجم):</span>
+                {([0.25, 0.5, 0.75, 1, 1.5, 2] as const).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setManualWeightKg(String(w))}
+                    className={`px-2 py-1 rounded-lg font-extrabold text-[11px] border ${
+                      Number(manualWeightKg) === w
+                        ? 'bg-forest text-white border-forest'
+                        : 'bg-white text-amber-950 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    {w} كجم
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  dir="ltr"
+                  inputMode="decimal"
+                  aria-label="وزن مخصص بالكيلوجرام"
+                  value={manualWeightKg}
+                  onChange={(e) => setManualWeightKg(e.target.value)}
+                  placeholder="وزن آخر..."
+                  className="w-20 h-7 px-2 bg-white border border-amber-300 rounded-lg text-center font-mono text-xs font-bold"
+                />
+                {manualWeightKg && (
+                  <button
+                    type="button"
+                    onClick={() => setManualWeightKg('')}
+                    className="text-[11px] font-bold text-rose-700 hover:underline px-1"
+                  >
+                    تصفير
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {scaleReading && (
+                  <span className="px-2 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-mono font-extrabold text-[11px]">
+                    قراءة الميزان: {scaleReading.weightKg.toFixed(3)} كجم {scaleReading.stable ? '✓' : '…'}
+                  </span>
+                )}
+                {isDigitalScaleWebSerialSupported() && (
+                  <button
+                    type="button"
+                    disabled={scaleBusy}
+                    onClick={() => void handleToggleDigitalScale()}
+                    className={`btn btn-sm !h-7 ${scaleLabel ? 'btn-danger' : 'btn-primary'}`}
+                  >
+                    {scaleBusy ? '⏳...' : scaleLabel ? '🔌 فصل الميزان' : '🔌 ربط ميزان USB/Serial'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* High-Performance Matte Products Grid (Zero backdrop-blur or infinite CSS animations) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
             {filteredProducts.length === 0 ? (
@@ -1798,7 +2011,11 @@ export function PosPage() {
                       disabled={!prod.available || !canSell}
                       onClick={() => {
                         if (!canSell) return;
-                        addProductToCart(prod);
+                        addProductToCart(prod, [], [], '', activeScaleWeightKg ?? 1);
+                        if (manualWeightKg) {
+                          showToast(`⚖️ أُضيف ${prod.name_ar} (${activeScaleWeightKg} كجم)`, 'forest');
+                          setManualWeightKg('');
+                        }
                       }}
                       className="text-right space-y-1.5 flex-1 disabled:cursor-not-allowed"
                     >
@@ -2158,18 +2375,21 @@ export function PosPage() {
                         </button>
                         <input
                           type="number"
-                          min={1}
+                          min={0.05}
                           max={9999}
+                          step="any"
                           dir="ltr"
+                          inputMode="decimal"
+                          aria-label={`كمية أو وزن ${item.name_ar}`}
                           value={item.qty}
                           onChange={(e) => {
                             if (e.target.value === '') return;
-                            const n = Math.floor(Number(e.target.value));
-                            if (Number.isFinite(n) && n >= 1) {
-                              setItemExactQty(item.cart_key, Math.min(9999, n));
+                            const n = Number(e.target.value);
+                            if (Number.isFinite(n) && n > 0) {
+                              setItemExactQty(item.cart_key, Math.min(9999, Number(n.toFixed(3))));
                             }
                           }}
-                          className="w-10 h-7 bg-white border border-gray-200 rounded-lg text-center text-xs font-extrabold"
+                          className="w-14 h-7 bg-white border border-gray-200 rounded-lg text-center text-xs font-extrabold font-mono"
                         />
                         <button
                           type="button"
@@ -3293,6 +3513,14 @@ export function PosPage() {
           }
         }}
         onCancel={() => setPendingVoidTabPinTarget(null)}
+      />
+
+      <BarcodeCameraScannerModal
+        open={cameraScannerOpen}
+        onClose={() => setCameraScannerOpen(false)}
+        onDetected={(code) => {
+          handleScannedBarcodeInput(code, true);
+        }}
       />
 
       {/* Offscreen Printable Delta-KOT for Open Table Tab Rounds (when restaurant prints kitchen tickets from POS) */}

@@ -15,9 +15,13 @@ import {
   buildCustomerCreditStatementDocument,
   computeCustomerBalanceSummary,
   doesPaymentBelongToCustomer,
-  shareCustomerStatementWhatsApp,
   type CustomerBalanceSummary,
 } from '../../services/creditLedger';
+import {
+  buildCreditReminderMessage,
+  getTenantWhatsAppConfig,
+  sendWhatsAppMessage,
+} from '../../services/whatsappAutomation';
 import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
 import {
   exportCsvFile,
@@ -128,6 +132,7 @@ export function CustomersDirectoryModal({
   const [payDate, setPayDate] = useState(toLocalDateIso());
   const [payNote, setPayNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
+  const [sendingBulkReminders, setSendingBulkReminders] = useState(false);
 
   const canSellCredit = isSuperAdmin || hasStaffPermission(activeStaff, 'canSellCredit');
   const canDeletePayments =
@@ -609,6 +614,87 @@ export function CustomersDirectoryModal({
               >
                 ➕ عميل جملة / آجل
               </button>
+              {allMergedRows.some((r) => r.summary.overdueAmount > 0 && r.phone) && (
+                <button
+                  type="button"
+                  disabled={sendingBulkReminders}
+                  onClick={async () => {
+                    const overdueWithPhone = allMergedRows.filter(
+                      (r) => r.summary.overdueAmount > 0 && r.phone
+                    );
+                    if (overdueWithPhone.length === 0) return;
+                    const waCfg = getTenantWhatsAppConfig(tenant);
+                    if (waCfg.provider === 'wa_me' || !waCfg.baseUrl) {
+                      setFilterMode('overdue');
+                      setPage(1);
+                      const first = overdueWithPhone[0];
+                      const targetCust: Customer = first.customerRecord || {
+                        id: first.key,
+                        tenant_id: tenant.id,
+                        name: first.name,
+                        phone: first.phone,
+                        loyalty_points: first.points,
+                        redeemed_points: 0,
+                        total_spent: first.totalSpent,
+                        visits_count: first.ordersCount,
+                        last_order_at: first.lastAt || null,
+                        created_at: first.lastAt || new Date().toISOString(),
+                        customer_type: first.customerType,
+                        credit_enabled: first.creditEnabled,
+                      };
+                      await sendWhatsAppMessage({
+                        phone: first.phone,
+                        text: buildCreditReminderMessage(targetCust, first.summary, tenant),
+                        tenant,
+                        allowFallbackToWaMe: true,
+                      });
+                      showToast(
+                        `💬 تم فتح تذكير واتساب لـ ${first.name}. لتذكير الكل آلياً، فعّل Evolution API أو WAHA من تبويب أتمتة واتساب.`,
+                        'forest'
+                      );
+                      return;
+                    }
+                    setSendingBulkReminders(true);
+                    let sent = 0;
+                    try {
+                      for (const row of overdueWithPhone) {
+                        const targetCust: Customer = row.customerRecord || {
+                          id: row.key,
+                          tenant_id: tenant.id,
+                          name: row.name,
+                          phone: row.phone,
+                          loyalty_points: row.points,
+                          redeemed_points: 0,
+                          total_spent: row.totalSpent,
+                          visits_count: row.ordersCount,
+                          last_order_at: row.lastAt || null,
+                          created_at: row.lastAt || new Date().toISOString(),
+                          customer_type: row.customerType,
+                          credit_enabled: row.creditEnabled,
+                        };
+                        const res = await sendWhatsAppMessage({
+                          phone: row.phone,
+                          text: buildCreditReminderMessage(targetCust, row.summary, tenant),
+                          tenant,
+                          configOverride: waCfg,
+                          allowFallbackToWaMe: false,
+                        });
+                        if (res.ok) sent++;
+                      }
+                      showToast(
+                        `💬 تم إرسال تذكير السداد الآلي لـ ${sent} من أصل ${overdueWithPhone.length} عميل متأخر`,
+                        sent > 0 ? 'forest' : 'amber'
+                      );
+                    } finally {
+                      setSendingBulkReminders(false);
+                    }
+                  }}
+                  className="btn btn-accent btn-sm"
+                  title="إرسال تذكير سداد بالواتساب لعملاء الآجل المتأخرين"
+                >
+                  {sendingBulkReminders ? '⏳ جاري الإرسال...' : '💬 تذكير المتأخرين'}
+                </button>
+              )}
               <button type="button" onClick={handleExport} className="btn btn-secondary btn-sm">
                 ⬇️ تصدير Excel
               </button>
@@ -785,7 +871,7 @@ export function CustomersDirectoryModal({
                           {hasCreditActivity ? (
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={async () => {
                                 const targetCustomer: Customer = c.customerRecord || {
                                   id: c.key,
                                   tenant_id: tenant.id,
@@ -800,14 +886,25 @@ export function CustomersDirectoryModal({
                                   customer_type: c.customerType,
                                   credit_enabled: c.creditEnabled,
                                 };
-                                shareCustomerStatementWhatsApp({
+                                const text = buildCreditReminderMessage(
+                                  targetCustomer,
+                                  c.summary,
+                                  tenant
+                                );
+                                const res = await sendWhatsAppMessage({
+                                  phone: c.phone,
+                                  text,
                                   tenant,
-                                  customer: targetCustomer,
-                                  summary: c.summary,
+                                  allowFallbackToWaMe: true,
                                 });
+                                if (res.ok && res.via !== 'wa_me') {
+                                  showToast(`💬 تم إرسال تذكير السداد لـ ${c.name} آلياً عبر واتساب`, 'forest');
+                                } else if (res.error) {
+                                  showToast(`ℹ️ ${res.error}`, 'amber');
+                                }
                               }}
                               className="btn btn-secondary btn-icon-sm"
-                              title="إرسال كشف الحساب بالواتساب"
+                              title="إرسال تذكير السداد وكشف الحساب بالواتساب"
                               aria-label={`إرسال كشف حساب ${c.name} واتساب`}
                             >
                               💬

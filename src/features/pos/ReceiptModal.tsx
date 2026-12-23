@@ -5,7 +5,11 @@ import type { Order, Tenant } from '../../contracts/types';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
 import { getOrderCreditPortion } from '../../services/creditLedger';
 import { hasSubscriptionFeature } from '../../services/entitlements';
-import { formatDateTime, shareOrderWhatsApp, triggerElementPrint } from '../../services/formatters';
+import { formatDateTime, triggerElementPrint } from '../../services/formatters';
+import {
+  buildInvoiceWhatsAppMessage,
+  sendWhatsAppMessage,
+} from '../../services/whatsappAutomation';
 import {
   formatAmountNumber,
   formatMoney,
@@ -120,6 +124,7 @@ export function ReceiptModal({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [paperWidth, setPaperWidth] = useState<'print-thermal-80' | 'print-thermal-58'>('print-thermal-80');
   const [printingEscPos, setPrintingEscPos] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
   const [ringingPager, setRingingPager] = useState(false);
 
   useEffect(() => {
@@ -498,17 +503,21 @@ export function ReceiptModal({
                 }
                 setPrintingEscPos(true);
                 try {
-                  const { buildEscPosReceiptBytes, getEscPosConfig, sendRawEscPosBytes } = await import(
+                  const { buildSmartEscPosReceiptBytes, getEscPosConfig, sendRawEscPosBytes } = await import(
                     '../../services/escpos'
                   );
                   const cfg = {
                     ...getEscPosConfig(),
                     paperWidth: (paperWidth === 'print-thermal-58' ? 58 : 80) as 58 | 80,
                   };
-                  const bytes = buildEscPosReceiptBytes(order, tenant, cfg);
+                  if (cfg.driver === 'ipad_airprint') {
+                    triggerElementPrint('printable-receipt-area', paperWidth);
+                    return;
+                  }
+                  const bytes = buildSmartEscPosReceiptBytes(order, tenant, cfg);
                   const res = await sendRawEscPosBytes(bytes, cfg);
                   if (res.ok) {
-                    useUiStore.getState().showToast('⚡ تم إرسال الفاتورة لطابعة ESC/POS بنجاح', 'forest');
+                    useUiStore.getState().showToast('⚡ تم إرسال الفاتورة الحرارية العربية بنجاح', 'forest');
                   } else {
                     useUiStore.getState().showToast(res.error || 'تعذر الاتصال بطابعة ESC/POS', 'amber');
                   }
@@ -521,18 +530,38 @@ export function ReceiptModal({
                 }
               }}
               className="btn btn-secondary btn-sm h-9"
-              title="طباعة حرارية مباشرة ESC/POS (WebUSB / WebSerial / TCP 9100)"
+              title="طباعة حرارية عربية مباشرة ESC/POS (WebUSB / WebBluetooth / WebSerial / iPad / TCP 9100)"
             >
               <span>⚡</span>
               <span>{printingEscPos ? 'جاري...' : 'ESC/POS'}</span>
             </button>
             <button
               type="button"
-              onClick={() => shareOrderWhatsApp(order, tenant)}
+              disabled={sendingWhatsApp}
+              onClick={async () => {
+                if (sendingWhatsApp) return;
+                setSendingWhatsApp(true);
+                try {
+                  const text = buildInvoiceWhatsAppMessage(order, tenant);
+                  const res = await sendWhatsAppMessage({
+                    phone: order.customer_phone || '',
+                    text,
+                    tenant,
+                    allowFallbackToWaMe: true,
+                  });
+                  if (res.ok && res.via !== 'wa_me') {
+                    useUiStore.getState().showToast('💬 تم إرسال الفاتورة عبر بوابة واتساب الآلية بنجاح', 'forest');
+                  } else if (res.error) {
+                    useUiStore.getState().showToast(`ℹ️ ${res.error}`, 'amber');
+                  }
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              }}
               className="btn btn-secondary btn-sm h-9"
             >
               <span>💬</span>
-              <span>واتساب</span>
+              <span>{sendingWhatsApp ? 'جاري...' : 'واتساب'}</span>
             </button>
           </div>
 

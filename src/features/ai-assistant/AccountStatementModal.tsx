@@ -3,6 +3,8 @@ import { Modal } from '../../components/ui';
 import type { AccountStatementDocument } from '../../contracts/aiTypes';
 import { exportCsvFile, formatDateTime, triggerElementPrint } from '../../services/formatters';
 import { formatAmountNumber } from '../../services/mathEngine';
+import { sendWhatsAppMessage } from '../../services/whatsappAutomation';
+import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 
 interface AccountStatementModalProps {
@@ -17,7 +19,9 @@ export function AccountStatementModal({
   statement,
 }: AccountStatementModalProps) {
   const showToast = useUiStore((s) => s.showToast);
+  const activeTenant = useAuthStore((s) => s.activeTenant);
   const [printMode, setPrintMode] = useState<'print-a4' | 'print-thermal-80'>('print-a4');
+  const [sendingWa, setSendingWa] = useState(false);
 
   if (!statement) return null;
 
@@ -28,6 +32,35 @@ export function AccountStatementModal({
   const handleExportCsv = () => {
     exportCsvFile(statement.csvFilename, statement.csvHeaders, statement.csvRows);
     showToast('📥 تم تصدير كشف الحساب بصيغة CSV بنجاح', 'forest');
+  };
+
+  const handleShareWhatsApp = async () => {
+    if (!activeTenant || sendingWa) return;
+    setSendingWa(true);
+    try {
+      const summaryLines = statement.metrics.map((m) => `• ${m.label}: *${m.value}*`).join('\n');
+      const text = [
+        `*${statement.tenantName}*`,
+        `📑 *${statement.title}*`,
+        ...(statement.subjectName ? [`صاحب الحساب: *${statement.subjectName}*`] : []),
+        `الفترة: ${statement.periodLabel}`,
+        '━━━━━━━━━━━━',
+        summaryLines,
+      ].join('\n');
+      const res = await sendWhatsAppMessage({
+        phone: statement.subjectPhone || '',
+        text,
+        tenant: activeTenant,
+        allowFallbackToWaMe: true,
+      });
+      if (res.ok && res.via !== 'wa_me') {
+        showToast('💬 تم إرسال كشف الحساب تلقائياً عبر واتساب', 'forest');
+      } else if (res.error) {
+        showToast(`ℹ️ ${res.error}`, 'amber');
+      }
+    } finally {
+      setSendingWa(false);
+    }
   };
 
   return (
@@ -61,7 +94,17 @@ export function AccountStatementModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTenant && (
+              <button
+                type="button"
+                disabled={sendingWa}
+                onClick={() => void handleShareWhatsApp()}
+                className="btn btn-soft btn-sm"
+              >
+                {sendingWa ? '⏳ جاري...' : '💬 إرسال واتساب'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportCsv}

@@ -111,7 +111,8 @@ interface PosState {
     product: Product,
     modifiers?: ProductModifier[],
     removals?: ProductRemoval[],
-    itemNote?: string
+    itemNote?: string,
+    initialQty?: number
   ) => void;
   updateItemQty: (cartKey: string, delta: number) => void;
   setItemExactQty: (cartKey: string, exactQty: number) => void;
@@ -197,8 +198,11 @@ export const usePosStore = create<PosState>((set, get) => ({
   activeScopeKey: null,
   activeCurrencyDecimals: 3,
 
-  addProductToCart: (product, modifiers = [], removals = [], itemNote = '') => {
+  addProductToCart: (product, modifiers = [], removals = [], itemNote = '', initialQty = 1) => {
     const state = get();
+    const safeAddQty = Number.isFinite(initialQty) && initialQty > 0
+      ? Math.min(9999, Number(initialQty.toFixed(3)))
+      : 1;
     const useWholesale =
       state.pricingTier === 'wholesale' &&
       product.wholesale_price != null &&
@@ -211,14 +215,17 @@ export const usePosStore = create<PosState>((set, get) => ({
       modifiers,
       removals,
       itemNote,
-      1,
+      safeAddQty,
       state.activeCurrencyDecimals
     );
     set((state) => {
       const idx = state.cart.findIndex((c) => c.cart_key === newEntry.cart_key);
       if (idx >= 0) {
         const next = [...state.cart];
-        next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
+        next[idx] = {
+          ...next[idx],
+          qty: Math.min(9999, Number((next[idx].qty + safeAddQty).toFixed(3))),
+        };
         return { cart: next };
       }
       return { cart: [...state.cart, newEntry] };
@@ -229,7 +236,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     set((state) => {
       const idx = state.cart.findIndex((c) => c.cart_key === cartKey);
       if (idx === -1) return state;
-      const nextQty = Math.min(9999, state.cart[idx].qty + delta);
+      const nextQty = Math.min(9999, Number((state.cart[idx].qty + delta).toFixed(3)));
       if (nextQty <= 0) {
         return { cart: state.cart.filter((c) => c.cart_key !== cartKey) };
       }
@@ -240,7 +247,10 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   setItemExactQty: (cartKey, exactQty) => {
-    const cleanQty = Math.min(9999, Math.floor(Number(exactQty) || 0));
+    const parsed = Number(exactQty);
+    const cleanQty = Number.isFinite(parsed) && parsed > 0
+      ? Math.min(9999, Number(parsed.toFixed(3)))
+      : 0;
     set((state) => {
       if (cleanQty <= 0) {
         return { cart: state.cart.filter((c) => c.cart_key !== cartKey) };

@@ -3,6 +3,7 @@ import type {
   Category,
   Coupon,
   Customer,
+  InventoryBatch,
   Product,
   ProductRecipe,
   RawMaterial,
@@ -23,6 +24,7 @@ interface CatalogState {
   categories: Category[];
   products: Product[];
   rawMaterials: RawMaterial[];
+  inventoryBatches: InventoryBatch[];
   productRecipes: ProductRecipe[];
   stockMovements: StockMovement[];
   coupons: Coupon[];
@@ -79,6 +81,28 @@ interface CatalogState {
   }) => Promise<void>;
   deleteRawMaterial: (materialId: string, tenantId: string) => Promise<void>;
 
+  saveInventoryBatch: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    materialId: string;
+    batchCode: string;
+    qtyInitial: number;
+    qtyRemaining?: number;
+    unitCost: number;
+    manufacturedDate?: string | null;
+    expiryDate?: string | null;
+    notes?: string;
+    alsoIncreaseStock?: boolean;
+    actorName?: string;
+  }) => Promise<InventoryBatch | null>;
+  disposeInventoryBatch: (params: {
+    batchId: string;
+    actorName: string;
+    note?: string;
+  }) => Promise<{ ok: boolean; disposedQty: number }>;
+  deleteInventoryBatch: (batchId: string, tenantId: string) => Promise<void>;
+
   saveCoupon: (params: {
     tenantId: string;
     code: string;
@@ -124,6 +148,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
   categories: [],
   products: [],
   rawMaterials: [],
+  inventoryBatches: [],
   productRecipes: [],
   stockMovements: [],
   coupons: [],
@@ -133,10 +158,11 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     const seq = ++catalogLoadSeq;
     set({ loading: true });
     try {
-      const [cats, prods, mats, recipes, movements, coupons, customers] = await Promise.all([
+      const [cats, prods, mats, batches, recipes, movements, coupons, customers] = await Promise.all([
         db.categories.where('tenant_id').equals(tenantId).toArray(),
         db.products.where('tenant_id').equals(tenantId).toArray(),
         db.raw_materials.where('tenant_id').equals(tenantId).toArray(),
+        db.inventory_batches.where('tenant_id').equals(tenantId).toArray(),
         db.product_recipes.where('tenant_id').equals(tenantId).toArray(),
         db.stock_movements.where('tenant_id').equals(tenantId).toArray(),
         db.coupons.where('tenant_id').equals(tenantId).toArray(),
@@ -149,6 +175,10 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       prods.sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'));
       const filteredMats = branchId ? mats.filter((m) => m.branch_id === branchId) : mats;
       filteredMats.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      const filteredBatches = branchId ? batches.filter((b) => b.branch_id === branchId) : batches;
+      filteredBatches.sort((a, b) =>
+        (a.expiry_date || '9999-12-31').localeCompare(b.expiry_date || '9999-12-31')
+      );
       const filteredMovs = (branchId ? movements.filter((m) => m.branch_id === branchId) : movements)
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .slice(0, 120);
@@ -162,6 +192,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
         categories: cats,
         products: prods,
         rawMaterials: filteredMats,
+        inventoryBatches: filteredBatches,
         productRecipes: recipes,
         stockMovements: filteredMovs,
         coupons,
@@ -183,6 +214,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       categories: [],
       products: [],
       rawMaterials: [],
+      inventoryBatches: [],
       productRecipes: [],
       stockMovements: [],
       coupons: [],
@@ -678,15 +710,217 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       tenantId,
       entityType: 'raw_material',
     });
-    // Mirror Postgres ON DELETE CASCADE locally to eliminate orphaned recipe & stock movement rows
+    // Mirror Postgres ON DELETE CASCADE locally to eliminate orphaned recipe, batch & stock movement rows
     await Promise.all([
       db.product_recipes.where('material_id').equals(materialId).delete(),
+      db.inventory_batches.where('material_id').equals(materialId).delete(),
       db.stock_movements.where('material_id').equals(materialId).delete(),
     ]);
     set((state) => ({
       rawMaterials: state.rawMaterials.filter((m) => m.id !== materialId),
+      inventoryBatches: state.inventoryBatches.filter((b) => b.material_id !== materialId),
       productRecipes: state.productRecipes.filter((r) => r.material_id !== materialId),
       stockMovements: state.stockMovements.filter((sm) => sm.material_id !== materialId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveInventoryBatch: async ({
+    id,
+    tenantId,
+    branchId,
+    materialId,
+    batchCode,
+    qtyInitial,
+    qtyRemaining,
+    unitCost,
+    manufacturedDate = null,
+    expiryDate = null,
+    notes = '',
+    alsoIncreaseStock = false,
+    actorName = 'مدير المخزون',
+  }) => {
+    const mat = await db.raw_materials.get(materialId);
+    if (!mat || mat.tenant_id !== tenantId) return null;
+    const nowIso = new Date().toISOString();
+    const existing = id ? await db.inventory_batches.get(id) : undefined;
+    const cleanInit = roundMoney(Math.max(0.001, Number.isFinite(qtyInitial) ? qtyInitial : 0), 3);
+    const cleanRem =
+      qtyRemaining !== undefined
+        ? roundMoney(Math.max(0, Math.min(cleanInit, Number(qtyRemaining) || 0)), 3)
+        : existing
+          ? existing.qty_remaining
+          : cleanInit;
+
+    const record: InventoryBatch = {
+      id: id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      material_id: mat.id,
+      material_name: mat.name,
+      unit: mat.unit,
+      batch_code: batchCode.trim() || `LOT-${nowIso.slice(2, 10).replace(/-/g, '')}`,
+      qty_initial: cleanInit,
+      qty_remaining: cleanRem,
+      unit_cost: roundMoney(Math.max(0, Number.isFinite(unitCost) ? unitCost : mat.unit_cost), 3),
+      manufactured_date: manufacturedDate?.trim() || null,
+      expiry_date: expiryDate?.trim() || null,
+      status: cleanRem <= 0 ? 'depleted' : existing?.status === 'disposed' ? 'disposed' : 'active',
+      notes: notes.trim(),
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.inventory_batches,
+      record,
+      tenantId,
+      entityType: 'inventory_batch',
+    });
+
+    if (!existing && alsoIncreaseStock && cleanInit > 0) {
+      const nextStock = roundMoney((Number(mat.current_stock) || 0) + cleanInit, 3);
+      await get().adjustRawMaterialStock({
+        materialId: mat.id,
+        newStock: nextStock,
+        note: `توريد دفعة #${record.batch_code}${record.expiry_date ? ` (صلاحية ${record.expiry_date})` : ''}`,
+        actorName,
+      });
+    }
+
+    set((state) => {
+      const exists = state.inventoryBatches.some((b) => b.id === record.id);
+      const next = exists
+        ? state.inventoryBatches.map((b) => (b.id === record.id ? record : b))
+        : [record, ...state.inventoryBatches];
+      next.sort((a, b) => (a.expiry_date || '9999-12-31').localeCompare(b.expiry_date || '9999-12-31'));
+      return { inventoryBatches: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  disposeInventoryBatch: async ({ batchId, actorName, note }) => {
+    const batch = await db.inventory_batches.get(batchId);
+    if (!batch || batch.status === 'disposed') {
+      return { ok: false, disposedQty: 0 };
+    }
+    const disposedQty = roundMoney(Math.max(0, Number(batch.qty_remaining) || 0), 3);
+    const nowIso = new Date().toISOString();
+    const updatedBatch: InventoryBatch = {
+      ...batch,
+      qty_remaining: 0,
+      status: 'disposed',
+      notes: [batch.notes, note?.trim() || 'إتلاف هالك / انتهاء صلاحية'].filter(Boolean).join(' • '),
+      updated_at: nowIso,
+    };
+
+    let updatedMat: RawMaterial | null = null;
+    let movement: StockMovement | null = null;
+    const skipOutbox = shouldSkipOutboxForTenant(batch.tenant_id);
+
+    await db.transaction(
+      'rw',
+      [db.inventory_batches, db.raw_materials, db.stock_movements, db.sync_outbox],
+      async () => {
+        await db.inventory_batches.put(updatedBatch);
+        if (!skipOutbox) {
+          await db.sync_outbox.put({
+            client_event_id: generateUuidV4(),
+            tenant_id: batch.tenant_id,
+            entity_type: 'inventory_batch',
+            operation: 'upsert',
+            payload: updatedBatch as unknown as Record<string, unknown>,
+            status: 'pending',
+            retry_count: 0,
+            last_error: null,
+            next_retry_at: Date.now(),
+            created_at: nowIso,
+          });
+        }
+
+        if (disposedQty > 0) {
+          const mat = await db.raw_materials.get(batch.material_id);
+          if (mat) {
+            const nextStock = roundMoney(Math.max(0, (Number(mat.current_stock) || 0) - disposedQty), 3);
+            const actualDelta = roundMoney(nextStock - (Number(mat.current_stock) || 0), 3);
+            updatedMat = { ...mat, current_stock: nextStock, updated_at: nowIso };
+            movement = {
+              id: generateUuidV4(),
+              tenant_id: mat.tenant_id,
+              branch_id: mat.branch_id,
+              material_id: mat.id,
+              material_name: mat.name,
+              unit: mat.unit,
+              delta_qty: actualDelta,
+              balance_after: nextStock,
+              reason_type: 'waste',
+              ref_id: batch.batch_code,
+              actor_name: actorName || 'مدير المخزون',
+              note: note?.trim() || `إتلاف دفعة منتهية #${batch.batch_code}`,
+              created_at: nowIso,
+            };
+            await db.raw_materials.put(updatedMat);
+            await db.stock_movements.put(movement);
+            if (!skipOutbox) {
+              await db.sync_outbox.put({
+                client_event_id: movement.id,
+                tenant_id: mat.tenant_id,
+                entity_type: 'stock_movement',
+                operation: 'rpc',
+                rpc_name: 'apply_raw_material_stock_delta',
+                payload: {
+                  movement_id: movement.id,
+                  tenant_id: mat.tenant_id,
+                  branch_id: mat.branch_id,
+                  material_id: mat.id,
+                  material_name: movement.material_name,
+                  unit: movement.unit,
+                  delta_qty: actualDelta,
+                  unit_cost: null,
+                  reason_type: 'waste',
+                  ref_id: movement.ref_id,
+                  actor_name: movement.actor_name,
+                  note: movement.note,
+                  created_at: movement.created_at,
+                },
+                status: 'pending',
+                retry_count: 0,
+                last_error: null,
+                next_retry_at: Date.now(),
+                created_at: nowIso,
+              });
+            }
+          }
+        }
+      }
+    );
+
+    const finalMat = updatedMat as RawMaterial | null;
+    const finalMove = movement as StockMovement | null;
+    set((state) => ({
+      inventoryBatches: state.inventoryBatches.map((b) => (b.id === batchId ? updatedBatch : b)),
+      rawMaterials: finalMat
+        ? state.rawMaterials.map((m) => (m.id === finalMat.id ? finalMat : m))
+        : state.rawMaterials,
+      stockMovements: finalMove ? [finalMove, ...state.stockMovements].slice(0, 120) : state.stockMovements,
+    }));
+    void useSyncStore.getState().refreshStats();
+    if (!skipOutbox) {
+      useSyncStore.getState().scheduleAutoSync();
+    }
+    return { ok: true, disposedQty };
+  },
+
+  deleteInventoryBatch: async (batchId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.inventory_batches,
+      id: batchId,
+      tenantId,
+      entityType: 'inventory_batch',
+    });
+    set((state) => ({
+      inventoryBatches: state.inventoryBatches.filter((b) => b.id !== batchId),
     }));
     void useSyncStore.getState().refreshStats();
   },

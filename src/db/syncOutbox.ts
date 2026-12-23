@@ -11,6 +11,7 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   category: 'categories',
   product: 'products',
   raw_material: 'raw_materials',
+  inventory_batch: 'inventory_batches',
   product_recipe: 'product_recipes',
   stock_movement: 'stock_movements',
   shift: 'shifts',

@@ -11,6 +11,7 @@ import type {
   CustomerPayment,
   Expense,
   Feedback,
+  InventoryBatch,
   KdsTicket,
   Order,
   Product,
@@ -230,6 +231,7 @@ export async function pullTenantCloudData(
     catsRes,
     prodsRes,
     matsRes,
+    batchesRes,
     recipesRes,
     movementsRes,
     shiftsRes,
@@ -272,6 +274,15 @@ export async function pullTenantCloudData(
         .from('raw_materials')
         .select('*')
         .eq('tenant_id', tenantId)
+        .order('id')
+        .range(from, to)
+    ),
+    fetchPaginated<InventoryBatch>((from, to) =>
+      client
+        .from('inventory_batches')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('expiry_date', { ascending: true, nullsFirst: false })
         .order('id')
         .range(from, to)
     ),
@@ -426,6 +437,7 @@ export async function pullTenantCloudData(
       db.categories,
       db.products,
       db.raw_materials,
+      db.inventory_batches,
       db.product_recipes,
       db.stock_movements,
       db.shifts,
@@ -556,6 +568,17 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: matsRes.complete,
+        });
+      }
+
+      if (!batchesRes.error && batchesRes.data) {
+        await reconcileTenantTable({
+          table: db.inventory_batches,
+          tenantId,
+          cloudRows: batchesRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: batchesRes.complete,
         });
       }
 

@@ -7,6 +7,7 @@ import type {
   CustomerPayment,
   Expense,
   Feedback,
+  InventoryBatch,
   KdsTicket,
   Order,
   Product,
@@ -30,6 +31,7 @@ export interface TenantBackupBundle {
   categories: Category[];
   products: Product[];
   raw_materials: RawMaterial[];
+  inventory_batches?: InventoryBatch[];
   product_recipes: ProductRecipe[];
   stock_movements: StockMovement[];
   shifts: Shift[];
@@ -80,6 +82,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     categories,
     products,
     raw_materials,
+    inventory_batches,
     product_recipes,
     stock_movements,
     shifts,
@@ -99,6 +102,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.categories,
       db.products,
       db.raw_materials,
+      db.inventory_batches,
       db.product_recipes,
       db.stock_movements,
       db.shifts,
@@ -118,6 +122,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         cats,
         prods,
         mats,
+        batches,
         recs,
         movs,
         shfs,
@@ -135,6 +140,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.categories.where('tenant_id').equals(tid).toArray(),
         db.products.where('tenant_id').equals(tid).toArray(),
         db.raw_materials.where('tenant_id').equals(tid).toArray(),
+        db.inventory_batches.where('tenant_id').equals(tid).toArray(),
         db.product_recipes.where('tenant_id').equals(tid).toArray(),
         db.stock_movements.where('tenant_id').equals(tid).toArray(),
         db.shifts.where('tenant_id').equals(tid).toArray(),
@@ -153,6 +159,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         categories: cats,
         products: prods,
         raw_materials: mats,
+        inventory_batches: batches,
         product_recipes: recs,
         stock_movements: movs,
         shifts: shfs,
@@ -176,6 +183,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     categories,
     products,
     raw_materials,
+    inventory_batches,
     product_recipes,
     stock_movements,
     shifts,
@@ -450,6 +458,13 @@ export async function restoreTenantBackupBundle(
     tenant_id: tid,
     branch_id: mapBranch(m.branch_id),
   }));
+  const inventoryBatches: InventoryBatch[] = (bundle.inventory_batches || []).map((b) => ({
+    ...b,
+    id: mapId(b.id),
+    tenant_id: tid,
+    branch_id: mapBranch(b.branch_id),
+    material_id: mapId(b.material_id),
+  }));
   const productRecipes: ProductRecipe[] = (bundle.product_recipes || []).map((r) => ({
     ...r,
     id: mapId(r.id),
@@ -611,6 +626,7 @@ export async function restoreTenantBackupBundle(
       db.categories,
       db.products,
       db.raw_materials,
+      db.inventory_batches,
       db.product_recipes,
       db.stock_movements,
       db.shifts,
@@ -634,6 +650,7 @@ export async function restoreTenantBackupBundle(
       await db.categories.where('tenant_id').equals(tid).delete();
       await db.products.where('tenant_id').equals(tid).delete();
       await db.raw_materials.where('tenant_id').equals(tid).delete();
+      await db.inventory_batches.where('tenant_id').equals(tid).delete();
       await db.product_recipes.where('tenant_id').equals(tid).delete();
       await db.stock_movements.where('tenant_id').equals(tid).delete();
       await db.shifts.where('tenant_id').equals(tid).delete();
@@ -656,6 +673,7 @@ export async function restoreTenantBackupBundle(
       if (categories.length) await db.categories.bulkPut(categories);
       if (products.length) await db.products.bulkPut(products);
       if (rawMaterials.length) await db.raw_materials.bulkPut(rawMaterials);
+      if (inventoryBatches.length) await db.inventory_batches.bulkPut(inventoryBatches);
       if (productRecipes.length) await db.product_recipes.bulkPut(productRecipes);
       if (stockMovements.length) await db.stock_movements.bulkPut(stockMovements);
       if (shifts.length) await db.shifts.bulkPut(shifts);
@@ -984,6 +1002,7 @@ export async function resetTenantDemoDataset(params: {
       db.categories,
       db.products,
       db.raw_materials,
+      db.inventory_batches,
       db.product_recipes,
       db.stock_movements,
       db.shifts,
@@ -1008,6 +1027,7 @@ export async function resetTenantDemoDataset(params: {
       await db.categories.where('tenant_id').equals(tid).delete();
       await db.products.where('tenant_id').equals(tid).delete();
       await db.raw_materials.where('tenant_id').equals(tid).delete();
+      await db.inventory_batches.where('tenant_id').equals(tid).delete();
       await db.product_recipes.where('tenant_id').equals(tid).delete();
       await db.coupons.where('tenant_id').equals(tid).delete();
       await db.customers.where('tenant_id').equals(tid).delete();

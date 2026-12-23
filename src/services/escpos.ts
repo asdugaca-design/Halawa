@@ -1,5 +1,10 @@
 import type { Order, Shift, ShiftSnapshot, TableTab, Tenant } from '../contracts/types';
 import {
+  encodeArabicEscPosLine,
+  isIosOrIpadDevice,
+  type EscPosArabicMode,
+} from './arabicEscPos';
+import {
   calculateTaxBreakdown,
   formatAmountNumber,
   generateZatcaTlvBase64,
@@ -7,11 +12,19 @@ import {
   roundMoney,
 } from './mathEngine';
 
-export type EscPosDriver = 'webusb' | 'webserial' | 'proxy';
+export type EscPosDriver =
+  | 'webusb'
+  | 'webserial'
+  | 'webbluetooth'
+  | 'proxy'
+  | 'ipad_airprint'
+  | 'rawbt_url';
 
 export interface EscPosConfig {
   driver: EscPosDriver;
   paperWidth: 80 | 58;
+  arabicMode?: EscPosArabicMode;
+  codepageByte?: number;
   baudRate: number;
   proxyUrl: string;
   bridgeToken?: string;
@@ -23,8 +36,10 @@ export interface EscPosConfig {
 const ESCPOS_STORAGE_KEY = 'nuzum_escpos_config_v1';
 
 const DEFAULT_ESCPOS_CONFIG: EscPosConfig = {
-  driver: 'webusb',
+  driver: isIosOrIpadDevice() ? 'ipad_airprint' : 'webusb',
   paperWidth: 80,
+  arabicMode: 'raster',
+  codepageByte: 22,
   baudRate: 9600,
   proxyUrl: 'http://127.0.0.1:9100/print',
   bridgeToken: '',
@@ -57,6 +72,29 @@ interface SerialPortLike {
   close?(): Promise<void>;
 }
 
+interface BluetoothCharacteristicLike {
+  properties?: { write?: boolean; writeWithoutResponse?: boolean };
+  writeValue(value: BufferSource): Promise<void>;
+  writeValueWithoutResponse?(value: BufferSource): Promise<void>;
+}
+
+interface BluetoothServiceLike {
+  getCharacteristics(): Promise<BluetoothCharacteristicLike[]>;
+}
+
+interface BluetoothGattServerLike {
+  connected: boolean;
+  connect(): Promise<BluetoothGattServerLike>;
+  disconnect?(): void;
+  getPrimaryServices(): Promise<BluetoothServiceLike[]>;
+}
+
+interface BluetoothDeviceLike {
+  name?: string;
+  gatt?: BluetoothGattServerLike;
+  addEventListener?: (type: string, listener: () => void) => void;
+}
+
 interface NavigatorWithPrinterApis {
   usb?: {
     requestDevice(options: { filters: unknown[] }): Promise<UsbDeviceLike>;
@@ -66,13 +104,30 @@ interface NavigatorWithPrinterApis {
     requestPort(): Promise<SerialPortLike>;
     addEventListener?: (type: string, listener: (e: { target?: SerialPortLike }) => void) => void;
   };
+  bluetooth?: {
+    requestDevice(options: {
+      acceptAllDevices?: boolean;
+      filters?: unknown[];
+      optionalServices?: string[];
+    }): Promise<BluetoothDeviceLike>;
+  };
 }
+
+const THERMAL_BLE_SERVICE_UUIDS = [
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '0000ae30-0000-1000-8000-00805f9b34fb',
+];
 
 const runtimeState: {
   usbDevice: UsbDeviceLike | null;
   usbEndpointOut: number;
   serialPort: SerialPortLike | null;
   serialBaudRate: number;
+  bleDevice: BluetoothDeviceLike | null;
+  bleCharacteristic: BluetoothCharacteristicLike | null;
   connectedLabel: string;
   disconnectBound: boolean;
 } = {
@@ -80,6 +135,8 @@ const runtimeState: {
   usbEndpointOut: 1,
   serialPort: null,
   serialBaudRate: 0,
+  bleDevice: null,
+  bleCharacteristic: null,
   connectedLabel: '',
   disconnectBound: false,
 };
@@ -99,12 +156,14 @@ function formatLocalReceiptTimestamp(iso: string): string {
 export const ESCPOS_NODE_BRIDGE_SCRIPT = `const http = require('http'), net = require('net');
 const PRINTER_IP = process.env.PRINTER_IP || '192.168.1.100', PRINTER_PORT = Number(process.env.PRINTER_PORT || 9100);
 const BRIDGE_PORT = Number(process.env.BRIDGE_PORT || 9100);
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://nuzumpos.workers.dev';
+// Set BRIDGE_HOST=0.0.0.0 when printing from an iPad over the same local Wi-Fi network
+const BRIDGE_HOST = process.env.BRIDGE_HOST || '127.0.0.1';
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://halawa-51w.pages.dev';
 const BRIDGE_TOKEN = process.env.BRIDGE_TOKEN || '';
 const MAX_BODY_BYTES = 262144;
 http.createServer((req, res) => {
   const origin = req.headers.origin || '';
-  const originAllowed = origin === ALLOWED_ORIGIN || /^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(origin);
+  const originAllowed = origin === ALLOWED_ORIGIN || /^https?:\\/\\/(localhost|127\\.0\\.0\\.1|192\\.168\\.\\d+\\.\\d+|10\\.\\d+\\.\\d+\\.\\d+)(:\\d+)?$/.test(origin);
   if (originAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
@@ -139,7 +198,7 @@ http.createServer((req, res) => {
     sock.on('error', e => { if (!res.writableEnded) { res.statusCode = 500; res.end(e.message); } });
     sock.on('close', () => { if (!res.writableEnded) res.end('{"ok":true}'); });
   });
-}).listen(BRIDGE_PORT, '127.0.0.1', () => console.log('ESC/POS Bridge ready on 127.0.0.1:' + BRIDGE_PORT));`;
+}).listen(BRIDGE_PORT, BRIDGE_HOST, () => console.log('Halawa ESC/POS Bridge ready on ' + BRIDGE_HOST + ':' + BRIDGE_PORT));`;
 
 export function getEscPosConfig(): EscPosConfig {
   try {
@@ -147,10 +206,27 @@ export function getEscPosConfig(): EscPosConfig {
     const raw = localStorage.getItem(ESCPOS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_ESCPOS_CONFIG };
     const parsed = JSON.parse(raw) as Partial<EscPosConfig>;
+    const validDrivers: EscPosDriver[] = [
+      'webusb',
+      'webserial',
+      'webbluetooth',
+      'proxy',
+      'ipad_airprint',
+      'rawbt_url',
+    ];
+    const validArabicModes: EscPosArabicMode[] = ['raster', 'cp864', 'win1256', 'ascii'];
     return {
-      driver:
-        parsed.driver === 'webserial' || parsed.driver === 'proxy' ? parsed.driver : 'webusb',
+      driver: validDrivers.includes(parsed.driver as EscPosDriver)
+        ? (parsed.driver as EscPosDriver)
+        : DEFAULT_ESCPOS_CONFIG.driver,
       paperWidth: parsed.paperWidth === 58 ? 58 : 80,
+      arabicMode: validArabicModes.includes(parsed.arabicMode as EscPosArabicMode)
+        ? (parsed.arabicMode as EscPosArabicMode)
+        : 'raster',
+      codepageByte:
+        typeof parsed.codepageByte === 'number' && parsed.codepageByte >= 0 && parsed.codepageByte <= 255
+          ? parsed.codepageByte
+          : 22,
       baudRate: Number(parsed.baudRate) || 9600,
       proxyUrl: typeof parsed.proxyUrl === 'string' && parsed.proxyUrl ? parsed.proxyUrl : DEFAULT_ESCPOS_CONFIG.proxyUrl,
       bridgeToken: typeof parsed.bridgeToken === 'string' ? parsed.bridgeToken : '',
@@ -796,6 +872,132 @@ export function buildArabicPreCheckRasterBytes(
   }
 }
 
+/**
+ * Native Arabic ESC/POS receipt builder using contextual letter shaping + Bidi reordering
+ * and thermal codepage selection (`ESC t <codepageByte>` for CP864 or Windows-1256).
+ * Faster & much smaller payload than raster bitmaps (ideal for Bluetooth BLE thermal printers).
+ */
+export function buildArabicTextEscPosReceiptBytes(
+  order: Order,
+  tenant: Tenant,
+  cfg: EscPosConfig = getEscPosConfig()
+): Uint8Array {
+  const mode: 'cp864' | 'win1256' = cfg.arabicMode === 'win1256' ? 'win1256' : 'cp864';
+  const width = cfg.paperWidth === 58 ? 32 : 44;
+  const divider = '-'.repeat(width);
+  const dec = getCurrencyInfo(tenant.currency_code).decimals;
+  const bytes: number[] = [];
+  const pushAr = (line: string) => bytes.push(...encodeArabicEscPosLine(line, mode));
+
+  // ESC @ (init) + ESC t <codepage> + Center align
+  bytes.push(0x1b, 0x40, 0x1b, 0x74, (cfg.codepageByte ?? 22) & 0xff, 0x1b, 0x61, 0x01);
+  // Bold + double-height title
+  bytes.push(0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01);
+  pushAr(tenant.name_ar || tenant.name_en || 'حلويات POS');
+  bytes.push(0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00);
+
+  if (tenant.vat_number) pushAr(`الرقم الضريبي: ${tenant.vat_number}`);
+  if (tenant.phone) pushAr(`هاتف: ${tenant.phone}`);
+  pushAr(`فاتورة ضريبية مبسطة #${order.invoice_number}`);
+  pushAr(divider);
+
+  // Right align (ESC a 2) for Arabic line items
+  bytes.push(0x1b, 0x61, 0x02);
+  pushAr(`التاريخ: ${formatLocalReceiptTimestamp(order.created_at)}`);
+  pushAr(
+    order.order_type === 'dine_in'
+      ? `الطلب: محلي طاولة ${order.table_number || '1'}`
+      : 'الطلب: استلام مباشر / سفري'
+  );
+  if (order.customer_name) pushAr(`العميل: ${order.customer_name}`);
+  pushAr(divider);
+
+  for (const item of order.items || []) {
+    const qtyLabel = Number.isInteger(item.qty) ? `${item.qty}x` : `${Number(item.qty.toFixed(3))}kg`;
+    const amt = formatAmountNumber(roundMoney(item.unit_price * item.qty, dec), tenant.currency_code);
+    pushAr(`${item.name_ar} (${qtyLabel}) - ${amt}`);
+    for (const mod of item.modifiers || []) {
+      pushAr(`+ ${mod.name_ar}`);
+    }
+    for (const rem of item.removals || []) {
+      pushAr(`- ${rem.name_ar}`);
+    }
+  }
+
+  pushAr(divider);
+  pushAr(`المجموع الفرعي: ${formatAmountNumber(order.subtotal, tenant.currency_code)}`);
+  if (order.discount_amount > 0) {
+    pushAr(`الخصم: -${formatAmountNumber(order.discount_amount, tenant.currency_code)}`);
+  }
+  pushAr(`الضريبة: ${formatAmountNumber(order.vat_amount, tenant.currency_code)}`);
+  bytes.push(0x1b, 0x45, 0x01);
+  pushAr(`الإجمالي (${tenant.currency_code}): ${formatAmountNumber(order.total, tenant.currency_code)}`);
+  bytes.push(0x1b, 0x45, 0x00);
+
+  if (order.payment_method === 'credit') {
+    const downPaid = roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), dec);
+    const creditDue =
+      typeof order.credit_amount === 'number'
+        ? order.credit_amount
+        : Math.max(0, roundMoney(order.total - downPaid, dec));
+    if (downPaid > 0) {
+      pushAr(`دفعة مقدمة: ${formatAmountNumber(downPaid, tenant.currency_code)}`);
+    }
+    pushAr(`المتبقي آجل: ${formatAmountNumber(creditDue, tenant.currency_code)}`);
+    if (order.due_date) pushAr(`الاستحقاق: ${order.due_date}`);
+  }
+
+  pushAr(divider);
+  // Center + ZATCA QR
+  bytes.push(0x1b, 0x61, 0x01);
+  const tlvDecimals = Math.max(2, dec);
+  const tlvBase64 = generateZatcaTlvBase64(
+    tenant.name_ar || tenant.name_en || 'Halawa POS',
+    tenant.vat_number || '300000000000003',
+    order.created_at,
+    order.total,
+    order.vat_amount,
+    tlvDecimals
+  );
+  bytes.push(...Array.from(buildEscPosQrCommand(tlvBase64)));
+  if (tenant.footer_note) pushAr(tenant.footer_note);
+  bytes.push(0x0a, 0x0a, 0x0a);
+
+  if (cfg.autoCut) {
+    bytes.push(0x1d, 0x56, 0x42, 0x00);
+  }
+  const shouldKickDrawer =
+    cfg.drawerKick &&
+    (order.payment_method === 'cash' ||
+      ((order.payment_method === 'split' || order.payment_method === 'credit') &&
+        (Number(order.cash_paid) || 0) > 0));
+  if (shouldKickDrawer) {
+    bytes.push(...Array.from(buildEscPosDrawerKickBytes()));
+  }
+
+  return new Uint8Array(bytes);
+}
+
+/**
+ * Unified smart receipt byte builder that honors the user's configured `arabicMode`:
+ * - `'raster'` -> High-resolution Arabic Canvas monochrome raster (`GS v 0`)
+ * - `'cp864'` / `'win1256'` -> Fast native shaped Arabic text (`ESC t` codepage)
+ * - `'ascii'` -> Standard Latin/UTF-8 ESC/POS fallback
+ */
+export function buildSmartEscPosReceiptBytes(
+  order: Order,
+  tenant: Tenant,
+  cfg: EscPosConfig = getEscPosConfig()
+): Uint8Array {
+  if (cfg.arabicMode === 'raster') {
+    return buildArabicReceiptRasterBytes(order, tenant, cfg);
+  }
+  if (cfg.arabicMode === 'cp864' || cfg.arabicMode === 'win1256') {
+    return buildArabicTextEscPosReceiptBytes(order, tenant, cfg);
+  }
+  return buildEscPosReceiptBytes(order, tenant, cfg);
+}
+
 export function buildEscPosTestSlipBytes(
   tenant: Tenant,
   cfg: EscPosConfig = getEscPosConfig()
@@ -855,7 +1057,7 @@ export function buildEscPosTestSlipBytes(
     zatca_xml: null,
     created_at: nowIso,
   };
-  return buildEscPosReceiptBytes(sampleOrder, tenant, cfg);
+  return buildSmartEscPosReceiptBytes(sampleOrder, tenant, cfg);
 }
 
 export function buildEscPosZReportBytes(
@@ -935,10 +1137,73 @@ export async function connectEscPosPrinter(
     });
   }
 
+  if (cfg.driver === 'ipad_airprint') {
+    const label = 'iPad / AirPrint جاهز';
+    runtimeState.connectedLabel = label;
+    return { ok: true, label };
+  }
+
+  if (cfg.driver === 'rawbt_url') {
+    const label = 'RawBT Bridge جاهز';
+    runtimeState.connectedLabel = label;
+    return { ok: true, label };
+  }
+
   if (cfg.driver === 'proxy') {
     const label = `TCP Proxy ${cfg.proxyUrl}`;
     runtimeState.connectedLabel = label;
     return { ok: true, label };
+  }
+
+  if (cfg.driver === 'webbluetooth') {
+    if (!nav.bluetooth) {
+      return {
+        ok: false,
+        error: isIosOrIpadDevice()
+          ? 'Safari على الآيباد لا يدعم Web Bluetooth مباشرة — استخدم «وضع iPad AirPrint» أو «وكيل الشبكة LAN».'
+          : 'المتصفح لا يدعم Web Bluetooth (استخدم Chrome أو Edge عبر HTTPS).',
+      };
+    }
+    try {
+      const device = await nav.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: THERMAL_BLE_SERVICE_UUIDS,
+      });
+      if (!device.gatt) {
+        return { ok: false, error: 'الجهاز المختار لا يدعم قناة GATT للطباعة الحرارية.' };
+      }
+      const server = await device.gatt.connect();
+      const services = await server.getPrimaryServices();
+      let writableChar: BluetoothCharacteristicLike | null = null;
+      for (const svc of services) {
+        const chars = await svc.getCharacteristics();
+        for (const ch of chars) {
+          if (ch.properties?.writeWithoutResponse || ch.properties?.write) {
+            writableChar = ch;
+            break;
+          }
+        }
+        if (writableChar) break;
+      }
+      if (!writableChar) {
+        server.disconnect?.();
+        return { ok: false, error: 'لم يتم العثور على قناة كتابة ESC/POS في طابعة البلوتوث المختارة.' };
+      }
+      device.addEventListener?.('gattserverdisconnected', () => {
+        if (runtimeState.bleDevice === device) {
+          runtimeState.bleDevice = null;
+          runtimeState.bleCharacteristic = null;
+          runtimeState.connectedLabel = '';
+        }
+      });
+      runtimeState.bleDevice = device;
+      runtimeState.bleCharacteristic = writableChar;
+      const label = `BLE: ${device.name || 'Thermal Printer'}`;
+      runtimeState.connectedLabel = label;
+      return { ok: true, label };
+    } catch {
+      return { ok: false, error: 'تم إلغاء ربط طابعة البلوتوث أو تعذر الاتصال بها.' };
+    }
   }
 
   if (cfg.driver === 'webusb') {
@@ -1045,6 +1310,40 @@ export async function sendRawEscPosBytes(
   cfg: EscPosConfig = getEscPosConfig()
 ): Promise<{ ok: boolean; error?: string }> {
   try {
+    if (cfg.driver === 'ipad_airprint') {
+      return {
+        ok: false,
+        error:
+          'وضع iPad AirPrint يطبع مباشرة من زر «طباعة الفاتورة» القياسي على طابعات Wi-Fi/AirPrint دون الحاجة لبايتات USB.',
+      };
+    }
+
+    if (cfg.driver === 'rawbt_url') {
+      if (typeof window === 'undefined') {
+        return { ok: false, error: 'بيئة المتصفح غير متاحة لإرسال رابط RawBT.' };
+      }
+      const b64 = uint8ToBase64(bytes);
+      window.location.href = `rawbt:base64,${b64}`;
+      return { ok: true };
+    }
+
+    if (cfg.driver === 'webbluetooth') {
+      const ch = runtimeState.bleCharacteristic;
+      if (!ch || !runtimeState.bleDevice?.gatt?.connected) {
+        return { ok: false, error: 'اربط طابعة البلوتوث أولاً من صفحة السحابة و ESC/POS.' };
+      }
+      const CHUNK_SIZE = 100;
+      for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
+        const chunk = bytes.slice(offset, offset + CHUNK_SIZE);
+        if (ch.properties?.writeWithoutResponse && ch.writeValueWithoutResponse) {
+          await ch.writeValueWithoutResponse(chunk);
+        } else {
+          await ch.writeValue(chunk);
+        }
+      }
+      return { ok: true };
+    }
+
     if (cfg.driver === 'webusb') {
       if (!runtimeState.usbDevice || !runtimeState.usbDevice.opened) {
         return { ok: false, error: 'اربط طابعة WebUSB أولاً من صفحة السحابة و ESC/POS.' };

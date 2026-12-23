@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Modal } from '../../components/ui';
-import { getDefaultMenuDesignConfig, type MenuDesignConfig } from '../../contracts/types';
+import {
+  getDefaultMenuDesignConfig,
+  type DeliveryZone,
+  type DeliveryZonesConfig,
+  type MenuDesignConfig,
+} from '../../contracts/types';
 import { db, writeWithOutbox } from '../../db/dexie';
+import { generateUuidV4 } from '../../services/crypto';
+import { getDefaultDeliveryConfig } from '../../services/deliveryZones';
 import { deleteTenantAssetImage, uploadTenantAssetImage } from '../../services/imageCompressor';
 import { formatMoney } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
@@ -37,7 +44,7 @@ interface MenuDesignerModalProps {
   onClose: () => void;
 }
 
-type StudioTab = 'appearance' | 'layout' | 'content';
+type StudioTab = 'appearance' | 'layout' | 'content' | 'delivery';
 
 export function MenuDesignerModal({ open, onClose }: MenuDesignerModalProps) {
   const activeTenant = useAuthStore((s) => s.activeTenant);
@@ -386,27 +393,34 @@ ${fontLinksHtml}
       maxWidthClass="max-w-lg"
     >
       <div className="space-y-4 text-xs">
-        <div className="segmented-group w-full grid grid-cols-3">
+        <div className="segmented-group w-full grid grid-cols-2 sm:grid-cols-4">
           <button
             type="button"
             onClick={() => setTab('appearance')}
             className={`segmented-item ${tab === 'appearance' ? 'is-active' : ''}`}
           >
-            🎨 المظهر والألوان
+            🎨 المظهر
           </button>
           <button
             type="button"
             onClick={() => setTab('layout')}
             className={`segmented-item ${tab === 'layout' ? 'is-active' : ''}`}
           >
-            📐 التخطيط والخط
+            📐 التخطيط
           </button>
           <button
             type="button"
             onClick={() => setTab('content')}
             className={`segmented-item ${tab === 'content' ? 'is-active' : ''}`}
           >
-            ℹ️ المحتوى والروابط
+            ℹ️ المحتوى
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('delivery')}
+            className={`segmented-item ${tab === 'delivery' ? 'is-active' : ''}`}
+          >
+            🚚 التوصيل
           </button>
         </div>
 
@@ -876,6 +890,212 @@ ${fontLinksHtml}
             )}
           </div>
         )}
+
+        {tab === 'delivery' && (() => {
+          const dCfg: DeliveryZonesConfig = draft.deliveryConfig ?? getDefaultDeliveryConfig();
+          const updateDelivery = (patch: Partial<DeliveryZonesConfig>) => {
+            setDraft((prev) => ({
+              ...prev,
+              deliveryConfig: {
+                ...(prev.deliveryConfig ?? getDefaultDeliveryConfig()),
+                ...patch,
+              },
+            }));
+          };
+          const updateZone = (zoneId: string, patch: Partial<DeliveryZone>) => {
+            updateDelivery({
+              zones: dCfg.zones.map((z) => (z.id === zoneId ? { ...z, ...patch } : z)),
+            });
+          };
+          const addZone = (seed?: Partial<DeliveryZone>) => {
+            updateDelivery({
+              zones: [
+                ...dCfg.zones,
+                {
+                  id: generateUuidV4(),
+                  name_ar: seed?.name_ar || `حي جديد ${dCfg.zones.length + 1}`,
+                  fee: seed?.fee ?? 12,
+                  min_order: seed?.min_order ?? 30,
+                  eta_minutes: seed?.eta_minutes ?? dCfg.default_eta_minutes,
+                  active: true,
+                },
+              ],
+            });
+          };
+          return (
+            <div className="space-y-3.5 max-h-[55vh] overflow-y-auto pr-1">
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 space-y-2">
+                <label className="flex items-center gap-2 cursor-pointer font-extrabold text-emerald-950">
+                  <input
+                    type="checkbox"
+                    checked={dCfg.enabled}
+                    onChange={(e) => updateDelivery({ enabled: e.target.checked })}
+                    className="w-4 h-4 accent-forest rounded"
+                  />
+                  <span>🚚 تفعيل نظام التوصيل الذاتي بدون عمولات في منيو QR</span>
+                </label>
+                <p className="text-[11px] text-emerald-900">
+                  يسمح للعميل باختيار حيه السكني ومعرفة رسوم التوصيل والوقت المتوقع والحد الأدنى للطلب وإدخال عنوانه مباشرة دون تطبيقات توصيل.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="deliv-free-thresh" className="block font-bold text-gray-700 mb-1">
+                    حد التوصيل المجاني (0 = بدون)
+                  </label>
+                  <input
+                    id="deliv-free-thresh"
+                    type="number"
+                    min="0"
+                    dir="ltr"
+                    value={dCfg.free_delivery_threshold}
+                    onChange={(e) =>
+                      updateDelivery({
+                        free_delivery_threshold: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="deliv-eta" className="block font-bold text-gray-700 mb-1">
+                    الوقت الافتراضي للتوصيل (دقيقة)
+                  </label>
+                  <input
+                    id="deliv-eta"
+                    type="number"
+                    min="5"
+                    dir="ltr"
+                    value={dCfg.default_eta_minutes}
+                    onChange={(e) =>
+                      updateDelivery({
+                        default_eta_minutes: Math.max(5, Number(e.target.value) || 35),
+                      })
+                    }
+                    className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-extrabold text-gray-800">
+                  📍 نطاقات وأحياء التوصيل ({dCfg.zones.length}):
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {dCfg.zones.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateDelivery({
+                          enabled: true,
+                          zones: [
+                            { id: generateUuidV4(), name_ar: 'الأحياء القريبة (داخل 3 كم)', fee: 10, min_order: 25, eta_minutes: 25, active: true },
+                            { id: generateUuidV4(), name_ar: 'الأحياء المتوسطة (3 - 7 كم)', fee: 15, min_order: 40, eta_minutes: 40, active: true },
+                            { id: generateUuidV4(), name_ar: 'الأحياء البعيدة (7 - 12 كم)', fee: 22, min_order: 60, eta_minutes: 55, active: true },
+                          ],
+                        })
+                      }
+                      className="btn btn-soft btn-sm"
+                    >
+                      ✨ نطاقات جاهزة
+                    </button>
+                  )}
+                  <button type="button" onClick={() => addZone()} className="btn btn-primary btn-sm">
+                    ➕ إضافة حي
+                  </button>
+                </div>
+              </div>
+
+              {dCfg.zones.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-gray-500 font-bold">
+                  أضف نطاقات التوصيل لتفعيل الطلب للتوصيل في منيو QR.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {dCfg.zones.map((z) => (
+                    <div
+                      key={z.id}
+                      className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={z.active}
+                          onChange={(e) => updateZone(z.id, { active: e.target.checked })}
+                          className="w-4 h-4 accent-forest rounded"
+                          aria-label={`تفعيل ${z.name_ar}`}
+                        />
+                        <input
+                          type="text"
+                          value={z.name_ar}
+                          onChange={(e) => updateZone(z.id, { name_ar: e.target.value })}
+                          placeholder="اسم الحي / النطاق"
+                          className="flex-1 h-8 px-2.5 bg-white border border-gray-200 rounded-lg font-bold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDelivery({ zones: dCfg.zones.filter((item) => item.id !== z.id) })
+                          }
+                          className="btn btn-danger btn-icon-sm !w-7 !h-7"
+                          title="حذف النطاق"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="block text-[10px] font-bold text-gray-500 mb-0.5">رسوم التوصيل</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            dir="ltr"
+                            value={z.fee}
+                            onChange={(e) =>
+                              updateZone(z.id, { fee: Math.max(0, Number(e.target.value) || 0) })
+                            }
+                            className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-center"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-gray-500 mb-0.5">الحد الأدنى</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            dir="ltr"
+                            value={z.min_order}
+                            onChange={(e) =>
+                              updateZone(z.id, { min_order: Math.max(0, Number(e.target.value) || 0) })
+                            }
+                            className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-center"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-gray-500 mb-0.5">الوقت (دقيقة)</span>
+                          <input
+                            type="number"
+                            min="5"
+                            dir="ltr"
+                            value={z.eta_minutes}
+                            onChange={(e) =>
+                              updateZone(z.id, {
+                                eta_minutes: Math.max(5, Number(e.target.value) || 30),
+                              })
+                            }
+                            className="w-full h-8 px-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-center"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-200">
           <button

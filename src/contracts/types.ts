@@ -9,6 +9,34 @@ import type {
   VatMode,
 } from './constants';
 
+export interface DeliveryZone {
+  id: string;
+  name_ar: string;
+  name_en?: string;
+  fee: number;
+  min_order: number;
+  eta_minutes: number;
+  active: boolean;
+}
+
+export interface DeliveryZonesConfig {
+  enabled: boolean;
+  free_delivery_threshold: number;
+  default_eta_minutes: number;
+  zones: DeliveryZone[];
+}
+
+export interface WhatsAppAutomationConfig {
+  provider: 'wa_me' | 'evolution_api' | 'waha';
+  baseUrl: string;
+  instanceName: string;
+  apiKey: string;
+  autoSendInvoice: boolean;
+  autoSendReadyAlert: boolean;
+  invoiceHeader?: string;
+  creditReminderFooter?: string;
+}
+
 export interface MenuDesignConfig {
   themePreset: 'modern-light' | 'warm-cafe' | 'luxury-dark' | 'minimal-editorial';
   layout: 'cards' | 'hero-photo' | 'grid' | 'editorial' | 'compact';
@@ -52,6 +80,8 @@ export interface MenuDesignConfig {
   workingDaysPerMonth?: number;
   /** Optional planned monthly fixed overhead budget used for break-even when set > 0 */
   monthlyFixedOverheadOverride?: number | null;
+  /** Commission-free self-delivery zones & fees for Public QR Menu */
+  deliveryConfig?: DeliveryZonesConfig;
   wifiInfo: string;
   workingHours: string;
   instagramHandle: string;
@@ -138,6 +168,7 @@ export interface Tenant {
   qr_design: QRDesignConfig;
   wallet_pass?: WalletPassConfig;
   zatca_config: ZatcaConfig;
+  whatsapp_config?: WhatsAppAutomationConfig;
   active_branch_id?: string;
   sound_enabled?: boolean;
   pos_lang_mode?: DisplayLangMode;
@@ -250,7 +281,28 @@ export interface ProductRecipe {
   qty_per_unit: number;
 }
 
-export type StockMovementReason = 'sale' | 'purchase' | 'return_restock' | 'manual_adjust';
+export type InventoryBatchStatus = 'active' | 'depleted' | 'disposed';
+
+export interface InventoryBatch {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  material_id: string;
+  material_name: string;
+  unit: string;
+  batch_code: string;
+  qty_initial: number;
+  qty_remaining: number;
+  unit_cost: number;
+  manufactured_date: string | null;
+  expiry_date: string | null;
+  status: InventoryBatchStatus;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type StockMovementReason = 'sale' | 'purchase' | 'return_restock' | 'manual_adjust' | 'waste';
 
 export interface StockMovement {
   id: string;
@@ -627,6 +679,7 @@ export type SyncEntityType =
   | 'category'
   | 'product'
   | 'raw_material'
+  | 'inventory_batch'
   | 'product_recipe'
   | 'stock_movement'
   | 'shift'

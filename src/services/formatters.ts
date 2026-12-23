@@ -145,13 +145,19 @@ export function buildCustomizedOrderItem(
   const modPrice = selectedModifiers.reduce((s, m) => s + (Number(m.price) || 0), 0);
   const modCost = selectedModifiers.reduce((s, m) => s + (Number(m.cost) || 0), 0);
 
+  const parsedQty = Number(qty);
+  const safeQty =
+    Number.isFinite(parsedQty) && parsedQty > 0
+      ? Math.min(9999, Math.max(0.001, Number(parsedQty.toFixed(3))))
+      : 1;
+
   return {
     cart_key,
     product_id: product.id,
     name_ar: product.name_ar,
     name_en: product.name_en || smartTranslateFoodPhraseEn(product.name_ar) || product.name_ar,
     emoji: product.emoji || '🍽️',
-    qty: Math.min(9999, Math.max(1, Math.floor(Number(qty) || 1))),
+    qty: safeQty,
     unit_price: roundMoney((Number(product.price) || 0) + modPrice, decimals),
     unit_cost: roundMoney((Number(product.cost) || 0) + modCost, decimals),
     modifiers: selectedModifiers,

@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Modal, PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE, ZATCA_GENESIS_PIH } from '../../contracts/constants';
-import type { CreditNote, Order, SyncOutboxItem, Tenant } from '../../contracts/types';
+import type {
+  CreditNote,
+  Order,
+  SyncOutboxItem,
+  Tenant,
+  WhatsAppAutomationConfig,
+} from '../../contracts/types';
 import { db, shouldSkipOutboxForTenant, writeWithOutbox } from '../../db/dexie';
+import {
+  buildReceiptLinePreview,
+  isIosOrIpadDevice,
+  type EscPosArabicMode,
+} from '../../services/arabicEscPos';
 import { generateUuidV4 } from '../../services/crypto';
 import {
   buildEscPosDrawerKickBytes,
-  buildEscPosReceiptBytes,
   buildEscPosTestSlipBytes,
+  buildSmartEscPosReceiptBytes,
   bytesToHexPreview,
   connectEscPosPrinter,
   ESCPOS_NODE_BRIDGE_SCRIPT,
@@ -18,6 +29,10 @@ import {
   saveEscPosConfig,
   sendRawEscPosBytes,
 } from '../../services/escpos';
+import {
+  getTenantWhatsAppConfig,
+  sendWhatsAppMessage,
+} from '../../services/whatsappAutomation';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime } from '../../services/formatters';
 import {
@@ -44,7 +59,7 @@ import { useOpsStore } from '../../stores/opsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { useUiStore } from '../../stores/uiStore';
 
-type PageTab = 'sync' | 'zatca' | 'escpos';
+type PageTab = 'sync' | 'zatca' | 'escpos' | 'whatsapp';
 
 interface ZatcaLedgerEntry {
   kind: 'order' | 'credit_note';
@@ -148,6 +163,15 @@ export function CloudZatcaPage() {
     'اضغط "تحديث المعاينة" لعرض أوامر ESC/POS الثنائية الفعلية لآخر فاتورة...'
   );
 
+  // ==================== TAB 4: WHATSAPP AUTOMATION ====================
+  const [waCfg, setWaCfg] = useState<WhatsAppAutomationConfig>(() =>
+    getTenantWhatsAppConfig(activeTenant)
+  );
+  const [waSaving, setWaSaving] = useState(false);
+  const [waTestPhone, setWaTestPhone] = useState('');
+  const [waTesting, setWaTesting] = useState(false);
+  const isIpadOrIos = useMemo(() => isIosOrIpadDevice(), []);
+
   const outboxLoadSeqRef = useRef(0);
   const zatcaLoadSeqRef = useRef(0);
 
@@ -198,6 +222,8 @@ export function CloudZatcaPage() {
     setZCity(zc?.city || '');
     setZPostalCode(zc?.postal_code || '');
     setZProxyUrl(zc?.proxy_url || '');
+    setWaCfg(getTenantWhatsAppConfig(activeTenant));
+    setWaTestPhone(activeTenant.phone || '');
     // Only reset unsaved form inputs when switching tenants
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTenant?.id]);
@@ -1010,9 +1036,129 @@ export function CloudZatcaPage() {
   const getLatestOrTestEscBytes = (): Uint8Array => {
     const latestOrder = orders.find((o) => o.tenant_id === activeTenant.id);
     if (latestOrder) {
-      return buildEscPosReceiptBytes(latestOrder, activeTenant, escCfg);
+      return buildSmartEscPosReceiptBytes(latestOrder, activeTenant, escCfg);
     }
     return buildEscPosTestSlipBytes(activeTenant, escCfg);
+  };
+
+  const receiptTextPreview = useMemo(() => {
+    if (!activeTenant) return '';
+    const latestOrder = orders.find((o) => o.tenant_id === activeTenant.id);
+    const previewOrder: Order = latestOrder || {
+      id: 'preview',
+      client_event_id: 'preview',
+      tenant_id: activeTenant.id,
+      branch_id: activeBranch?.id || 'main',
+      shift_id: null,
+      invoice_number: 'INV-1001',
+      pager_number: '#01',
+      source: 'POS',
+      order_type: 'takeaway',
+      table_number: '',
+      customer_name: 'عميل تجريبي',
+      customer_phone: '',
+      notes: '',
+      items: [
+        {
+          cart_key: 'k1',
+          product_id: 'p1',
+          name_ar: 'كنافة بالقشطة (بالوزن)',
+          name_en: 'Kunafa',
+          emoji: '🍮',
+          qty: 1.25,
+          unit_price: 80,
+          unit_cost: 35,
+          modifiers: [],
+          removals: [],
+          item_note: '',
+        },
+      ],
+      subtotal: 100,
+      discount_amount: 0,
+      coupon_code: null,
+      vat_amount: 15,
+      total: 115,
+      total_cost: 43.75,
+      payment_method: 'cash',
+      cash_paid: 115,
+      card_paid: 0,
+      cash_received: 120,
+      cash_change: 5,
+      cashier_staff_id: 'sys',
+      cashier_name: 'الكاشير',
+      zatca_icv: 1,
+      zatca_uuid: null,
+      zatca_hash: null,
+      zatca_pih: null,
+      zatca_status: 'reported',
+      created_at: new Date().toISOString(),
+    };
+    return buildReceiptLinePreview(previewOrder, activeTenant, escCfg.paperWidth);
+  }, [activeTenant, activeBranch?.id, orders, escCfg.paperWidth]);
+
+  const handleSaveWhatsAppConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeTenant || !canEditTenantZatca || waSaving) return;
+    if (waCfg.provider !== 'wa_me' && waCfg.baseUrl.trim() && !/^https?:\/\//i.test(waCfg.baseUrl.trim())) {
+      showToast('⚠️ رابط خادم واتساب يجب أن يبدأ بـ https://', 'amber');
+      return;
+    }
+    setWaSaving(true);
+    try {
+      const updatedTenant: Tenant = {
+        ...activeTenant,
+        whatsapp_config: {
+          ...waCfg,
+          baseUrl: waCfg.baseUrl.trim().replace(/\/+$/, ''),
+          instanceName: waCfg.instanceName.trim() || 'default',
+          apiKey: waCfg.apiKey.trim(),
+        },
+        updated_at: new Date().toISOString(),
+      };
+      await writeWithOutbox({
+        table: db.tenants,
+        record: updatedTenant,
+        tenantId: activeTenant.id,
+        entityType: 'tenant',
+      });
+      useAuthStore.setState((prev) => ({
+        activeTenant: prev.activeTenant?.id === updatedTenant.id ? updatedTenant : prev.activeTenant,
+      }));
+      void refreshStats();
+      showToast('✅ تم حفظ إعدادات أتمتة واتساب بنجاح', 'forest');
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
+  const handleTestWhatsAppMessage = async () => {
+    if (!activeTenant || waTesting) return;
+    if (!waTestPhone.trim()) {
+      showToast('⚠️ أدخل رقم جوال للاختبار أولاً', 'amber');
+      return;
+    }
+    setWaTesting(true);
+    try {
+      const res = await sendWhatsAppMessage({
+        phone: waTestPhone,
+        text: `✅ رسالة اختبار من نظام *${activeTenant.name_ar}* (حلويات POS SaaS)\nتم تفعيل ربط أتمتة واتساب بنجاح!`,
+        tenant: activeTenant,
+        configOverride: waCfg,
+        allowFallbackToWaMe: false,
+      });
+      if (res.ok) {
+        showToast(
+          res.via === 'wa_me'
+            ? '💬 تم فتح واتساب المباشر (wa.me) برسالة الاختبار'
+            : `✅ تم إرسال رسالة الاختبار تلقائياً عبر ${res.via === 'evolution_api' ? 'Evolution API' : 'WAHA'}`,
+          'forest'
+        );
+      } else {
+        showToast(`⚠️ ${res.error || 'تعذر إرسال رسالة الاختبار'}`, 'rose');
+      }
+    } finally {
+      setWaTesting(false);
+    }
   };
 
   const handleConnectPrinter = async () => {
@@ -1021,10 +1167,10 @@ export function CloudZatcaPage() {
       const cleanUrl = escCfg.proxyUrl.trim();
       const allowedProxy =
         /^https:\/\//i.test(cleanUrl) ||
-        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(cleanUrl);
+        /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(cleanUrl);
       if (!allowedProxy) {
         showToast(
-          '⚠️ رابط وكيل الطابعة يجب أن يكون http://127.0.0.1:... أو http://localhost:... أو https://...',
+          '⚠️ رابط وكيل الطابعة يجب أن يكون http://127.0.0.1:... أو IP شبكة محلية (192.168.x.x) أو https://...',
           'amber'
         );
         return;
@@ -1214,6 +1360,13 @@ export function CloudZatcaPage() {
             className={`segmented-item ${tab === 'escpos' ? 'is-active' : ''}`}
           >
             {hasEscPos ? '🖨️ طباعة ESC/POS' : '🔒 طباعة ESC/POS'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('whatsapp')}
+            className={`segmented-item ${tab === 'whatsapp' ? 'is-active' : ''}`}
+          >
+            💬 أتمتة واتساب
           </button>
         </div>
       </div>
@@ -1839,9 +1992,11 @@ export function CloudZatcaPage() {
             </div>
 
             <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-950 space-y-1">
-              <p className="font-extrabold">📱 ملاحظة مهمة لتشغيل الطابعة مع الآيباد (iPad):</p>
+              <p className="font-extrabold">
+                📱 تشغيل الطابعة على الآيباد (iPad) والبلوتوث {isIpadOrIos ? '— تم اكتشاف جهاز iPad/iOS' : ''}:
+              </p>
               <p className="text-[11px] text-blue-900 leading-relaxed">
-                متصفح Safari على الآيباد لا يدعم قنوات WebUSB أو WebSerial. لتشغيل سلس مع الآيباد ننصح بـ <strong>طابعة حرارية شبكية 80mm (Wi-Fi / LAN تدعم AirPrint)</strong> للطباعة مباشرة من زر «طباعة الفاتورة»، أو ربطها عبر <strong>وكيل الشبكة المحلي (TCP 9100)</strong>.
+                متصفح Safari على iPad لا يدعم WebUSB أو WebBluetooth مباشرة. للآيباد اختر <strong>«وضع iPad AirPrint»</strong> (للطابعات الشبكية Wi-Fi/AirPrint) أو <strong>«وكيل الشبكة LAN»</strong> بعد تشغيل سكربت الجسر على كمبيوتر المحل بمتغير <code dir="ltr">BRIDGE_HOST=0.0.0.0</code>. وعلى أجهزة Android/Desktop يمكنك استخدام <strong>WebUSB / WebBluetooth / RawBT</strong> مباشرة!
               </p>
             </div>
 
@@ -1855,8 +2010,11 @@ export function CloudZatcaPage() {
                   className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold"
                 >
                   <option value="webusb">🔌 WebUSB مباشر (طابعات USB)</option>
-                  <option value="webserial">📡 WebSerial مباشر (COM / بلوتوث)</option>
-                  <option value="proxy">🌐 وكيل شبكة محلي (TCP Port 9100)</option>
+                  <option value="webbluetooth">📶 WebBluetooth (بلوتوث لاسلكي BLE)</option>
+                  <option value="webserial">📡 WebSerial مباشر (COM / RS-232)</option>
+                  <option value="proxy">🌐 وكيل شبكة محلي LAN (كمبيوتر + iPad)</option>
+                  <option value="ipad_airprint">📱 وضع iPad / AirPrint (Wi-Fi / Safari)</option>
+                  <option value="rawbt_url">📲 تطبيق RawBT (لأجهزة Android)</option>
                 </select>
               </div>
               <div>
@@ -1875,11 +2033,41 @@ export function CloudZatcaPage() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-950 space-y-1">
-              <p className="font-extrabold">📱 ملاحظة مهمة لتشغيل الطابعة مع الآيباد (iPad):</p>
-              <p className="text-[11px] text-blue-900 leading-relaxed">
-                متصفح Safari على الآيباد لا يدعم قنوات WebUSB أو WebSerial. لتشغيل سلس مع الآيباد ننصح بـ <strong>طابعة حرارية شبكية 80mm (Wi-Fi / LAN تدعم AirPrint)</strong> للطباعة مباشرة من زر «طباعة الفاتورة»، أو ربطها عبر <strong>وكيل الشبكة المحلي (TCP 9100)</strong>.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="escpos-arabic-mode" className="block text-xs font-bold text-gray-700 mb-1">
+                  محرك الطباعة العربية (ESC/POS)
+                </label>
+                <select
+                  id="escpos-arabic-mode"
+                  value={escCfg.arabicMode || 'raster'}
+                  onChange={(e) => updateEscCfg({ arabicMode: e.target.value as EscPosArabicMode })}
+                  className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold"
+                >
+                  <option value="raster">🖼️ رسم حراري عربي فائق الدقة (يعمل على 100% من الطابعات)</option>
+                  <option value="cp864">🔤 نص عربي مشكّل CP864 (أسرع لـ Bluetooth BLE)</option>
+                  <option value="win1256">🔤 نص عربي Windows-1256 (للطابعات الداعمة)</option>
+                  <option value="ascii">🌐 نص لاتيني قياسي (ASCII / English)</option>
+                </select>
+              </div>
+              {(escCfg.arabicMode === 'cp864' || escCfg.arabicMode === 'win1256') && (
+                <div>
+                  <label htmlFor="escpos-codepage-byte" className="block text-xs font-bold text-gray-700 mb-1">
+                    رقم صفحة الكود العربي (ESC t)
+                  </label>
+                  <select
+                    id="escpos-codepage-byte"
+                    value={String(escCfg.codepageByte ?? 22)}
+                    onChange={(e) => updateEscCfg({ codepageByte: Number(e.target.value) || 22 })}
+                    className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold"
+                  >
+                    <option value="22">22 (قياسي Epson / Xprinter)</option>
+                    <option value="37">37 (Rongta / Sunmi CP864)</option>
+                    <option value="63">63 (CP864 بديل)</option>
+                    <option value="45">45 (Windows-1256 بديل)</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1978,6 +2166,20 @@ export function CloudZatcaPage() {
           </div>
 
           <div className="lg:col-span-6 space-y-4">
+            <div className="bg-white rounded-2xl p-5 border border-gray-200 space-y-2.5">
+              <h3 className="font-extrabold text-sm text-gray-900">
+                🧾 معاينة فورية لنص الفاتورة الحرارية ({escCfg.paperWidth}mm)
+              </h3>
+              <pre
+                dir="rtl"
+                tabIndex={0}
+                aria-label="معاينة نص الفاتورة الحرارية"
+                className="bg-stoneBg text-gray-900 border border-dashed border-gray-300 p-3.5 rounded-xl text-xs font-mono leading-relaxed whitespace-pre-wrap max-h-52 overflow-auto"
+              >
+                {receiptTextPreview}
+              </pre>
+            </div>
+
             <div className="bg-white rounded-2xl p-5 border border-gray-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-extrabold text-sm text-gray-900">
@@ -2041,6 +2243,230 @@ export function CloudZatcaPage() {
               >
                 {ESCPOS_NODE_BRIDGE_SCRIPT}
               </pre>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 4: WHATSAPP AUTOMATION ==================== */}
+      {tab === 'whatsapp' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <form
+            onSubmit={handleSaveWhatsAppConfig}
+            className="lg:col-span-7 bg-white rounded-2xl p-5 border border-gray-200 space-y-4"
+          >
+            <div className="border-b border-gray-100 pb-3">
+              <h2 className="font-extrabold text-base text-gray-900">
+                💬 أتمتة واتساب (فواتير + تذكير عملاء الآجل + تنبيه جاهزية الطلب)
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                يدعم التشغيل الفوري عبر <code dir="ltr">wa.me</code> بدون خادم، أو الإرسال الآلي في الخلفية عبر <strong>Evolution API</strong> أو <strong>WAHA</strong> (Self-hosted).
+              </p>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-extrabold text-gray-700 mb-1">بوابة إرسال واتساب</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['wa_me', '💬 واتساب مباشر (wa.me)', 'فوري بدون خادم'],
+                    ['evolution_api', '⚡ Evolution API', 'إرسال آلي ذاتي الاستضافة'],
+                    ['waha', '🐳 WAHA HTTP API', 'إرسال آلي عبر Docker'],
+                  ] as const
+                ).map(([val, title, sub]) => (
+                  <label
+                    key={val}
+                    className={`flex items-start gap-2 rounded-xl border p-3 cursor-pointer transition-colors ${
+                      waCfg.provider === val
+                        ? 'border-forest bg-forest-soft/50'
+                        : 'border-gray-200 bg-stoneBg/50 hover:bg-stoneBg'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="wa-provider"
+                      disabled={!canEditTenantZatca}
+                      checked={waCfg.provider === val}
+                      onChange={() => setWaCfg((prev) => ({ ...prev, provider: val }))}
+                      className="mt-0.5 accent-forest"
+                    />
+                    <span className="text-xs">
+                      <strong className="block text-gray-900">{title}</strong>
+                      <span className="text-[10px] text-gray-500">{sub}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            {waCfg.provider !== 'wa_me' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-stoneBg/70 p-3.5 rounded-2xl border border-gray-200">
+                <div className="sm:col-span-2">
+                  <label htmlFor="wa-base-url" className="block text-xs font-bold text-gray-700 mb-1">
+                    رابط خادم {waCfg.provider === 'evolution_api' ? 'Evolution API' : 'WAHA'} (HTTPS)
+                  </label>
+                  <input
+                    id="wa-base-url"
+                    type="url"
+                    dir="ltr"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    disabled={!canEditTenantZatca}
+                    value={waCfg.baseUrl}
+                    onChange={(e) => setWaCfg((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                    placeholder={
+                      waCfg.provider === 'evolution_api'
+                        ? 'https://evo.yourdomain.com'
+                        : 'https://waha.yourdomain.com'
+                    }
+                    className="w-full h-10 px-3 bg-white border border-gray-200 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wa-instance" className="block text-xs font-bold text-gray-700 mb-1">
+                    {waCfg.provider === 'evolution_api' ? 'اسم الجلسة (Instance Name)' : 'اسم الجلسة (Session)'}
+                  </label>
+                  <input
+                    id="wa-instance"
+                    type="text"
+                    dir="ltr"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    disabled={!canEditTenantZatca}
+                    value={waCfg.instanceName}
+                    onChange={(e) => setWaCfg((prev) => ({ ...prev, instanceName: e.target.value }))}
+                    placeholder="default"
+                    className="w-full h-10 px-3 bg-white border border-gray-200 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wa-apikey" className="block text-xs font-bold text-gray-700 mb-1">
+                    مفتاح API (اختياري حسب إعداد الخادم)
+                  </label>
+                  <input
+                    id="wa-apikey"
+                    type="password"
+                    dir="ltr"
+                    disabled={!canEditTenantZatca}
+                    value={waCfg.apiKey}
+                    onChange={(e) => setWaCfg((prev) => ({ ...prev, apiKey: e.target.value }))}
+                    placeholder="••••••••••••"
+                    className="w-full h-10 px-3 bg-white border border-gray-200 rounded-xl text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-2 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canEditTenantZatca || waCfg.provider === 'wa_me'}
+                  checked={waCfg.autoSendInvoice}
+                  onChange={(e) => setWaCfg((prev) => ({ ...prev, autoSendInvoice: e.target.checked }))}
+                  className="w-4 h-4 accent-forest rounded disabled:opacity-50"
+                />
+                <span className="font-bold text-gray-700">
+                  إرسال الفاتورة تلقائياً عبر واتساب بعد كل بيع (عند توفر رقم جوال العميل)
+                </span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canEditTenantZatca || waCfg.provider === 'wa_me'}
+                  checked={waCfg.autoSendReadyAlert}
+                  onChange={(e) =>
+                    setWaCfg((prev) => ({ ...prev, autoSendReadyAlert: e.target.checked }))
+                  }
+                  className="w-4 h-4 accent-forest rounded disabled:opacity-50"
+                />
+                <span className="font-bold text-gray-700">
+                  إرسال تنبيه «طلبك جاهز للاستلام» تلقائياً من شاشة التحضير KDS
+                </span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="wa-inv-header" className="block text-xs font-bold text-gray-700 mb-1">
+                  مقدمة رسالة الفاتورة
+                </label>
+                <input
+                  id="wa-inv-header"
+                  type="text"
+                  disabled={!canEditTenantZatca}
+                  value={waCfg.invoiceHeader || ''}
+                  onChange={(e) => setWaCfg((prev) => ({ ...prev, invoiceHeader: e.target.value }))}
+                  className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="wa-credit-footer" className="block text-xs font-bold text-gray-700 mb-1">
+                  خاتمة تذكير عملاء الآجل والجملة
+                </label>
+                <input
+                  id="wa-credit-footer"
+                  type="text"
+                  disabled={!canEditTenantZatca}
+                  value={waCfg.creditReminderFooter || ''}
+                  onChange={(e) =>
+                    setWaCfg((prev) => ({ ...prev, creditReminderFooter: e.target.value }))
+                  }
+                  className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!canEditTenantZatca || waSaving}
+              className="btn btn-primary btn-md w-full"
+            >
+              {waSaving ? '⏳ جاري الحفظ...' : '💾 حفظ إعدادات أتمتة واتساب'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-white rounded-2xl p-5 border border-gray-200 space-y-3">
+              <h3 className="font-extrabold text-sm text-gray-900">🧪 إرسال رسالة اختبار فورية</h3>
+              <p className="text-xs text-gray-500">
+                تأكد من عمل الربط قبل تفعيل الإرسال الآلي للفواتير وتذكيرات الآجل.
+              </p>
+              <div>
+                <label htmlFor="wa-test-phone" className="block text-xs font-bold text-gray-700 mb-1">
+                  رقم الجوال للتجربة
+                </label>
+                <input
+                  id="wa-test-phone"
+                  type="tel"
+                  dir="ltr"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={waTestPhone}
+                  onChange={(e) => setWaTestPhone(e.target.value)}
+                  placeholder="05XXXXXXXX"
+                  className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={waTesting}
+                onClick={() => void handleTestWhatsAppMessage()}
+                className="btn btn-accent btn-md w-full"
+              >
+                {waTesting ? '⏳ جاري الإرسال...' : '💬 إرسال رسالة تجريبية الآن'}
+              </button>
+            </div>
+
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-950 space-y-2 leading-relaxed">
+              <p className="font-extrabold">📌 أين تعمل أتمتة واتساب في النظام؟</p>
+              <ul className="list-disc pr-4 space-y-1 text-[11px] font-semibold">
+                <li><strong>إيصال الفاتورة:</strong> زر واتساب في الإيصال + إرسال تلقائي بعد إتمام البيع.</li>
+                <li><strong>عملاء الآجل والجملة:</strong> تذكير فردي أو جماعي للمتأخرين من دليل العملاء وكشف الحساب مع الفواتير المفتوحة وتواريخ الاستحقاق.</li>
+                <li><strong>شاشة التحضير (KDS):</strong> إشعار فوري للعميل فور تحويل الطلب إلى «جاهز».</li>
+              </ul>
             </div>
           </div>
         </div>

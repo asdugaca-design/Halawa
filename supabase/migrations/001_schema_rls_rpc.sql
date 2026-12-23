@@ -10,6 +10,9 @@
 --   • Wholesale pricing, Credit sales, Limits & Customer Payments (AR ledger)
 --   • Fixed vs Variable Expenses (Break-Even & Monthly P&L classification)
 --   • Subscription Plan Matrix with Enterprise AI Assistant & Vision OCR gate
+--   • WhatsApp Automation config (Evolution API / WAHA / wa.me)
+--   • Inventory Batches & FEFO Expiry Tracking (`inventory_batches` + `'waste'`)
+--   • Commission-free Self-Delivery Zones (`menu_design.deliveryConfig`)
 --
 -- Security & Performance Principles:
 -- 1. Zero USING (true) on internal/operational tables.
@@ -70,6 +73,7 @@ CREATE TABLE IF NOT EXISTS public.tenants (
   qr_design jsonb NOT NULL DEFAULT '{}'::jsonb,
   wallet_pass jsonb NOT NULL DEFAULT '{}'::jsonb,
   zatca_config jsonb NOT NULL DEFAULT '{}'::jsonb,
+  whatsapp_config jsonb NOT NULL DEFAULT '{}'::jsonb,
   active_branch_id uuid,
   sound_enabled boolean NOT NULL DEFAULT true,
   pos_lang_mode text NOT NULL DEFAULT 'both' CHECK (pos_lang_mode IN ('ar', 'en', 'both')),
@@ -78,6 +82,9 @@ CREATE TABLE IF NOT EXISTS public.tenants (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Idempotent column upgrade for pre-existing databases (WhatsApp automation gateway settings)
+ALTER TABLE public.tenants
+  ADD COLUMN IF NOT EXISTS whatsapp_config jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS public.branches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -185,6 +192,32 @@ CREATE TABLE IF NOT EXISTS public.raw_materials (
 );
 CREATE INDEX IF NOT EXISTS raw_materials_tenant_branch_idx ON public.raw_materials (tenant_id, branch_id);
 
+CREATE TABLE IF NOT EXISTS public.inventory_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  material_id uuid NOT NULL REFERENCES public.raw_materials(id) ON DELETE CASCADE,
+  material_name text NOT NULL DEFAULT '',
+  unit text NOT NULL DEFAULT '',
+  batch_code text NOT NULL,
+  qty_initial numeric(14, 3) NOT NULL CHECK (qty_initial > 0),
+  qty_remaining numeric(14, 3) NOT NULL DEFAULT 0 CHECK (qty_remaining >= 0),
+  unit_cost numeric(12, 3) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  manufactured_date date,
+  expiry_date date,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'depleted', 'disposed')),
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS inventory_batches_tenant_branch_expiry_idx
+  ON public.inventory_batches (tenant_id, branch_id, expiry_date ASC NULLS LAST);
+CREATE INDEX IF NOT EXISTS inventory_batches_material_id_idx
+  ON public.inventory_batches (material_id);
+CREATE INDEX IF NOT EXISTS inventory_batches_tenant_status_expiry_idx
+  ON public.inventory_batches (tenant_id, status, expiry_date ASC NULLS LAST)
+  WHERE status = 'active';
+
 CREATE TABLE IF NOT EXISTS public.product_recipes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
@@ -205,12 +238,31 @@ CREATE TABLE IF NOT EXISTS public.stock_movements (
   unit text NOT NULL DEFAULT '',
   delta_qty numeric(14, 3) NOT NULL,
   balance_after numeric(14, 3),
-  reason_type text NOT NULL CHECK (reason_type IN ('sale', 'purchase', 'return_restock', 'manual_adjust')),
+  reason_type text NOT NULL CHECK (reason_type IN ('sale', 'purchase', 'return_restock', 'manual_adjust', 'waste')),
   ref_id text NOT NULL DEFAULT '',
   actor_name text NOT NULL DEFAULT '',
   note text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Idempotently widen stock_movements.reason_type CHECK constraint on pre-existing databases to permit 'waste'
+DO $$
+DECLARE
+  v_conname text;
+BEGIN
+  FOR v_conname IN
+    SELECT c.conname
+    FROM pg_constraint c
+    WHERE c.conrelid = 'public.stock_movements'::regclass
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%reason_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.stock_movements DROP CONSTRAINT IF EXISTS %I', v_conname);
+  END LOOP;
+
+  ALTER TABLE public.stock_movements
+    ADD CONSTRAINT stock_movements_reason_type_check
+    CHECK (reason_type IN ('sale', 'purchase', 'return_restock', 'manual_adjust', 'waste'));
+END $$;
 CREATE INDEX IF NOT EXISTS stock_movements_tenant_created_idx ON public.stock_movements (tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS stock_movements_material_id_idx ON public.stock_movements (material_id);
 
@@ -988,6 +1040,7 @@ ALTER TABLE public.staff_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.raw_materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.inventory_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.product_recipes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stock_movements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shifts ENABLE ROW LEVEL SECURITY;
@@ -1518,7 +1571,7 @@ DECLARE
   perm_expr text;
   del_perm_expr text;
   tenant_tables text[] := ARRAY[
-    'branches', 'categories', 'products', 'raw_materials', 'product_recipes',
+    'branches', 'categories', 'products', 'raw_materials', 'inventory_batches', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
     'purchases', 'expenses', 'feedbacks'
@@ -1536,6 +1589,8 @@ BEGIN
       WHEN tbl = 'branches' THEN '(SELECT private.get_user_role_for_tenant(tenant_id)) = ''owner'''
       WHEN tbl IN ('categories', 'products', 'raw_materials', 'product_recipes', 'coupons') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canSell''))'
+      WHEN tbl = 'inventory_batches' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl IN ('purchases', 'suppliers') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'expenses' THEN
@@ -1559,6 +1614,8 @@ BEGIN
     del_perm_expr := CASE
       WHEN tbl IN ('categories', 'products', 'raw_materials', 'product_recipes', 'coupons', 'feedbacks') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
+      WHEN tbl = 'inventory_batches' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl IN ('purchases', 'suppliers') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'expenses' THEN
@@ -3163,7 +3220,7 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_STOCK_UPDATE';
   END IF;
 
-  IF v_reason NOT IN ('sale_bom', 'purchase', 'manual_adjust', 'return_restock') THEN
+  IF v_reason NOT IN ('sale_bom', 'purchase', 'manual_adjust', 'return_restock', 'waste') THEN
     v_reason := 'manual_adjust';
   END IF;
 

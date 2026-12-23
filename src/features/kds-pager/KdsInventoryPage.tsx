@@ -14,6 +14,16 @@ import {
   toLocalDateIso,
   triggerElementPrint,
 } from '../../services/formatters';
+import {
+  generateBatchCode,
+  summarizeBatchExpiryAlerts,
+} from '../../services/inventoryBatches';
+import { UNIT_CONVERSION_PRESETS } from '../../services/scaleBarcode';
+import {
+  buildOrderReadyWhatsAppMessage,
+  getTenantWhatsAppConfig,
+  sendWhatsAppMessage,
+} from '../../services/whatsappAutomation';
 import { PrintableKitchenTicket } from '../pos/ReceiptModal';
 import {
   calculateMaxProduciblePortions,
@@ -36,7 +46,7 @@ import { useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
 
-type KdsSubTab = 'kds' | 'pager' | 'inventory' | 'recipes';
+type KdsSubTab = 'kds' | 'pager' | 'inventory' | 'batches' | 'recipes';
 
 export function KdsInventoryPage() {
   const navigate = useNavigate();
@@ -49,12 +59,16 @@ export function KdsInventoryPage() {
 
   const products = useCatalogStore((s) => s.products);
   const rawMaterials = useCatalogStore((s) => s.rawMaterials);
+  const inventoryBatches = useCatalogStore((s) => s.inventoryBatches);
   const productRecipes = useCatalogStore((s) => s.productRecipes);
   const stockMovements = useCatalogStore((s) => s.stockMovements);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
   const saveRawMaterial = useCatalogStore((s) => s.saveRawMaterial);
   const adjustRawMaterialStock = useCatalogStore((s) => s.adjustRawMaterialStock);
   const deleteRawMaterial = useCatalogStore((s) => s.deleteRawMaterial);
+  const saveInventoryBatch = useCatalogStore((s) => s.saveInventoryBatch);
+  const disposeInventoryBatch = useCatalogStore((s) => s.disposeInventoryBatch);
+  const deleteInventoryBatch = useCatalogStore((s) => s.deleteInventoryBatch);
 
   const kdsTickets = useOpsStore((s) => s.kdsTickets);
   const orders = useOpsStore((s) => s.orders);
@@ -90,6 +104,76 @@ export function KdsInventoryPage() {
   const [savingMat, setSavingMat] = useState(false);
   const [savingAdjust, setSavingAdjust] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Inventory Batch (FEFO) Modal state
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchMaterialId, setBatchMaterialId] = useState('');
+  const [batchCode, setBatchCode] = useState('');
+  const [batchPackQty, setBatchPackQty] = useState('1');
+  const [batchUnitPresetId, setBatchUnitPresetId] = useState('none');
+  const [batchUnitCost, setBatchUnitCost] = useState('0');
+  const [batchMfgDate, setBatchMfgDate] = useState(() => toLocalDateIso());
+  const [batchExpiryDate, setBatchExpiryDate] = useState('');
+  const [batchNotes, setBatchNotes] = useState('');
+  const [batchAlsoIncreaseStock, setBatchAlsoIncreaseStock] = useState(true);
+  const [savingBatch, setSavingBatch] = useState(false);
+
+  const batchSummary = useMemo(
+    () => summarizeBatchExpiryAlerts(inventoryBatches, toLocalDateIso()),
+    [inventoryBatches]
+  );
+
+  const openNewBatchModal = (preselectedMaterialId?: string) => {
+    const firstMat =
+      rawMaterials.find((m) => m.id === preselectedMaterialId) || rawMaterials[0] || null;
+    setBatchMaterialId(firstMat?.id || '');
+    setBatchCode(generateBatchCode('LOT'));
+    setBatchPackQty('1');
+    setBatchUnitPresetId('none');
+    setBatchUnitCost(firstMat ? String(firstMat.unit_cost) : '0');
+    setBatchMfgDate(toLocalDateIso());
+    setBatchExpiryDate('');
+    setBatchNotes('');
+    setBatchAlsoIncreaseStock(true);
+    setBatchModalOpen(true);
+  };
+
+  const computedBatchQty = useMemo(() => {
+    const base = Math.max(0, Number(batchPackQty) || 0);
+    const preset = UNIT_CONVERSION_PRESETS.find((p) => p.id === batchUnitPresetId);
+    return preset ? Number((base * preset.factor).toFixed(3)) : Number(base.toFixed(3));
+  }, [batchPackQty, batchUnitPresetId]);
+
+  const handleSaveBatch = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeTenant || !activeBranch || !batchMaterialId || savingBatch) return;
+    if (computedBatchQty <= 0) {
+      showToast('⚠️ أدخل كمية صالحة أكبر من صفر', 'amber');
+      return;
+    }
+    setSavingBatch(true);
+    try {
+      const saved = await saveInventoryBatch({
+        tenantId: activeTenant.id,
+        branchId: activeBranch.id,
+        materialId: batchMaterialId,
+        batchCode,
+        qtyInitial: computedBatchQty,
+        unitCost: Number(batchUnitCost) || 0,
+        manufacturedDate: batchMfgDate || null,
+        expiryDate: batchExpiryDate || null,
+        notes: batchNotes,
+        alsoIncreaseStock: batchAlsoIncreaseStock,
+        actorName: activeStaff?.name || 'مدير المخزون',
+      });
+      if (saved) {
+        setBatchModalOpen(false);
+        showToast(`✅ تم تسجيل الدفعة #${saved.batch_code} (${saved.qty_initial} ${saved.unit})`, 'forest');
+      }
+    } finally {
+      setSavingBatch(false);
+    }
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
@@ -257,7 +341,7 @@ export function KdsInventoryPage() {
         return;
       }
     }
-    if (next === 'inventory' || next === 'recipes') {
+    if (next === 'inventory' || next === 'batches' || next === 'recipes') {
       if (!canManageInventory) {
         showToast('🔒 المخزون والوصفات (BOM) مخصصة لصلاحية إدارة المنيو أو المشتريات.', 'amber');
         return;
@@ -552,6 +636,24 @@ export function KdsInventoryPage() {
                   void runTicketAction(k.id, async () => {
                     await advanceKdsTicketStatus(k.id, 'ready');
                     playPagerChime(activeTenant.sound_enabled ?? true);
+                    const waCfg = getTenantWhatsAppConfig(activeTenant);
+                    if (
+                      linkedOrd?.customer_phone &&
+                      waCfg.autoSendReadyAlert &&
+                      waCfg.provider !== 'wa_me' &&
+                      waCfg.baseUrl
+                    ) {
+                      const res = await sendWhatsAppMessage({
+                        phone: linkedOrd.customer_phone,
+                        text: buildOrderReadyWhatsAppMessage(k, activeTenant),
+                        tenant: activeTenant,
+                        configOverride: waCfg,
+                        allowFallbackToWaMe: false,
+                      });
+                      if (res.ok) {
+                        showToast('💬 تم إبلاغ العميل تلقائياً عبر واتساب بجاهزية الطلب', 'forest');
+                      }
+                    }
                   })
                 }
                 className="btn btn-accent btn-sm flex-1"
@@ -586,17 +688,25 @@ export function KdsInventoryPage() {
                 🔔 رنّ
               </button>
               {waPhone && (
-                <a
-                  href={`https://wa.me/${waPhone}?text=${encodeURIComponent(
-                    `مرحباً ${linkedOrd?.customer_name || ''}، طلبك رقم (${k.pager_number}) جاهز للاستلام في ${activeTenant.name_ar}! 🍽️`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const text = buildOrderReadyWhatsAppMessage(k, activeTenant);
+                    const res = await sendWhatsAppMessage({
+                      phone: linkedOrd?.customer_phone || waPhone,
+                      text,
+                      tenant: activeTenant,
+                      allowFallbackToWaMe: true,
+                    });
+                    if (res.ok && res.via !== 'wa_me') {
+                      showToast('💬 تم إرسال إشعار الجاهزية للعميل عبر واتساب', 'forest');
+                    }
+                  }}
                   className="btn btn-soft btn-icon-sm"
                   title="إبلاغ العميل عبر واتساب بجاهزية طلبه"
                 >
                   💬
-                </a>
+                </button>
               )}
               <button
                 type="button"
@@ -694,6 +804,13 @@ export function KdsInventoryPage() {
               className={`segmented-item ${tab === 'inventory' ? 'is-active' : ''}`}
             >
               📦 المخزون وتنبيه النواقص ({lowMaterials.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('batches')}
+              className={`segmented-item ${tab === 'batches' ? 'is-active' : ''}`}
+            >
+              ⏳ دفعات الصلاحية FEFO ({batchSummary.expiredCount + batchSummary.criticalCount})
             </button>
             <button
               type="button"
@@ -1188,6 +1305,183 @@ export function KdsInventoryPage() {
         </div>
       )}
 
+      {/* TAB 3B: Inventory Batches & Expiry Tracking (FEFO) */}
+      {tab === 'batches' && canShowInventoryTabs && (
+        <div className="space-y-4">
+          {(batchSummary.expiredCount > 0 || batchSummary.criticalCount > 0) && (
+            <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs sm:text-sm font-extrabold text-rose-900">
+                🚨 تنبيه صلاحية (FEFO): يوجد{' '}
+                <strong>{batchSummary.expiredCount} دفعة منتهية</strong> و
+                <strong>{batchSummary.criticalCount} دفعة تنتهي خلال 3 أيام</strong> (قيمة معرضة للخسارة:{' '}
+                {fmt(batchSummary.totalAtRiskValue)})
+              </div>
+              <button
+                type="button"
+                onClick={() => openNewBatchModal()}
+                className="btn btn-primary btn-sm"
+              >
+                ➕ تسجيل دفعة جديدة
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
+              <span className="text-[11px] font-bold text-gray-500">منتهي الصلاحية</span>
+              <p className="text-xl font-black text-rose-600 mt-0.5">{batchSummary.expiredCount}</p>
+            </div>
+            <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
+              <span className="text-[11px] font-bold text-gray-500">حرج (≤ 3 أيام)</span>
+              <p className="text-xl font-black text-amber-700 mt-0.5">{batchSummary.criticalCount}</p>
+            </div>
+            <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
+              <span className="text-[11px] font-bold text-gray-500">قريب الانتهاء (4-7 أيام)</span>
+              <p className="text-xl font-black text-amber-600 mt-0.5">{batchSummary.warningCount}</p>
+            </div>
+            <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
+              <span className="text-[11px] font-bold text-gray-500">قيمة الدفعات المعرضة للهالك</span>
+              <p className="text-lg font-black text-forest mt-0.5">{fmt(batchSummary.totalAtRiskValue)}</p>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-sm text-gray-900">
+                  ⏳ سجل دفعات المواد الخام مرتبة حسب الأقرب انتهاءً (FEFO)
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  تتبع تواريخ إنتاج وصلاحية القشطة والمكسرات والشوكولاتة والكريمة ومنع الهالك قبل حدوثه
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={rawMaterials.length === 0}
+                onClick={() => openNewBatchModal()}
+                className="btn btn-primary btn-sm"
+              >
+                ➕ إضافة دفعة صلاحية
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs sm:text-sm border-collapse">
+                <thead>
+                  <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
+                    <th className="py-2.5 px-3.5">كود الدفعة</th>
+                    <th className="py-2.5 px-3">المادة الخام</th>
+                    <th className="py-2.5 px-3 text-center">المتبقي / الأولي</th>
+                    <th className="py-2.5 px-3">تاريخ الانتهاء</th>
+                    <th className="py-2.5 px-3">حالة الصلاحية</th>
+                    <th className="py-2.5 px-3.5 text-center">إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {batchSummary.sortedFefo.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-gray-500 font-bold text-xs">
+                        لا توجد دفعات صلاحية مسجلة بعد — اضغط «➕ إضافة دفعة صلاحية» لتتبع صلاحية المكونات.
+                      </td>
+                    </tr>
+                  ) : (
+                    batchSummary.sortedFefo.map(({ batch, health, label }) => {
+                      const badgeCls =
+                        health === 'expired'
+                          ? 'bg-rose-100 text-rose-800 border-rose-300'
+                          : health === 'critical'
+                            ? 'bg-amber-100 text-amber-950 border-amber-300'
+                            : health === 'warning'
+                              ? 'bg-yellow-50 text-yellow-900 border-yellow-300'
+                              : health === 'depleted'
+                                ? 'bg-gray-100 text-gray-600 border-gray-200'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                      return (
+                        <tr key={batch.id} className="hover:bg-stoneBg/60">
+                          <td className="py-2.5 px-3.5 font-mono font-extrabold text-gray-800" dir="ltr">
+                            {batch.batch_code}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <p className="font-extrabold text-gray-900">{batch.material_name}</p>
+                            {batch.notes && (
+                              <p className="text-[10px] text-gray-500">{batch.notes}</p>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono font-bold">
+                            {batch.qty_remaining} / {batch.qty_initial} {batch.unit}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-xs" dir="ltr">
+                            {batch.expiry_date || '—'}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeCls}`}
+                            >
+                              {label}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3.5 text-center">
+                            <div className="tbl-actions">
+                              {batch.status === 'active' && batch.qty_remaining > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openConfirm({
+                                      title: 'إتلاف دفعة كـ هالك (Waste)',
+                                      message: `سيتم تصفير الدفعة #${batch.batch_code} وخصم ${batch.qty_remaining} ${batch.unit} من رصيد "${batch.material_name}" وتسجيل حركة هالك رسمية.`,
+                                      confirmLabel: 'تأكيد الإتلاف والخصم',
+                                      danger: true,
+                                      onConfirm: async () => {
+                                        const res = await disposeInventoryBatch({
+                                          batchId: batch.id,
+                                          actorName: activeStaff?.name || 'مدير المخزون',
+                                        });
+                                        if (res.ok) {
+                                          showToast(
+                                            `🗑️ تم إتلاف الدفعة وخصم ${res.disposedQty} ${batch.unit} كـ هالك`,
+                                            'amber'
+                                          );
+                                        }
+                                      },
+                                    })
+                                  }
+                                  className="btn btn-danger btn-sm"
+                                >
+                                  🗑️ إتلاف هالك
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openConfirm({
+                                    title: 'حذف سجل الدفعة',
+                                    message: `حذف سجل الدفعة #${batch.batch_code} من السجل؟`,
+                                    confirmLabel: 'حذف',
+                                    danger: true,
+                                    onConfirm: async () => {
+                                      await deleteInventoryBatch(batch.id, activeTenant.id);
+                                      showToast('تم حذف سجل الدفعة', 'forest');
+                                    },
+                                  })
+                                }
+                                className="btn btn-ghost btn-icon-sm"
+                                title="حذف السجل"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 4: BOM Recipes */}
       {tab === 'recipes' && canShowInventoryTabs && (
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
@@ -1562,6 +1856,177 @@ export function KdsInventoryPage() {
             ))}
           </div>
         </div>
+      </Modal>
+
+      {/* Add Inventory Batch (FEFO) Modal with Unit Converter */}
+      <Modal
+        open={batchModalOpen && canManageInventory}
+        onClose={() => setBatchModalOpen(false)}
+        title="⏳ تسجيل دفعة صلاحية جديدة (FEFO)"
+        subtitle="مع محوّل وحدات الشراء التلقائي (شوال / كرتون / كيلو ← جرام أو مل)"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveBatch} className="space-y-3 text-xs">
+          <div>
+            <label htmlFor="batch-mat-sel" className="block font-bold text-gray-700 mb-1">
+              المادة الخام *
+            </label>
+            <select
+              id="batch-mat-sel"
+              required
+              value={batchMaterialId}
+              onChange={(e) => {
+                setBatchMaterialId(e.target.value);
+                const mat = rawMaterials.find((m) => m.id === e.target.value);
+                if (mat) setBatchUnitCost(String(mat.unit_cost));
+              }}
+              className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+            >
+              {rawMaterials.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} (الوحدة الأساسية: {m.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="batch-code-inp" className="block font-bold text-gray-700 mb-1">
+                كود الدفعة / اللوت
+              </label>
+              <input
+                id="batch-code-inp"
+                type="text"
+                dir="ltr"
+                required
+                value={batchCode}
+                onChange={(e) => setBatchCode(e.target.value)}
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label htmlFor="batch-cost-inp" className="block font-bold text-gray-700 mb-1">
+                تكلفة الوحدة الأساسية
+              </label>
+              <input
+                id="batch-cost-inp"
+                type="number"
+                step="any"
+                min="0"
+                dir="ltr"
+                value={batchUnitCost}
+                onChange={(e) => setBatchUnitCost(e.target.value)}
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+              />
+            </div>
+          </div>
+
+          <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-2">
+            <p className="font-extrabold text-amber-950">🔄 محوّل وحدات الشراء (NexoPOS Unit Converter)</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="batch-pack-qty" className="block font-bold text-gray-700 mb-1">
+                  الكمية المشتراة
+                </label>
+                <input
+                  id="batch-pack-qty"
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  required
+                  dir="ltr"
+                  value={batchPackQty}
+                  onChange={(e) => setBatchPackQty(e.target.value)}
+                  className="w-full h-9 px-3 bg-white border border-amber-300 rounded-xl font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label htmlFor="batch-unit-preset" className="block font-bold text-gray-700 mb-1">
+                  التحويل للوحدة الأساسية
+                </label>
+                <select
+                  id="batch-unit-preset"
+                  value={batchUnitPresetId}
+                  onChange={(e) => setBatchUnitPresetId(e.target.value)}
+                  className="w-full h-9 px-2 bg-white border border-amber-300 rounded-xl font-bold text-[11px]"
+                >
+                  <option value="none">نفس وحدة المخزون (×1)</option>
+                  {UNIT_CONVERSION_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <p className="text-[11px] font-extrabold text-forest">
+              ✓ الكمية النهائية المضافة للدفعة:{' '}
+              <strong>
+                {computedBatchQty}{' '}
+                {rawMaterials.find((m) => m.id === batchMaterialId)?.unit || ''}
+              </strong>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="batch-mfg-date" className="block font-bold text-gray-700 mb-1">
+                تاريخ الإنتاج / التوريد
+              </label>
+              <input
+                id="batch-mfg-date"
+                type="date"
+                dir="ltr"
+                value={batchMfgDate}
+                onChange={(e) => setBatchMfgDate(e.target.value)}
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono"
+              />
+            </div>
+            <div>
+              <label htmlFor="batch-exp-date" className="block font-bold text-gray-700 mb-1">
+                تاريخ انتهاء الصلاحية *
+              </label>
+              <input
+                id="batch-exp-date"
+                type="date"
+                dir="ltr"
+                required
+                value={batchExpiryDate}
+                onChange={(e) => setBatchExpiryDate(e.target.value)}
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="batch-notes-inp" className="block font-bold text-gray-700 mb-1">
+              ملاحظات (اسم المورد / مكان التخزين)
+            </label>
+            <input
+              id="batch-notes-inp"
+              type="text"
+              value={batchNotes}
+              onChange={(e) => setBatchNotes(e.target.value)}
+              placeholder="مثال: ثلاجة القشطة رقم 1"
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 bg-stoneBg rounded-xl p-2.5 border border-gray-200 cursor-pointer font-bold text-gray-700">
+            <input
+              type="checkbox"
+              checked={batchAlsoIncreaseStock}
+              onChange={(e) => setBatchAlsoIncreaseStock(e.target.checked)}
+              className="w-4 h-4 accent-forest rounded"
+            />
+            <span>إضافة كمية الدفعة تلقائياً إلى رصيد المادة الخام بالمخزون</span>
+          </label>
+
+          <button type="submit" disabled={savingBatch} className="btn btn-primary btn-md w-full">
+            {savingBatch ? '⏳ جاري الحفظ...' : '💾 حفظ الدفعة في سجل الصلاحية'}
+          </button>
+        </form>
       </Modal>
 
       {/* Offscreen Printable KOT for KDS cards */}

@@ -13,6 +13,11 @@ import {
 } from '../../contracts/types';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
 import { generateUuidV4 } from '../../services/crypto';
+import {
+  computeDeliveryQuote,
+  formatDeliveryOrderNote,
+  getTenantDeliveryConfig,
+} from '../../services/deliveryZones';
 import { normalizePhoneForWhatsApp, toLocalDateIso } from '../../services/formatters';
 import { normalizeAsciiDigits } from '../../services/phoneAuth';
 import {
@@ -158,6 +163,9 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
   const [lastSavedOrder, setLastSavedOrder] = useState<SavedLastOrderItem[]>([]);
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
+  const [fulfillmentMode, setFulfillmentMode] = useState<'pickup_or_dine' | 'delivery'>('pickup_or_dine');
+  const [selectedDeliveryZoneId, setSelectedDeliveryZoneId] = useState<string>('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [sendingWaiterCall, setSendingWaiterCall] = useState(false);
@@ -762,26 +770,78 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
 
   const handleSubmitOrder = async () => {
     if (submittingOrderRef.current || cart.length === 0 || isCatalogOnly) return;
+    const deliveryCfg = getTenantDeliveryConfig(md);
+    const activeZones = deliveryCfg.zones.filter((z) => z.active);
+    const isDeliveryOrder =
+      fulfillmentMode === 'delivery' && deliveryCfg.enabled && activeZones.length > 0;
+    const effectiveZoneId = selectedDeliveryZoneId || activeZones[0]?.id || null;
+    const deliveryQuote = isDeliveryOrder
+      ? computeDeliveryQuote({
+          config: deliveryCfg,
+          zoneId: effectiveZoneId,
+          orderSubtotal: rawSubtotal,
+          decimals: menuDecimals,
+        })
+      : null;
+
+    if (isDeliveryOrder) {
+      if (!deliveryQuote?.zone) {
+        flashToast('⚠️ اختر حي / نطاق التوصيل أولاً');
+        return;
+      }
+      if (!deliveryQuote.valid) {
+        flashToast(
+          `⚠️ الحد الأدنى للتوصيل لـ ${deliveryQuote.zone.name_ar} هو ${fmt(deliveryQuote.zone.min_order)}`
+        );
+        return;
+      }
+      if (custPhone.trim().length < 7) {
+        flashToast('⚠️ يرجى إدخال رقم الجوال للتواصل مع المندوب');
+        return;
+      }
+      if (deliveryAddress.trim().length < 5) {
+        flashToast('⚠️ يرجى كتابة عنوان التوصيل (الحي والشارع ورقم المبنى)');
+        return;
+      }
+    }
+
     submittingOrderRef.current = true;
     setSubmittingOrder(true);
     try {
       const eventId = pendingCheckoutEventIdRef.current || generateUuidV4();
       pendingCheckoutEventIdRef.current = eventId;
 
+      const finalTableValue = isDeliveryOrder ? 'توصيل' : tableNumber;
+      const finalNotes =
+        isDeliveryOrder && deliveryQuote?.zone
+          ? formatDeliveryOrderNote({
+              zoneName: deliveryQuote.zone.name_ar,
+              address: deliveryAddress,
+              deliveryFee: deliveryQuote.deliveryFee,
+              currencySymbol: tenant.currency_symbol,
+              etaMinutes: deliveryQuote.etaMinutes,
+              extraNotes: orderNotes,
+            })
+          : orderNotes.trim();
+      const finalOrderTotal =
+        isDeliveryOrder && deliveryQuote
+          ? roundMoney(vatCalc.grandTotal + deliveryQuote.deliveryFee, menuDecimals)
+          : vatCalc.grandTotal;
+
       const res = await submitPublicQrOrderRest({
         clientEventId: eventId,
         tenantId: tenant.id,
         tenantSlug: tenant.slug,
         branchId: selectedBranchId,
-        tableNumber,
+        tableNumber: finalTableValue,
         customerName: custName.trim(),
         customerPhone: custPhone.trim(),
-        notes: orderNotes.trim(),
+        notes: finalNotes,
         couponCode: couponDiscount > 0 ? appliedCouponCode : null,
         subtotal: rawSubtotal,
         discountAmount: couponDiscount,
         vatAmount: vatCalc.vatAmount,
-        total: vatCalc.grandTotal,
+        total: finalOrderTotal,
         items: cart.map((i) => ({
           cart_key: i.cartKey,
           product_id: i.product.id,
@@ -2109,6 +2169,94 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
             </div>
           )}
 
+          {/* Self-Delivery Switcher (Commission-Free Delivery Zones) */}
+          {(() => {
+            const deliveryCfg = getTenantDeliveryConfig(md);
+            const activeZones = deliveryCfg.zones.filter((z) => z.active);
+            if (!deliveryCfg.enabled || activeZones.length === 0) return null;
+            const currentZoneId = selectedDeliveryZoneId || activeZones[0].id;
+            const quote = computeDeliveryQuote({
+              config: deliveryCfg,
+              zoneId: currentZoneId,
+              orderSubtotal: rawSubtotal,
+              decimals: menuDecimals,
+            });
+            return (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 space-y-2.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setFulfillmentMode('pickup_or_dine')}
+                    className={`btn btn-sm ${
+                      fulfillmentMode === 'pickup_or_dine' ? 'btn-primary' : 'btn-secondary'
+                    }`}
+                  >
+                    {md.disableTables ? '🛍️ استلام من المحل' : '🍽️ محلي / استلام'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFulfillmentMode('delivery');
+                      if (!selectedDeliveryZoneId) setSelectedDeliveryZoneId(activeZones[0].id);
+                    }}
+                    className={`btn btn-sm ${
+                      fulfillmentMode === 'delivery' ? 'btn-primary' : 'btn-secondary'
+                    }`}
+                  >
+                    🚚 توصيل للبيت
+                  </button>
+                </div>
+
+                {fulfillmentMode === 'delivery' && (
+                  <div className="space-y-2">
+                    <div>
+                      <label htmlFor="pub-delivery-zone" className="block font-bold text-gray-700 mb-1">
+                        اختر الحي / نطاق التوصيل *
+                      </label>
+                      <select
+                        id="pub-delivery-zone"
+                        value={currentZoneId}
+                        onChange={(e) => setSelectedDeliveryZoneId(e.target.value)}
+                        className="w-full h-9 px-2.5 bg-white border border-emerald-300 rounded-xl font-bold"
+                      >
+                        {activeZones.map((z) => (
+                          <option key={z.id} value={z.id}>
+                            {z.name_ar} — {z.fee > 0 ? `${fmt(z.fee)}` : 'مجاني'} (~{z.eta_minutes} د)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="pub-delivery-address" className="block font-bold text-gray-700 mb-1">
+                        عنوان التوصيل بالتفصيل *
+                      </label>
+                      <textarea
+                        id="pub-delivery-address"
+                        name="street_address"
+                        autoComplete="street-address"
+                        rows={2}
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        placeholder="الحي، الشارع، رقم المبنى / الدور، معلم قريب..."
+                        className="w-full p-2.5 bg-white border border-emerald-300 rounded-xl font-bold text-xs"
+                      />
+                    </div>
+                    {!quote.valid && quote.zone && (
+                      <p className="text-[11px] font-extrabold text-rose-700">
+                        ⚠️ الحد الأدنى للتوصيل لهذا الحي هو {fmt(quote.zone.min_order)} (متبقي {fmt(quote.minOrderShortfall)})
+                      </p>
+                    )}
+                    {quote.isFreeDelivery && (
+                      <p className="text-[11px] font-extrabold text-emerald-800">
+                        🎉 تهانينا! طلبك مؤهل للتوصيل المجاني
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-2 gap-2">
             {md.disableTables ? (
               <div>
@@ -2233,10 +2381,37 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                 <strong>{fmt(vatCalc.vatAmount)}</strong>
               </div>
             )}
-            <div className="flex justify-between text-sm font-extrabold text-forest pt-1 border-t border-gray-200">
-              <span>الإجمالي:</span>
-              <strong>{fmt(vatCalc.grandTotal)}</strong>
-            </div>
+            {(() => {
+              const deliveryCfg = getTenantDeliveryConfig(md);
+              const activeZones = deliveryCfg.zones.filter((z) => z.active);
+              const isDel =
+                fulfillmentMode === 'delivery' && deliveryCfg.enabled && activeZones.length > 0;
+              const quote = isDel
+                ? computeDeliveryQuote({
+                    config: deliveryCfg,
+                    zoneId: selectedDeliveryZoneId || activeZones[0].id,
+                    orderSubtotal: rawSubtotal,
+                    decimals: menuDecimals,
+                  })
+                : null;
+              const displayTotal = quote
+                ? roundMoney(vatCalc.grandTotal + quote.deliveryFee, menuDecimals)
+                : vatCalc.grandTotal;
+              return (
+                <>
+                  {quote && (
+                    <div className="flex justify-between text-emerald-800 font-bold">
+                      <span>رسوم التوصيل ({quote.zone?.name_ar}):</span>
+                      <strong>{quote.deliveryFee > 0 ? fmt(quote.deliveryFee) : 'مجاني 🎉'}</strong>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-sm font-extrabold text-forest pt-1 border-t border-gray-200">
+                    <span>الإجمالي:</span>
+                    <strong>{fmt(displayTotal)}</strong>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <button
