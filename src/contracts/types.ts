@@ -563,6 +563,8 @@ export interface Customer {
   opening_balance?: number;
   vat_number?: string;
   notes?: string;
+  /** Per-customer B2B negotiated prices keyed by product_id -> unit price */
+  custom_prices?: Record<string, number>;
   loyalty_points: number;
   redeemed_points: number;
   total_spent: number;
@@ -746,6 +748,106 @@ export interface PreOrder {
   updated_at: string;
 }
 
+export type QuotationStatus = 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected' | 'expired';
+
+export interface QuotationItem {
+  product_id: string | null;
+  name_ar: string;
+  unit: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  notes?: string;
+}
+
+export interface Quotation {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  quote_number: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  customer_vat_number: string;
+  title: string;
+  issue_date: string;
+  valid_until: string;
+  items: QuotationItem[];
+  subtotal: number;
+  discount_amount: number;
+  vat_mode: VatMode;
+  vat_rate: number;
+  vat_amount: number;
+  total: number;
+  status: QuotationStatus;
+  converted_order_id: string | null;
+  converted_pre_order_id: string | null;
+  terms_note: string;
+  actor_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DeliveryRouteStatus = 'planned' | 'out_for_delivery' | 'completed' | 'cancelled';
+export type DeliveryStopStatus = 'pending' | 'delivered' | 'partial' | 'returned' | 'skipped';
+
+export interface DeliveryStopItem {
+  product_id: string | null;
+  name_ar: string;
+  unit: string;
+  loaded_qty: number;
+  delivered_qty: number;
+  returned_qty: number;
+  unit_price: number;
+  unit_cost: number;
+}
+
+export interface DeliveryRouteStop {
+  id: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  address: string;
+  status: DeliveryStopStatus;
+  items: DeliveryStopItem[];
+  net_delivered_total: number;
+  returned_value: number;
+  collected_amount: number;
+  collection_method: 'cash' | 'transfer' | 'card' | 'credit';
+  receiver_name: string;
+  delivered_at: string | null;
+  linked_order_id: string | null;
+  waste_logged: boolean;
+  notes: string;
+}
+
+export interface DeliveryRoute {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  route_number: string;
+  route_date: string;
+  driver_name: string;
+  driver_phone: string;
+  vehicle_plate: string;
+  status: DeliveryRouteStatus;
+  stops: DeliveryRouteStop[];
+  total_loaded_value: number;
+  total_delivered_value: number;
+  total_returned_value: number;
+  total_cash_collected: number;
+  total_transfer_collected: number;
+  total_credit_delivered: number;
+  driver_settled: boolean;
+  driver_settled_at: string | null;
+  notes: string;
+  actor_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Feedback {
   id: string;
   tenant_id: string;
@@ -793,6 +895,8 @@ export type SyncEntityType =
   | 'waste_log'
   | 'production_batch'
   | 'pre_order'
+  | 'quotation'
+  | 'delivery_route'
   | 'feedback'
   | 'audit_log';
 

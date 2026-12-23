@@ -9,6 +9,7 @@ import type {
   CreditNote,
   Customer,
   CustomerPayment,
+  DeliveryRoute,
   Expense,
   Feedback,
   InventoryBatch,
@@ -20,6 +21,7 @@ import type {
   ProductionBatch,
   Purchase,
   QrPendingOrder,
+  Quotation,
   RawMaterial,
   Shift,
   StaffMember,
@@ -252,6 +254,8 @@ export async function pullTenantCloudData(
     wasteRes,
     prodBatchRes,
     preOrdersRes,
+    quotationsRes,
+    deliveryRoutesRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -430,6 +434,24 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<Quotation>((from, to) =>
+      client
+        .from('quotations')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('issue_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPaginated<DeliveryRoute>((from, to) =>
+      client
+        .from('delivery_routes')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('route_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -488,6 +510,8 @@ export async function pullTenantCloudData(
       db.waste_logs,
       db.production_batches,
       db.pre_orders,
+      db.quotations,
+      db.delivery_routes,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -807,6 +831,28 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: preOrdersRes.complete,
+        });
+      }
+
+      if (!quotationsRes.error && quotationsRes.data) {
+        await reconcileTenantTable({
+          table: db.quotations,
+          tenantId,
+          cloudRows: quotationsRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: quotationsRes.complete,
+        });
+      }
+
+      if (!deliveryRoutesRes.error && deliveryRoutesRes.data) {
+        await reconcileTenantTable({
+          table: db.delivery_routes,
+          tenantId,
+          cloudRows: deliveryRoutesRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: deliveryRoutesRes.complete,
         });
       }
 

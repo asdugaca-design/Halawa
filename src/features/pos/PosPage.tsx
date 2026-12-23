@@ -7,6 +7,10 @@ import {
 } from '../../contracts/constants';
 import type { CreditNote, KdsTicket, Order, OrderItem, Product, TableTab } from '../../contracts/types';
 import { db, writeWithOutbox } from '../../db/dexie';
+import {
+  countCustomerCustomPrices,
+  resolveCustomerProductPrice,
+} from '../../services/b2bDistribution';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
 import {
   getTenantDaysUntilExpiry,
@@ -139,6 +143,7 @@ export function PosPage() {
   const tableNumber = usePosStore((s) => s.tableNumber);
   const guestsCount = usePosStore((s) => s.guestsCount);
   const selectedCustomerId = usePosStore((s) => s.selectedCustomerId);
+  const selectedCustomerCustomPrices = usePosStore((s) => s.selectedCustomerCustomPrices);
   const pricingTier = usePosStore((s) => s.pricingTier);
   const customerName = usePosStore((s) => s.customerName);
   const customerPhone = usePosStore((s) => s.customerPhone);
@@ -2062,9 +2067,19 @@ export function PosPage() {
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-gray-100">
                       <span className="text-xs font-extrabold text-forest whitespace-nowrap">
-                        {pricingTier === 'wholesale' && prod.wholesale_price && prod.wholesale_price > 0
-                          ? `${fmt(prod.wholesale_price)} 🏷️`
-                          : fmt(prod.price)}
+                        {(() => {
+                          const resolved = resolveCustomerProductPrice(
+                            prod,
+                            {
+                              customer_type: pricingTier,
+                              custom_prices: selectedCustomerCustomPrices,
+                            },
+                            pricingTier
+                          );
+                          if (resolved.source === 'custom') return `${fmt(resolved.unitPrice)} ⭐`;
+                          if (resolved.source === 'wholesale') return `${fmt(resolved.unitPrice)} 🏷️`;
+                          return fmt(resolved.unitPrice);
+                        })()}
                       </span>
                       <button
                         type="button"
@@ -2427,10 +2442,15 @@ export function PosPage() {
 
           {/* Collapsible Extra Options: Customer & Loyalty & Notes + Discounts & Coupons */}
           {/* Active Wholesale / Credit Customer Banner */}
-          {(selectedCreditCustomer?.customer_type === 'wholesale' || pricingTier === 'wholesale') && (
+          {(selectedCreditCustomer?.customer_type === 'wholesale' ||
+            pricingTier === 'wholesale' ||
+            countCustomerCustomPrices(selectedCreditCustomer) > 0) && (
             <div className="bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
               <span className="font-extrabold text-blue-900 truncate">
-                🏪 {selectedCreditCustomer ? selectedCreditCustomer.name : 'تسعير الجملة'} • أسعار الجملة مفعّلة
+                🏪 {selectedCreditCustomer ? selectedCreditCustomer.name : 'تسعير الجملة'} •{' '}
+                {countCustomerCustomPrices(selectedCreditCustomer) > 0
+                  ? `⭐ ${countCustomerCustomPrices(selectedCreditCustomer)} سعر خاص مفعّل`
+                  : 'أسعار الجملة مفعّلة'}
               </span>
               <button
                 type="button"

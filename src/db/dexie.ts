@@ -19,6 +19,7 @@ import type {
   CreditNote,
   Customer,
   CustomerPayment,
+  DeliveryRoute,
   Expense,
   Feedback,
   HeldOrder,
@@ -31,6 +32,7 @@ import type {
   ProductionBatch,
   Purchase,
   QrPendingOrder,
+  Quotation,
   RawMaterial,
   Shift,
   StaffMember,
@@ -79,6 +81,8 @@ export class NuzumPOSDatabase extends Dexie {
   waste_logs!: Table<WasteLog, string>;
   production_batches!: Table<ProductionBatch, string>;
   pre_orders!: Table<PreOrder, string>;
+  quotations!: Table<Quotation, string>;
+  delivery_routes!: Table<DeliveryRoute, string>;
   feedbacks!: Table<Feedback, string>;
   audit_logs!: Table<AuditLog, string>;
   held_orders!: Table<HeldOrder, string>;
@@ -305,6 +309,43 @@ export class NuzumPOSDatabase extends Dexie {
       sync_outbox: '++id, &client_event_id, tenant_id, status, entity_type, next_retry_at, created_at',
       app_meta: 'key',
     });
+
+    // Version 8: add B2B Quotations & Delivery Routes (with driver settlement & shop delivery notes)
+    this.version(8).stores({
+      tenants: 'id, &slug, subscription_status, plan_id',
+      branches: 'id, tenant_id, active',
+      staff_members: 'id, tenant_id, branch_id, auth_user_id, role, active, [tenant_id+username]',
+      plan_matrix: 'plan_id',
+      categories: 'id, tenant_id, sort_order, active',
+      products: 'id, tenant_id, category_id, barcode, available, [tenant_id+available]',
+      raw_materials: 'id, tenant_id, branch_id, [tenant_id+branch_id]',
+      inventory_batches: 'id, tenant_id, branch_id, material_id, expiry_date, status, [tenant_id+branch_id], [tenant_id+material_id]',
+      product_recipes: 'id, tenant_id, product_id, material_id, [product_id+material_id]',
+      stock_movements: 'id, tenant_id, branch_id, material_id, created_at, [tenant_id+branch_id]',
+      shifts: 'id, tenant_id, branch_id, status, opened_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      orders: 'id, &client_event_id, tenant_id, branch_id, shift_id, invoice_number, created_at, [tenant_id+created_at], [tenant_id+branch_id]',
+      credit_notes: 'id, &client_event_id, tenant_id, branch_id, shift_id, original_order_id, created_at, [tenant_id+branch_id]',
+      qr_pending_orders: 'id, &client_event_id, tenant_id, branch_id, status, created_at, [tenant_id+branch_id]',
+      kds_tickets: 'id, tenant_id, branch_id, order_id, status, created_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      waiter_calls: 'id, tenant_id, branch_id, status, created_at, [tenant_id+branch_id]',
+      coupons: 'id, tenant_id, active, [tenant_id+code]',
+      customers: 'id, tenant_id, [tenant_id+phone]',
+      customer_payments: 'id, &client_event_id, tenant_id, branch_id, customer_id, shift_id, payment_date, created_at, [tenant_id+customer_id], [tenant_id+branch_id]',
+      suppliers: 'id, tenant_id',
+      purchases: 'id, &client_event_id, tenant_id, branch_id, purchase_date, payment_status, [tenant_id+branch_id]',
+      expenses: 'id, &client_event_id, tenant_id, branch_id, expense_date, [tenant_id+branch_id]',
+      waste_logs: 'id, &client_event_id, tenant_id, branch_id, waste_date, kind, created_at, [tenant_id+branch_id]',
+      production_batches: 'id, &client_event_id, tenant_id, branch_id, product_id, production_date, created_at, [tenant_id+branch_id]',
+      pre_orders: 'id, &client_event_id, tenant_id, branch_id, delivery_date, status, created_at, [tenant_id+branch_id]',
+      quotations: 'id, &client_event_id, tenant_id, branch_id, issue_date, status, customer_id, created_at, [tenant_id+branch_id]',
+      delivery_routes: 'id, &client_event_id, tenant_id, branch_id, route_date, status, created_at, [tenant_id+branch_id]',
+      feedbacks: 'id, tenant_id, created_at',
+      audit_logs: 'id, tenant_id, event_type, created_at',
+      held_orders: 'id, tenant_id, branch_id, held_at, [tenant_id+branch_id]',
+      table_tabs: 'id, tenant_id, branch_id, status, table_number, updated_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
+      sync_outbox: '++id, &client_event_id, tenant_id, status, entity_type, next_retry_at, created_at',
+      app_meta: 'key',
+    });
   }
 }
 
@@ -499,6 +540,7 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
     const sweetsMigrated = await db.app_meta.get('demo_sweets_no_tables_v3');
     const b2bSeeded = await db.app_meta.get('demo_sweets_b2b_ledger_v4');
     const enterpriseUpgraded = await db.app_meta.get('demo_enterprise_plan_v5');
+    const b2bDistSeeded = await db.app_meta.get('demo_b2b_distribution_v6');
     const needsLegacyDemoUpgrade =
       Boolean(existingDemoTenant) &&
       ((!sweetsMigrated &&
@@ -506,7 +548,7 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
           existingDemoTenant?.business_type === 'مطعم وكافيه' ||
           !existingDemoTenant?.menu_design?.disableTables)) ||
         (!enterpriseUpgraded && existingDemoTenant?.plan_id !== 'enterprise'));
-    if (existingDemoTenant && !needsLegacyDemoUpgrade && b2bSeeded) return;
+    if (existingDemoTenant && !needsLegacyDemoUpgrade && b2bSeeded && b2bDistSeeded) return;
 
     // Avoid Dexie `&slug` ConstraintError if a real production tenant already owns 'alasalah' or 'rashfa'
     const conflictAlasalah = await db.tenants.where('slug').equals('alasalah').first();
@@ -1390,6 +1432,138 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
       created_at: new Date(now - 86400000 * 20).toISOString(),
     };
 
+    const demoQuotation: Quotation = {
+      id: '99999999-9999-4999-8999-999999999501',
+      client_event_id: '99999999-9999-4999-8999-999999999511',
+      tenant_id: DEMO_IDS.TENANT_ALASALAH,
+      branch_id: DEMO_IDS.BRANCH_MAIN_1,
+      quote_number: 'QTN-1001',
+      customer_id: b2bCustomers[0].id,
+      customer_name: b2bCustomers[0].name,
+      customer_phone: b2bCustomers[0].phone,
+      customer_vat_number: b2bCustomers[0].vat_number || '',
+      title: 'عرض سعر توريد أسبوعي لحلويات الضيافة (أسعار خاصة)',
+      issue_date: toLocalDateIso(now),
+      valid_until: toLocalDateIso(now + 86400000 * 14),
+      items: [
+        {
+          product_id: DEMO_IDS.PROD_1,
+          name_ar: 'بقلاوة فستق ملكي (500 جم)',
+          unit: 'علبة',
+          qty: 30,
+          unit_price: 26,
+          line_total: 780,
+          notes: 'سعر خاص متفق عليه',
+        },
+        {
+          product_id: DEMO_IDS.PROD_2,
+          name_ar: 'كنافة نابلسية بالجبن',
+          unit: 'صينية',
+          qty: 10,
+          unit_price: 21,
+          line_total: 210,
+        },
+      ],
+      subtotal: 990,
+      discount_amount: 0,
+      vat_mode: 'exclusive',
+      vat_rate: 15,
+      vat_amount: 148.5,
+      total: 1138.5,
+      status: 'sent',
+      converted_order_id: null,
+      converted_pre_order_id: null,
+      terms_note: '• الأسعار سارية لمدة 14 يوماً.\n• التوصيل الصباحي المجاني بسيارة المعمل المبردة.',
+      actor_name: 'المدير العام (المالك)',
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const demoDeliveryRoute: DeliveryRoute = {
+      id: '99999999-9999-4999-8999-999999999601',
+      client_event_id: '99999999-9999-4999-8999-999999999611',
+      tenant_id: DEMO_IDS.TENANT_ALASALAH,
+      branch_id: DEMO_IDS.BRANCH_MAIN_1,
+      route_number: 'RTE-1001',
+      route_date: toLocalDateIso(now),
+      driver_name: 'أبو محمد — خط شرق المدينة',
+      driver_phone: '0552223344',
+      vehicle_plate: 'ثلاجة 1 • أ ب ج 4050',
+      status: 'out_for_delivery',
+      stops: [
+        {
+          id: 'stop_demo_1',
+          customer_id: b2bCustomers[0].id,
+          customer_name: b2bCustomers[0].name,
+          customer_phone: b2bCustomers[0].phone,
+          address: 'طريق الملك فهد',
+          status: 'delivered',
+          items: [
+            {
+              product_id: DEMO_IDS.PROD_1,
+              name_ar: 'بقلاوة فستق ملكي (500 جم)',
+              unit: 'علبة',
+              loaded_qty: 20,
+              delivered_qty: 18,
+              returned_qty: 2,
+              unit_price: 26,
+              unit_cost: 14.5,
+            },
+          ],
+          net_delivered_total: 468,
+          returned_value: 52,
+          collected_amount: 0,
+          collection_method: 'credit',
+          receiver_name: 'أبو خالد (مسؤول الفرع)',
+          delivered_at: nowIso,
+          linked_order_id: null,
+          waste_logged: false,
+          notes: 'تم استلام 2 علبة مرتجع بايت من توريد الأمس',
+        },
+        {
+          id: 'stop_demo_2',
+          customer_id: b2bCustomers[1].id,
+          customer_name: b2bCustomers[1].name,
+          customer_phone: b2bCustomers[1].phone,
+          address: 'حي النخيل',
+          status: 'delivered',
+          items: [
+            {
+              product_id: DEMO_IDS.PROD_2,
+              name_ar: 'كنافة نابلسية بالجبن',
+              unit: 'صينية',
+              loaded_qty: 10,
+              delivered_qty: 10,
+              returned_qty: 0,
+              unit_price: 22,
+              unit_cost: 10.5,
+            },
+          ],
+          net_delivered_total: 220,
+          returned_value: 0,
+          collected_amount: 220,
+          collection_method: 'cash',
+          receiver_name: 'مشرف الكافيه',
+          delivered_at: nowIso,
+          linked_order_id: null,
+          waste_logged: false,
+          notes: 'تحصيل نقدي كامل مع المندوب',
+        },
+      ],
+      total_loaded_value: 740,
+      total_delivered_value: 688,
+      total_returned_value: 52,
+      total_cash_collected: 220,
+      total_transfer_collected: 0,
+      total_credit_delivered: 468,
+      driver_settled: false,
+      driver_settled_at: null,
+      notes: 'توريد صباحي يومي لمحلات الجملة',
+      actor_name: 'المدير العام (المالك)',
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
     await db.transaction(
       'rw',
       [
@@ -1408,6 +1582,8 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
         db.purchases,
         db.expenses,
         db.coupons,
+        db.quotations,
+        db.delivery_routes,
         db.app_meta,
       ],
       async () => {
@@ -1467,6 +1643,21 @@ export async function seedInitialDemoDataIfEmpty(): Promise<void> {
           await db.suppliers.bulkPut(suppliers);
           await db.purchases.put(b2bCreditPurchase);
           await db.app_meta.put({ key: 'demo_sweets_b2b_ledger_v4', value: true });
+        }
+        if (!b2bDistSeeded) {
+          const shop1 = await db.customers.get(b2bCustomers[0].id);
+          if (shop1 && (!shop1.custom_prices || Object.keys(shop1.custom_prices).length === 0)) {
+            await db.customers.put({
+              ...shop1,
+              custom_prices: {
+                [DEMO_IDS.PROD_1]: 26,
+                [DEMO_IDS.PROD_2]: 21,
+              },
+            });
+          }
+          await db.quotations.put(demoQuotation);
+          await db.delivery_routes.put(demoDeliveryRoute);
+          await db.app_meta.put({ key: 'demo_b2b_distribution_v6', value: true });
         }
         await db.app_meta.put({ key: 'demo_sweets_catalog_v2', value: true });
         await db.app_meta.put({ key: 'demo_sweets_no_tables_v3', value: true });

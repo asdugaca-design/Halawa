@@ -35,7 +35,10 @@ import { CreditNoteModal } from '../shifts-returns-staff/CreditNoteModal';
 import { ReturnModal } from '../shifts-returns-staff/ReturnModal';
 import { CouponsManagerModal } from './CouponsManagerModal';
 import { CustomersDirectoryModal } from './CustomersDirectoryModal';
+import { DeliveryRoutesPanel } from './DeliveryRoutesPanel';
 import { PreOrdersPanel } from './PreOrdersPanel';
+import { QuotationsPanel } from './QuotationsPanel';
+import { summarizeDeliveryRoutes, summarizeQuotations } from '../../services/b2bDistribution';
 import { summarizePreOrders } from '../../services/workshopOps';
 
 type DateRangeFilter = 'today' | 'week' | 'month' | 'all';
@@ -85,21 +88,28 @@ export function InvoicesPage() {
 
   const customerPayments = useFinanceStore((s) => s.customerPayments);
   const preOrders = useFinanceStore((s) => s.preOrders);
+  const quotations = useFinanceStore((s) => s.quotations);
+  const deliveryRoutes = useFinanceStore((s) => s.deliveryRoutes);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
   const showToast = useUiStore((s) => s.showToast);
 
   const tabParam = searchParams.get('tab');
-  const activeSection: 'invoices' | 'customers' | 'preorders' | 'coupons' =
+  type InvoicesSection = 'invoices' | 'customers' | 'routes' | 'quotations' | 'preorders' | 'coupons';
+  const activeSection: InvoicesSection =
     tabParam === 'customers'
       ? 'customers'
-      : tabParam === 'preorders'
-        ? 'preorders'
-        : tabParam === 'coupons'
-          ? 'coupons'
-          : 'invoices';
-  const setActiveSection = (next: 'invoices' | 'customers' | 'preorders' | 'coupons') => {
+      : tabParam === 'routes'
+        ? 'routes'
+        : tabParam === 'quotations'
+          ? 'quotations'
+          : tabParam === 'preorders'
+            ? 'preorders'
+            : tabParam === 'coupons'
+              ? 'coupons'
+              : 'invoices';
+  const setActiveSection = (next: InvoicesSection) => {
     const nextParams = new URLSearchParams(searchParams);
     if (next === 'invoices') {
       nextParams.delete('tab');
@@ -434,10 +444,24 @@ export function InvoicesPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveSection('routes')}
+          className={`segmented-item ${activeSection === 'routes' ? 'is-active' : ''}`}
+        >
+          🚚 التوزيع والمناديب ({summarizeDeliveryRoutes(deliveryRoutes, toLocalDateIso(), dec).activeRoutesCount || deliveryRoutes.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('quotations')}
+          className={`segmented-item ${activeSection === 'quotations' ? 'is-active' : ''}`}
+        >
+          📄 عروض الأسعار ({summarizeQuotations(quotations, toLocalDateIso(), dec).openCount || quotations.length})
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveSection('preorders')}
           className={`segmented-item ${activeSection === 'preorders' ? 'is-active' : ''}`}
         >
-          🎂 حجوزات المناسبات والعربون ({preOrderSummary.activeCount})
+          🎂 حجوزات المناسبات ({preOrderSummary.activeCount})
           {preOrderSummary.dueTodayCount + preOrderSummary.dueTomorrowCount > 0 && (
             <span className="ms-1.5 px-1.5 py-0.5 rounded-full bg-amberAccent text-white text-[10px] font-extrabold">
               {preOrderSummary.dueTodayCount + preOrderSummary.dueTomorrowCount} قريب
@@ -487,6 +511,28 @@ export function InvoicesPage() {
           onClose={() => setActiveSection('invoices')}
           coupons={coupons}
           tenant={activeTenant}
+        />
+      ) : activeSection === 'routes' ? (
+        <DeliveryRoutesPanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          products={products}
+          customers={customers}
+          deliveryRoutes={deliveryRoutes}
+          canSell={canSell}
+          canManage={isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog') || hasStaffPermission(activeStaff, 'canManageShift')}
+        />
+      ) : activeSection === 'quotations' ? (
+        <QuotationsPanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          products={products}
+          customers={customers}
+          quotations={quotations}
+          canSell={canSell}
+          canManage={isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog') || hasStaffPermission(activeStaff, 'canManageShift')}
         />
       ) : activeSection === 'preorders' ? (
         <PreOrdersPanel

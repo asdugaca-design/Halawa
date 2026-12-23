@@ -133,6 +133,7 @@ interface CatalogState {
     opening_balance?: number;
     vat_number?: string;
     notes?: string;
+    custom_prices?: Record<string, number>;
     decimals?: number;
   }) => Promise<{ ok: boolean; customer?: Customer; error?: string }>;
   deleteCustomer: (customerId: string, tenantId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -1094,6 +1095,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     opening_balance = 0,
     vat_number = '',
     notes = '',
+    custom_prices,
     decimals = 2,
   }) => {
     const cleanName = name.trim();
@@ -1124,6 +1126,17 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     );
     const safeTerms = Math.max(0, Math.min(365, Math.floor(Number(payment_terms_days) || 0)));
 
+    const rawCustom = custom_prices !== undefined ? custom_prices : existing?.custom_prices;
+    const cleanCustomPrices: Record<string, number> = {};
+    if (rawCustom && typeof rawCustom === 'object') {
+      for (const [pid, rawVal] of Object.entries(rawCustom)) {
+        const num = Number(rawVal);
+        if (pid.trim() && Number.isFinite(num) && num > 0 && num <= 10_000_000) {
+          cleanCustomPrices[pid.trim()] = roundMoney(num, decimals);
+        }
+      }
+    }
+
     const record: Customer = {
       id: existing?.id || id || generateUuidV4(),
       tenant_id: tenantId,
@@ -1136,6 +1149,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       opening_balance: safeOpening,
       vat_number: vat_number.trim(),
       notes: notes.trim(),
+      custom_prices: cleanCustomPrices,
       loyalty_points: existing?.loyalty_points ?? 0,
       redeemed_points: existing?.redeemed_points ?? 0,
       total_spent: existing?.total_spent ?? 0,

@@ -4,6 +4,9 @@ import type {
   Customer,
   CustomerPayment,
   CustomerPaymentMethod,
+  DeliveryRoute,
+  DeliveryRouteStatus,
+  DeliveryRouteStop,
   Expense,
   ExpenseCostType,
   PreOrder,
@@ -14,6 +17,9 @@ import type {
   Purchase,
   PurchaseItem,
   PurchasePayment,
+  Quotation,
+  QuotationItem,
+  QuotationStatus,
   RawMaterial,
   StockMovement,
   Supplier,
@@ -22,6 +28,7 @@ import type {
   WasteReason,
 } from '../contracts/types';
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
+import { recalculateDeliveryRouteTotals } from '../services/b2bDistribution';
 import { addDaysIso } from '../services/creditLedger';
 import { generateUuidV4 } from '../services/crypto';
 import { inferExpenseCostType } from '../services/financialAnalysis';
@@ -52,6 +59,8 @@ interface FinanceState {
   wasteLogs: WasteLog[];
   productionBatches: ProductionBatch[];
   preOrders: PreOrder[];
+  quotations: Quotation[];
+  deliveryRoutes: DeliveryRoute[];
   customerPayments: CustomerPayment[];
 
   loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
@@ -222,6 +231,76 @@ interface FinanceState {
   }) => Promise<PreOrder | null>;
 
   deletePreOrder: (preOrderId: string, tenantId: string) => Promise<void>;
+
+  saveQuotation: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    customer_id?: string | null;
+    customer_name: string;
+    customer_phone?: string;
+    customer_vat_number?: string;
+    title?: string;
+    issue_date: string;
+    valid_until: string;
+    items: QuotationItem[];
+    discount_amount?: number;
+    vat_mode: VatMode;
+    vat_rate: number;
+    status?: QuotationStatus;
+    terms_note?: string;
+    actor_name: string;
+    decimals?: number;
+  }) => Promise<Quotation>;
+
+  updateQuotationStatus: (params: {
+    quotationId: string;
+    status: QuotationStatus;
+    convertedOrderId?: string | null;
+    convertedPreOrderId?: string | null;
+  }) => Promise<Quotation | null>;
+
+  deleteQuotation: (quotationId: string, tenantId: string) => Promise<void>;
+
+  saveDeliveryRoute: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    route_date: string;
+    driver_name: string;
+    driver_phone?: string;
+    vehicle_plate?: string;
+    status?: DeliveryRouteStatus;
+    stops: DeliveryRouteStop[];
+    notes?: string;
+    actor_name: string;
+    decimals?: number;
+  }) => Promise<DeliveryRoute>;
+
+  updateDeliveryRouteStatus: (params: {
+    routeId: string;
+    status: DeliveryRouteStatus;
+  }) => Promise<DeliveryRoute | null>;
+
+  updateDeliveryRouteStop: (params: {
+    routeId: string;
+    stop: DeliveryRouteStop;
+    decimals?: number;
+  }) => Promise<DeliveryRoute | null>;
+
+  settleDeliveryRouteDriver: (params: {
+    routeId: string;
+    settled: boolean;
+  }) => Promise<DeliveryRoute | null>;
+
+  logDeliveryStopReturnsAsWaste: (params: {
+    routeId: string;
+    stopId: string;
+    actorName: string;
+    decimals?: number;
+  }) => Promise<{ ok: boolean; loggedCount: number; totalWasteCost: number; error?: string }>;
+
+  deleteDeliveryRoute: (routeId: string, tenantId: string) => Promise<void>;
 }
 
 let financeLoadSeq = 0;
@@ -237,6 +316,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   wasteLogs: [],
   productionBatches: [],
   preOrders: [],
+  quotations: [],
+  deliveryRoutes: [],
   customerPayments: [],
 
   loadFinance: async (tenantId, branchId) => {
@@ -250,6 +331,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         wasteLogs,
         productionBatches,
         preOrders,
+        quotations,
+        deliveryRoutes,
         customerPayments,
       ] = await Promise.all([
         db.suppliers.where('tenant_id').equals(tenantId).toArray(),
@@ -258,6 +341,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         db.waste_logs.where('tenant_id').equals(tenantId).toArray(),
         db.production_batches.where('tenant_id').equals(tenantId).toArray(),
         db.pre_orders.where('tenant_id').equals(tenantId).toArray(),
+        db.quotations.where('tenant_id').equals(tenantId).toArray(),
+        db.delivery_routes.where('tenant_id').equals(tenantId).toArray(),
         db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
       ]);
 
@@ -287,6 +372,20 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           a.delivery_time.localeCompare(b.delivery_time) ||
           b.created_at.localeCompare(a.created_at)
       );
+      const fQuotations = (
+        branchId ? quotations.filter((q) => q.branch_id === branchId) : quotations
+      ).sort(
+        (a, b) =>
+          b.issue_date.localeCompare(a.issue_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      const fDeliveryRoutes = (
+        branchId ? deliveryRoutes.filter((r) => r.branch_id === branchId) : deliveryRoutes
+      ).sort(
+        (a, b) =>
+          b.route_date.localeCompare(a.route_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
       customerPayments.sort(
         (a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at)
       );
@@ -300,6 +399,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         wasteLogs: fWaste,
         productionBatches: fBatches,
         preOrders: fPreOrders,
+        quotations: fQuotations,
+        deliveryRoutes: fDeliveryRoutes,
         customerPayments,
       });
     } catch {
@@ -320,6 +421,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       wasteLogs: [],
       productionBatches: [],
       preOrders: [],
+      quotations: [],
+      deliveryRoutes: [],
       customerPayments: [],
     });
   },
@@ -1534,6 +1637,426 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     });
     set((state) => ({
       preOrders: state.preOrders.filter((p) => p.id !== preOrderId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveQuotation: async ({
+    id,
+    tenantId,
+    branchId,
+    customer_id = null,
+    customer_name,
+    customer_phone = '',
+    customer_vat_number = '',
+    title = '',
+    issue_date,
+    valid_until,
+    items,
+    discount_amount = 0,
+    vat_mode,
+    vat_rate,
+    status,
+    terms_note = '',
+    actor_name,
+    decimals = 2,
+  }) => {
+    const existing = id
+      ? (await db.quotations.get(id)) || get().quotations.find((q) => q.id === id)
+      : undefined;
+
+    const cleanItems: QuotationItem[] = items
+      .filter((it) => it.name_ar.trim().length > 0 && Number(it.qty) > 0)
+      .map((it) => {
+        const qty = roundMoney(Math.max(0.001, Number(it.qty) || 0), 3);
+        const unitPrice = roundMoney(Math.max(0, Number(it.unit_price) || 0), decimals);
+        return {
+          product_id: it.product_id || null,
+          name_ar: it.name_ar.trim(),
+          unit: (it.unit || 'وحدة').trim(),
+          qty,
+          unit_price: unitPrice,
+          line_total: roundMoney(qty * unitPrice, decimals),
+          ...(it.notes?.trim() ? { notes: it.notes.trim() } : {}),
+        };
+      });
+
+    if (cleanItems.length === 0) {
+      throw new Error('⚠️ يجب إضافة صنف واحد على الأقل لعرض السعر.');
+    }
+
+    const itemsSum = roundMoney(
+      cleanItems.reduce((s, it) => s + it.line_total, 0),
+      decimals
+    );
+    const cleanDiscount = roundMoney(
+      Math.min(itemsSum, Math.max(0, Number.isFinite(discount_amount) ? discount_amount : 0)),
+      decimals
+    );
+    const afterDiscount = roundMoney(Math.max(0, itemsSum - cleanDiscount), decimals);
+    const safeVatRate =
+      vat_mode === 'none'
+        ? 0
+        : roundMoney(Math.max(0, Math.min(100, Number(vat_rate) || 0)), 2);
+    const tax = calculateTaxBreakdown(afterDiscount, vat_mode, safeVatRate, decimals);
+
+    let quoteNumber = existing?.quote_number;
+    if (!quoteNumber) {
+      const allExisting = await db.quotations.where('tenant_id').equals(tenantId).toArray();
+      quoteNumber = buildSequentialNumber(
+        'QTN-',
+        allExisting.map((q) => q.quote_number),
+        1001
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: Quotation = {
+      id: existing?.id || id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      quote_number: quoteNumber,
+      customer_id: customer_id || null,
+      customer_name: customer_name.trim() || 'عميل عرض سعر',
+      customer_phone: customer_phone.trim(),
+      customer_vat_number: customer_vat_number.trim(),
+      title: title.trim() || 'عرض سعر توريد حلويات',
+      issue_date: issue_date || toLocalDateIso(),
+      valid_until: valid_until || addDaysIso(issue_date || toLocalDateIso(), 14),
+      items: cleanItems,
+      subtotal: tax.baseAmount,
+      discount_amount: cleanDiscount,
+      vat_mode,
+      vat_rate: safeVatRate,
+      vat_amount: tax.vatAmount,
+      total: tax.grandTotal,
+      status: status || existing?.status || 'draft',
+      converted_order_id: existing?.converted_order_id ?? null,
+      converted_pre_order_id: existing?.converted_pre_order_id ?? null,
+      terms_note: terms_note.trim(),
+      actor_name: actor_name.trim() || 'الإدارة',
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.quotations,
+      record,
+      tenantId,
+      entityType: 'quotation',
+    });
+
+    set((state) => {
+      const exists = state.quotations.some((q) => q.id === record.id);
+      const next = exists
+        ? state.quotations.map((q) => (q.id === record.id ? record : q))
+        : [record, ...state.quotations];
+      next.sort(
+        (a, b) =>
+          b.issue_date.localeCompare(a.issue_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { quotations: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  updateQuotationStatus: async ({
+    quotationId,
+    status,
+    convertedOrderId,
+    convertedPreOrderId,
+  }) => {
+    const existing =
+      (await db.quotations.get(quotationId)) || get().quotations.find((q) => q.id === quotationId);
+    if (!existing) return null;
+
+    const updated: Quotation = {
+      ...existing,
+      status,
+      converted_order_id:
+        convertedOrderId !== undefined ? convertedOrderId : existing.converted_order_id,
+      converted_pre_order_id:
+        convertedPreOrderId !== undefined ? convertedPreOrderId : existing.converted_pre_order_id,
+      updated_at: new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.quotations,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'quotation',
+    });
+
+    set((state) => ({
+      quotations: state.quotations.map((q) => (q.id === quotationId ? updated : q)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  deleteQuotation: async (quotationId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.quotations,
+      id: quotationId,
+      tenantId,
+      entityType: 'quotation',
+    });
+    set((state) => ({
+      quotations: state.quotations.filter((q) => q.id !== quotationId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveDeliveryRoute: async ({
+    id,
+    tenantId,
+    branchId,
+    route_date,
+    driver_name,
+    driver_phone = '',
+    vehicle_plate = '',
+    status,
+    stops,
+    notes = '',
+    actor_name,
+    decimals = 2,
+  }) => {
+    const existing = id
+      ? (await db.delivery_routes.get(id)) || get().deliveryRoutes.find((r) => r.id === id)
+      : undefined;
+
+    if (!driver_name.trim()) {
+      throw new Error('⚠️ يرجى إدخال اسم المندوب أو السائق.');
+    }
+    if (!stops || stops.length === 0) {
+      throw new Error('⚠️ أضف محلاً أو عميلاً واحداً على الأقل لخط التوزيع.');
+    }
+
+    const totals = recalculateDeliveryRouteTotals(stops, decimals);
+
+    let routeNumber = existing?.route_number;
+    if (!routeNumber) {
+      const allExisting = await db.delivery_routes.where('tenant_id').equals(tenantId).toArray();
+      routeNumber = buildSequentialNumber(
+        'RTE-',
+        allExisting.map((r) => r.route_number),
+        1001
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: DeliveryRoute = {
+      id: existing?.id || id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      route_number: routeNumber,
+      route_date: route_date || toLocalDateIso(),
+      driver_name: driver_name.trim(),
+      driver_phone: driver_phone.trim(),
+      vehicle_plate: vehicle_plate.trim(),
+      status: status || existing?.status || 'planned',
+      stops: totals.stops,
+      total_loaded_value: totals.total_loaded_value,
+      total_delivered_value: totals.total_delivered_value,
+      total_returned_value: totals.total_returned_value,
+      total_cash_collected: totals.total_cash_collected,
+      total_transfer_collected: totals.total_transfer_collected,
+      total_credit_delivered: totals.total_credit_delivered,
+      driver_settled: existing?.driver_settled ?? false,
+      driver_settled_at: existing?.driver_settled_at ?? null,
+      notes: notes.trim(),
+      actor_name: actor_name.trim() || 'الإدارة',
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.delivery_routes,
+      record,
+      tenantId,
+      entityType: 'delivery_route',
+    });
+
+    set((state) => {
+      const exists = state.deliveryRoutes.some((r) => r.id === record.id);
+      const next = exists
+        ? state.deliveryRoutes.map((r) => (r.id === record.id ? record : r))
+        : [record, ...state.deliveryRoutes];
+      next.sort(
+        (a, b) =>
+          b.route_date.localeCompare(a.route_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { deliveryRoutes: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  updateDeliveryRouteStatus: async ({ routeId, status }) => {
+    const existing =
+      (await db.delivery_routes.get(routeId)) ||
+      get().deliveryRoutes.find((r) => r.id === routeId);
+    if (!existing) return null;
+
+    const updated: DeliveryRoute = {
+      ...existing,
+      status,
+      updated_at: new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.delivery_routes,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'delivery_route',
+    });
+
+    set((state) => ({
+      deliveryRoutes: state.deliveryRoutes.map((r) => (r.id === routeId ? updated : r)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  updateDeliveryRouteStop: async ({ routeId, stop, decimals = 2 }) => {
+    const existing =
+      (await db.delivery_routes.get(routeId)) ||
+      get().deliveryRoutes.find((r) => r.id === routeId);
+    if (!existing) return null;
+
+    const nextStops = existing.stops.map((s) => (s.id === stop.id ? stop : s));
+    const totals = recalculateDeliveryRouteTotals(nextStops, decimals);
+    const allDone =
+      totals.stops.length > 0 &&
+      totals.stops.every((s) => s.status !== 'pending');
+
+    const updated: DeliveryRoute = {
+      ...existing,
+      stops: totals.stops,
+      total_loaded_value: totals.total_loaded_value,
+      total_delivered_value: totals.total_delivered_value,
+      total_returned_value: totals.total_returned_value,
+      total_cash_collected: totals.total_cash_collected,
+      total_transfer_collected: totals.total_transfer_collected,
+      total_credit_delivered: totals.total_credit_delivered,
+      status:
+        allDone && existing.status !== 'cancelled'
+          ? 'completed'
+          : existing.status === 'planned' &&
+              totals.stops.some((s) => s.status !== 'pending')
+            ? 'out_for_delivery'
+            : existing.status,
+      updated_at: new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.delivery_routes,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'delivery_route',
+    });
+
+    set((state) => ({
+      deliveryRoutes: state.deliveryRoutes.map((r) => (r.id === routeId ? updated : r)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  settleDeliveryRouteDriver: async ({ routeId, settled }) => {
+    const existing =
+      (await db.delivery_routes.get(routeId)) ||
+      get().deliveryRoutes.find((r) => r.id === routeId);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updated: DeliveryRoute = {
+      ...existing,
+      driver_settled: settled,
+      driver_settled_at: settled ? nowIso : null,
+      status: settled && existing.status !== 'cancelled' ? 'completed' : existing.status,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.delivery_routes,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'delivery_route',
+    });
+
+    set((state) => ({
+      deliveryRoutes: state.deliveryRoutes.map((r) => (r.id === routeId ? updated : r)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  logDeliveryStopReturnsAsWaste: async ({ routeId, stopId, actorName, decimals = 2 }) => {
+    const existing =
+      (await db.delivery_routes.get(routeId)) ||
+      get().deliveryRoutes.find((r) => r.id === routeId);
+    if (!existing) {
+      return { ok: false, loggedCount: 0, totalWasteCost: 0, error: 'خط التوزيع غير موجود.' };
+    }
+    const stop = existing.stops.find((s) => s.id === stopId);
+    if (!stop) {
+      return { ok: false, loggedCount: 0, totalWasteCost: 0, error: 'نقطة التسليم غير موجودة.' };
+    }
+    if (stop.waste_logged) {
+      return { ok: false, loggedCount: 0, totalWasteCost: 0, error: 'تم ترحيل مرتجع هذا المحل للهالك مسبقاً.' };
+    }
+
+    const returnItems = (stop.items || []).filter((it) => (Number(it.returned_qty) || 0) > 0);
+    if (returnItems.length === 0) {
+      return { ok: false, loggedCount: 0, totalWasteCost: 0, error: 'لا توجد كميات مرتجع تالف مسجّلة لهذا المحل.' };
+    }
+
+    let totalWasteCost = 0;
+    for (const it of returnItems) {
+      const unitCost = it.unit_cost > 0 ? it.unit_cost : roundMoney(it.unit_price * 0.55, decimals);
+      const log = await get().saveWasteLog({
+        tenantId: existing.tenant_id,
+        branchId: existing.branch_id,
+        kind: 'product',
+        item_id: it.product_id,
+        item_name: it.name_ar,
+        unit: it.unit || 'وحدة',
+        qty: it.returned_qty,
+        unit_cost: unitCost,
+        reason: 'damaged',
+        waste_date: existing.route_date,
+        actor_name: actorName,
+        notes: `مرتجع تالف/بايت من محل «${stop.customer_name}» — خط التوزيع ${existing.route_number} (${existing.driver_name})`,
+        deductStock: false,
+        decimals,
+      });
+      totalWasteCost = roundMoney(totalWasteCost + log.total_cost, decimals);
+    }
+
+    await get().updateDeliveryRouteStop({
+      routeId,
+      stop: { ...stop, waste_logged: true },
+      decimals,
+    });
+
+    return { ok: true, loggedCount: returnItems.length, totalWasteCost };
+  },
+
+  deleteDeliveryRoute: async (routeId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.delivery_routes,
+      id: routeId,
+      tenantId,
+      entityType: 'delivery_route',
+    });
+    set((state) => ({
+      deliveryRoutes: state.deliveryRoutes.filter((r) => r.id !== routeId),
     }));
     void useSyncStore.getState().refreshStats();
   },

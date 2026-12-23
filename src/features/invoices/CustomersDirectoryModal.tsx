@@ -12,6 +12,9 @@ import type {
   Tenant,
 } from '../../contracts/types';
 import {
+  countCustomerCustomPrices,
+} from '../../services/b2bDistribution';
+import {
   buildCustomerCreditStatementDocument,
   computeCustomerBalanceSummary,
   doesPaymentBelongToCustomer,
@@ -105,6 +108,7 @@ export function CustomersDirectoryModal({
 
   const saveCustomer = useCatalogStore((s) => s.saveCustomer);
   const deleteCustomer = useCatalogStore((s) => s.deleteCustomer);
+  const products = useCatalogStore((s) => s.products);
   const saveCustomerPayment = useFinanceStore((s) => s.saveCustomerPayment);
   const deleteCustomerPayment = useFinanceStore((s) => s.deleteCustomerPayment);
 
@@ -113,6 +117,75 @@ export function CustomersDirectoryModal({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filterMode, setFilterMode] = useState<DirectoryFilter>('all');
   const [page, setPage] = useState(1);
+
+  // Inline Custom B2B Price List Editor state
+  const [priceListCustomer, setPriceListCustomer] = useState<Customer | null>(null);
+  const [draftCustomPrices, setDraftCustomPrices] = useState<Record<string, string>>({});
+  const [savingPriceList, setSavingPriceList] = useState(false);
+
+  const openPriceListEditor = (cust: Customer) => {
+    setPriceListCustomer(cust);
+    const initial: Record<string, string> = {};
+    for (const p of products) {
+      const existingVal = cust.custom_prices?.[p.id];
+      initial[p.id] = existingVal && Number(existingVal) > 0 ? String(existingVal) : '';
+    }
+    setDraftCustomPrices(initial);
+  };
+
+  const applyBulkDiscountToPriceList = (pctOffWholesale: number) => {
+    const next: Record<string, string> = {};
+    for (const p of products) {
+      const base = p.wholesale_price && p.wholesale_price > 0 ? p.wholesale_price : p.price;
+      const discounted = roundMoney(base * (1 - pctOffWholesale / 100), dec);
+      next[p.id] = discounted > 0 ? String(discounted) : '';
+    }
+    setDraftCustomPrices(next);
+  };
+
+  const handleSavePriceList = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!priceListCustomer || savingPriceList) return;
+    setSavingPriceList(true);
+    try {
+      const cleaned: Record<string, number> = {};
+      for (const [pid, raw] of Object.entries(draftCustomPrices)) {
+        const val = Number(raw);
+        if (raw.trim() && Number.isFinite(val) && val > 0) {
+          cleaned[pid] = roundMoney(val, dec);
+        }
+      }
+      const res = await saveCustomer({
+        id: priceListCustomer.id,
+        tenantId: tenant.id,
+        name: priceListCustomer.name,
+        phone: priceListCustomer.phone,
+        customer_type: priceListCustomer.customer_type || 'wholesale',
+        credit_enabled: Boolean(priceListCustomer.credit_enabled),
+        credit_limit: priceListCustomer.credit_limit ?? 0,
+        payment_terms_days: priceListCustomer.payment_terms_days ?? 30,
+        opening_balance: priceListCustomer.opening_balance ?? 0,
+        vat_number: priceListCustomer.vat_number ?? '',
+        notes: priceListCustomer.notes ?? '',
+        custom_prices: cleaned,
+        decimals: dec,
+      });
+      if (!res.ok) {
+        showToast(res.error || 'تعذر حفظ قائمة الأسعار الخاصة', 'rose');
+        return;
+      }
+      const count = Object.keys(cleaned).length;
+      showToast(
+        count > 0
+          ? `⭐ تم حفظ ${count} سعر خاص للعميل «${priceListCustomer.name}» — تُطبّق تلقائياً في الكاشير وعروض الأسعار والتوزيع`
+          : `✓ تم مسح الأسعار الخاصة للعميل «${priceListCustomer.name}» والعودة للسعر العام`,
+        'forest'
+      );
+      setPriceListCustomer(null);
+    } finally {
+      setSavingPriceList(false);
+    }
+  };
 
   const [walletPreviewCustomer, setWalletPreviewCustomer] = useState<MergedCustomerRow | null>(null);
   const [statementDoc, setStatementDoc] = useState<AccountStatementDocument | null>(null);
@@ -801,6 +874,11 @@ export function CustomersDirectoryModal({
                               📋 آجل
                             </span>
                           )}
+                          {countCustomerCustomPrices(c.customerRecord) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold">
+                              ⭐ {countCustomerCustomPrices(c.customerRecord)} سعر خاص
+                            </span>
+                          )}
                           {c.phone && (
                             <span
                               className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${tier.badgeClass}`}
@@ -877,6 +955,17 @@ export function CustomersDirectoryModal({
                           >
                             📑 كشف حساب
                           </button>
+                          {c.customerRecord && (
+                            <button
+                              type="button"
+                              onClick={() => openPriceListEditor(c.customerRecord!)}
+                              className="btn btn-secondary btn-sm"
+                              title="تحديد أسعار خاصة متفق عليها لهذا العميل / المحل"
+                              aria-label={`أسعار خاصة لـ ${c.name}`}
+                            >
+                              ⭐ أسعار خاصة
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditCustomerForm(c)}
@@ -991,6 +1080,125 @@ export function CustomersDirectoryModal({
           <PaginationBar page={page} totalItems={filteredRows.length} onPageChange={setPage} />
         </div>
       </div>
+
+      {/* Inline Custom B2B Price List Editor */}
+      {priceListCustomer && (
+        <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-base font-extrabold text-gray-900">
+                ⭐ قائمة الأسعار الخاصة المتفق عليها — {priceListCustomer.name}
+              </h2>
+              <p className="text-xs text-gray-500">
+                تُطبّق هذه الأسعار تلقائياً بمجرد اختيار العميل في الكاشير أو عروض الأسعار أو خطوط التوزيع (اترك الحقل فارغاً لاستخدام سعر الجملة العام)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => applyBulkDiscountToPriceList(5)}
+                className="btn btn-soft btn-sm"
+              >
+                ⚡ خصم 5% عن الجملة
+              </button>
+              <button
+                type="button"
+                onClick={() => applyBulkDiscountToPriceList(10)}
+                className="btn btn-soft btn-sm"
+              >
+                ⚡ خصم 10% عن الجملة
+              </button>
+              <button
+                type="button"
+                onClick={() => setDraftCustomPrices({})}
+                className="btn btn-ghost btn-sm"
+              >
+                مسح الكل
+              </button>
+              <button
+                type="button"
+                onClick={() => setPriceListCustomer(null)}
+                className="btn btn-secondary btn-sm"
+              >
+                ← إغلاق
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleSavePriceList} className="space-y-3 text-xs">
+            <div className="overflow-x-auto border border-gray-200 rounded-xl">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="bg-stoneBg text-gray-600 font-extrabold border-b border-gray-200">
+                    <th scope="col" className="py-2.5 px-3">الصنف</th>
+                    <th scope="col" className="py-2.5 px-3">سعر القطاعي</th>
+                    <th scope="col" className="py-2.5 px-3">سعر الجملة العام</th>
+                    <th scope="col" className="py-2.5 px-3">السعر الخاص للعميل ({tenant.currency_symbol})</th>
+                    <th scope="col" className="py-2.5 px-3">المقارنة</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {products.map((p) => {
+                    const wsBase = p.wholesale_price && p.wholesale_price > 0 ? p.wholesale_price : p.price;
+                    const rawVal = draftCustomPrices[p.id] ?? '';
+                    const numVal = Number(rawVal);
+                    const hasCustom = rawVal.trim() !== '' && Number.isFinite(numVal) && numVal > 0;
+                    const diff = hasCustom ? roundMoney(numVal - wsBase, dec) : 0;
+                    return (
+                      <tr key={p.id} className={hasCustom ? 'bg-emerald-50/40' : 'hover:bg-stoneBg/50'}>
+                        <th scope="row" className="py-2 px-3 font-extrabold text-gray-900 text-right">
+                          {p.emoji} {p.name_ar}
+                        </th>
+                        <td className="py-2 px-3 text-gray-600 font-bold">{fmt(p.price)}</td>
+                        <td className="py-2 px-3 text-forest font-bold">
+                          {p.wholesale_price && p.wholesale_price > 0 ? fmt(p.wholesale_price) : '—'}
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            dir="ltr"
+                            aria-label={`السعر الخاص لصنف ${p.name_ar}`}
+                            value={rawVal}
+                            onChange={(e) =>
+                              setDraftCustomPrices((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            placeholder={String(wsBase)}
+                            className="w-32 h-8 px-2.5 bg-white border border-gray-300 rounded-lg font-extrabold text-forest text-center"
+                          />
+                        </td>
+                        <td className="py-2 px-3 font-bold">
+                          {hasCustom ? (
+                            <span className={diff < 0 ? 'text-emerald-700' : diff > 0 ? 'text-amber-700' : 'text-gray-600'}>
+                              ⭐ خاص ({diff < 0 ? `${fmt(diff)}` : diff > 0 ? `+${fmt(diff)}` : 'مساوٍ للجملة'})
+                            </span>
+                          ) : (
+                            <span className="text-gray-400">يستخدم سعر الجملة العام</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button type="submit" disabled={savingPriceList} className="btn btn-primary btn-md flex-1">
+                {savingPriceList ? '⏳ جاري الحفظ...' : `✅ حفظ قائمة الأسعار الخاصة لـ ${priceListCustomer.name}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPriceListCustomer(null)}
+                className="btn btn-ghost btn-md"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Add / Edit Wholesale & Credit Customer Inline Card */}
       {formOpen && (

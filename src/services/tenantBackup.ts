@@ -5,6 +5,7 @@ import type {
   CreditNote,
   Customer,
   CustomerPayment,
+  DeliveryRoute,
   Expense,
   Feedback,
   InventoryBatch,
@@ -15,6 +16,7 @@ import type {
   ProductRecipe,
   ProductionBatch,
   Purchase,
+  Quotation,
   RawMaterial,
   Shift,
   StockMovement,
@@ -49,6 +51,8 @@ export interface TenantBackupBundle {
   waste_logs?: WasteLog[];
   production_batches?: ProductionBatch[];
   pre_orders?: PreOrder[];
+  quotations?: Quotation[];
+  delivery_routes?: DeliveryRoute[];
   feedbacks: Feedback[];
 }
 
@@ -103,6 +107,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     waste_logs,
     production_batches,
     pre_orders,
+    quotations,
+    delivery_routes,
     feedbacks,
   } = await db.transaction(
     'r',
@@ -126,6 +132,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.waste_logs,
       db.production_batches,
       db.pre_orders,
+      db.quotations,
+      db.delivery_routes,
       db.feedbacks,
     ],
     async () => {
@@ -149,6 +157,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         wastes,
         prodBatches,
         preOrds,
+        quotes,
+        routes,
         fbs,
       ] = await Promise.all([
         db.tenants.get(tid),
@@ -170,6 +180,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.waste_logs.where('tenant_id').equals(tid).toArray(),
         db.production_batches.where('tenant_id').equals(tid).toArray(),
         db.pre_orders.where('tenant_id').equals(tid).toArray(),
+        db.quotations.where('tenant_id').equals(tid).toArray(),
+        db.delivery_routes.where('tenant_id').equals(tid).toArray(),
         db.feedbacks.where('tenant_id').equals(tid).toArray(),
       ]);
       return {
@@ -192,6 +204,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         waste_logs: wastes,
         production_batches: prodBatches,
         pre_orders: preOrds,
+        quotations: quotes,
+        delivery_routes: routes,
         feedbacks: fbs,
       };
     }
@@ -219,6 +233,8 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     waste_logs,
     production_batches,
     pre_orders,
+    quotations,
+    delivery_routes,
     feedbacks,
   };
 
@@ -648,6 +664,23 @@ export async function restoreTenantBackupBundle(
     customer_id: po.customer_id ? mapId(po.customer_id) : null,
     settled_order_id: po.settled_order_id ? mapId(po.settled_order_id) : null,
   }));
+  const quotations: Quotation[] = (bundle.quotations || []).map((q) => ({
+    ...q,
+    id: mapId(q.id),
+    client_event_id: mapClientEvent(q.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(q.branch_id),
+    customer_id: q.customer_id ? mapId(q.customer_id) : null,
+    converted_order_id: q.converted_order_id ? mapId(q.converted_order_id) : null,
+    converted_pre_order_id: q.converted_pre_order_id ? mapId(q.converted_pre_order_id) : null,
+  }));
+  const deliveryRoutes: DeliveryRoute[] = (bundle.delivery_routes || []).map((r) => ({
+    ...r,
+    id: mapId(r.id),
+    client_event_id: mapClientEvent(r.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(r.branch_id),
+  }));
   const feedbacks: Feedback[] = (bundle.feedbacks || []).map((fb) => ({
     ...fb,
     id: mapId(fb.id),
@@ -695,6 +728,8 @@ export async function restoreTenantBackupBundle(
       db.waste_logs,
       db.production_batches,
       db.pre_orders,
+      db.quotations,
+      db.delivery_routes,
       db.feedbacks,
       db.sync_outbox,
     ],
@@ -722,6 +757,8 @@ export async function restoreTenantBackupBundle(
       await db.waste_logs.where('tenant_id').equals(tid).delete();
       await db.production_batches.where('tenant_id').equals(tid).delete();
       await db.pre_orders.where('tenant_id').equals(tid).delete();
+      await db.quotations.where('tenant_id').equals(tid).delete();
+      await db.delivery_routes.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
       await db.sync_outbox.where('tenant_id').equals(tid).delete();
 
@@ -743,6 +780,8 @@ export async function restoreTenantBackupBundle(
       if (wasteLogs.length) await db.waste_logs.bulkPut(wasteLogs);
       if (productionBatches.length) await db.production_batches.bulkPut(productionBatches);
       if (preOrders.length) await db.pre_orders.bulkPut(preOrders);
+      if (quotations.length) await db.quotations.bulkPut(quotations);
+      if (deliveryRoutes.length) await db.delivery_routes.bulkPut(deliveryRoutes);
       if (feedbacks.length) await db.feedbacks.bulkPut(feedbacks);
 
       const freshTenant = await db.tenants.get(tid);

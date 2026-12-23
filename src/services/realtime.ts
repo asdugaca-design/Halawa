@@ -1,10 +1,12 @@
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import type {
+  DeliveryRoute,
   KdsTicket,
   Order,
   PreOrder,
   ProductionBatch,
   QrPendingOrder,
+  Quotation,
   RawMaterial,
   Shift,
   TableTab,
@@ -24,6 +26,8 @@ export type OpsRealtimeTable =
   | 'raw_materials'
   | 'production_batches'
   | 'pre_orders'
+  | 'quotations'
+  | 'delivery_routes'
   | 'shifts';
 
 export interface OpsRealtimeEventMeta {
@@ -72,6 +76,8 @@ async function applyRealtimePayloadToDexie(
       else if (table === 'raw_materials') await db.raw_materials.delete(oldId);
       else if (table === 'production_batches') await db.production_batches.delete(oldId);
       else if (table === 'pre_orders') await db.pre_orders.delete(oldId);
+      else if (table === 'quotations') await db.quotations.delete(oldId);
+      else if (table === 'delivery_routes') await db.delivery_routes.delete(oldId);
       else if (table === 'shifts') await db.shifts.delete(oldId);
       return {
         applied: true,
@@ -122,6 +128,10 @@ async function applyRealtimePayloadToDexie(
       await db.production_batches.put(row as unknown as ProductionBatch);
     } else if (table === 'pre_orders') {
       await db.pre_orders.put(row as unknown as PreOrder);
+    } else if (table === 'quotations') {
+      await db.quotations.put(row as unknown as Quotation);
+    } else if (table === 'delivery_routes') {
+      await db.delivery_routes.put(row as unknown as DeliveryRoute);
     } else if (table === 'shifts') {
       await db.shifts.put(row as unknown as Shift);
     }
@@ -328,6 +338,16 @@ export function subscribeTenantOpsRealtime(params: {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'quotations', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('quotations')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'delivery_routes', filter: `tenant_id=eq.${params.tenantId}` },
+        handleChange('delivery_routes')
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'shifts', filter: `tenant_id=eq.${params.tenantId}` },
         handleChange('shifts')
       );
@@ -387,6 +407,8 @@ export function subscribeTenantOpsRealtime(params: {
     raw_material: 'raw_materials',
     production_batch: 'production_batches',
     pre_order: 'pre_orders',
+    quotation: 'quotations',
+    delivery_route: 'delivery_routes',
     shift: 'shifts',
   };
   const unsubscribeBroadcast = subscribeLocalBroadcastSync(params.tenantId, (msg) => {

@@ -22,6 +22,7 @@ import type {
   Tenant,
 } from '../contracts/types';
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
+import { resolveCustomerProductPrice } from '../services/b2bDistribution';
 import { generateUuidV4 } from '../services/crypto';
 import {
   addDaysIso,
@@ -82,6 +83,7 @@ interface PosState {
   tableNumber: string;
   guestsCount: number;
   selectedCustomerId: string | null;
+  selectedCustomerCustomPrices: Record<string, number>;
   pricingTier: 'retail' | 'wholesale';
   customerName: string;
   customerPhone: string;
@@ -173,6 +175,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   tableNumber: '1',
   guestsCount: 1,
   selectedCustomerId: null,
+  selectedCustomerCustomPrices: {},
   pricingTier: 'retail',
   customerName: '',
   customerPhone: '',
@@ -203,13 +206,18 @@ export const usePosStore = create<PosState>((set, get) => ({
     const safeAddQty = Number.isFinite(initialQty) && initialQty > 0
       ? Math.min(9999, Number(initialQty.toFixed(3)))
       : 1;
-    const useWholesale =
-      state.pricingTier === 'wholesale' &&
-      product.wholesale_price != null &&
-      product.wholesale_price > 0;
-    const effectiveProduct = useWholesale
-      ? { ...product, price: product.wholesale_price as number }
-      : product;
+    const resolved = resolveCustomerProductPrice(
+      product,
+      {
+        customer_type: state.pricingTier,
+        custom_prices: state.selectedCustomerCustomPrices,
+      },
+      state.pricingTier
+    );
+    const effectiveProduct =
+      resolved.unitPrice !== product.price
+        ? { ...product, price: resolved.unitPrice }
+        : product;
     const newEntry = buildCustomizedOrderItem(
       effectiveProduct,
       modifiers,
@@ -351,6 +359,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       creditDueDate: '',
       cashReceived: 0,
       selectedCustomerId: null,
+      selectedCustomerCustomPrices: {},
       pricingTier: 'retail',
       customerName: '',
       customerPhone: '',
@@ -370,6 +379,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       tableNumber: '1',
       guestsCount: 1,
       selectedCustomerId: null,
+      selectedCustomerCustomPrices: {},
       pricingTier: 'retail',
       customerName: '',
       customerPhone: '',
@@ -719,14 +729,13 @@ export const usePosStore = create<PosState>((set, get) => ({
     if (!customer) {
       set({
         selectedCustomerId: null,
+        selectedCustomerCustomPrices: {},
         customerName: '',
         customerPhone: '',
         creditDownPayment: 0,
         creditDueDate: '',
       });
-      if (get().pricingTier === 'wholesale') {
-        get().setPricingTier('retail', products, dec);
-      }
+      get().setPricingTier('retail', products, dec);
       if (get().paymentMethod === 'credit') {
         set({ paymentMethod: 'cash' });
       }
@@ -735,16 +744,20 @@ export const usePosStore = create<PosState>((set, get) => ({
     const nextTier: 'retail' | 'wholesale' =
       customer.customer_type === 'wholesale' ? 'wholesale' : 'retail';
     const dueIso = addDaysIso(toLocalDateIso(), customer.payment_terms_days ?? 30);
+    const nextCustomPrices =
+      customer.custom_prices && typeof customer.custom_prices === 'object'
+        ? { ...customer.custom_prices }
+        : {};
     set({
       selectedCustomerId: customer.id,
+      selectedCustomerCustomPrices: nextCustomPrices,
       customerName: customer.name,
       customerPhone: customer.phone,
       creditDueDate: dueIso,
       pendingLoyaltyPoints: 0,
     });
-    if (get().pricingTier !== nextTier) {
-      get().setPricingTier(nextTier, products, dec);
-    }
+    // Always re-price cart items so switching between two wholesale clients with different custom_prices updates immediately
+    get().setPricingTier(nextTier, products, dec);
   },
   setPricingTier: (tier, products = [], decimals) => {
     const dec = decimals ?? get().activeCurrencyDecimals;
@@ -757,10 +770,14 @@ export const usePosStore = create<PosState>((set, get) => ({
           : state.cart.map((item) => {
               const p = prodMap.get(item.product_id);
               if (!p) return item;
-              const basePrice =
-                tier === 'wholesale' && p.wholesale_price != null && p.wholesale_price > 0
-                  ? p.wholesale_price
-                  : p.price;
+              const { unitPrice: basePrice } = resolveCustomerProductPrice(
+                p,
+                {
+                  customer_type: tier,
+                  custom_prices: state.selectedCustomerCustomPrices,
+                },
+                tier
+              );
               const modPrice = (item.modifiers || []).reduce(
                 (s, m) => s + (Number(m.price) || 0),
                 0
@@ -1465,6 +1482,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         creditDueDate: '',
         cashReceived: 0,
         selectedCustomerId: null,
+        selectedCustomerCustomPrices: {},
         pricingTier: 'retail',
         paymentMethod: state.paymentMethod === 'credit' ? 'cash' : state.paymentMethod,
         customerName: '',

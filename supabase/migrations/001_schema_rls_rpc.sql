@@ -531,9 +531,10 @@ CREATE TABLE IF NOT EXISTS public.customers (
   opening_balance numeric(12, 3) NOT NULL DEFAULT 0 CHECK (opening_balance >= 0),
   vat_number text NOT NULL DEFAULT '',
   notes text NOT NULL DEFAULT '',
+  custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb,
   UNIQUE (tenant_id, phone)
 );
--- Idempotent column upgrades for pre-existing databases (wholesale & credit accounts)
+-- Idempotent column upgrades for pre-existing databases (wholesale & credit accounts + custom B2B prices)
 ALTER TABLE public.customers
   ADD COLUMN IF NOT EXISTS customer_type text NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('retail', 'wholesale')),
   ADD COLUMN IF NOT EXISTS credit_enabled boolean NOT NULL DEFAULT false,
@@ -541,7 +542,8 @@ ALTER TABLE public.customers
   ADD COLUMN IF NOT EXISTS payment_terms_days integer NOT NULL DEFAULT 0 CHECK (payment_terms_days >= 0 AND payment_terms_days <= 365),
   ADD COLUMN IF NOT EXISTS opening_balance numeric(12, 3) NOT NULL DEFAULT 0 CHECK (opening_balance >= 0),
   ADD COLUMN IF NOT EXISTS vat_number text NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '';
+  ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS customers_tenant_id_idx ON public.customers (tenant_id);
 CREATE INDEX IF NOT EXISTS customers_tenant_credit_idx ON public.customers (tenant_id, customer_type) WHERE credit_enabled = true;
 
@@ -827,6 +829,79 @@ CREATE INDEX IF NOT EXISTS pre_orders_customer_id_idx
   ON public.pre_orders (customer_id);
 CREATE INDEX IF NOT EXISTS pre_orders_settled_order_id_idx
   ON public.pre_orders (settled_order_id);
+
+CREATE TABLE IF NOT EXISTS public.quotations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  quote_number text NOT NULL,
+  customer_id uuid REFERENCES public.customers(id) ON DELETE SET NULL,
+  customer_name text NOT NULL DEFAULT '',
+  customer_phone text NOT NULL DEFAULT '',
+  customer_vat_number text NOT NULL DEFAULT '',
+  title text NOT NULL DEFAULT '',
+  issue_date date NOT NULL DEFAULT current_date,
+  valid_until date NOT NULL DEFAULT (current_date + 14),
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  subtotal numeric(12, 3) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  discount_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (discount_amount >= 0),
+  vat_mode text NOT NULL DEFAULT 'exclusive' CHECK (vat_mode IN ('exclusive', 'inclusive', 'none')),
+  vat_rate numeric(5, 2) NOT NULL DEFAULT 15 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+  vat_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (vat_amount >= 0),
+  total numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total >= 0),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'accepted', 'converted', 'rejected', 'expired')),
+  converted_order_id uuid REFERENCES public.orders(id) ON DELETE SET NULL,
+  converted_pre_order_id uuid REFERENCES public.pre_orders(id) ON DELETE SET NULL,
+  terms_note text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS quotations_tenant_branch_date_idx
+  ON public.quotations (tenant_id, branch_id, issue_date DESC);
+CREATE INDEX IF NOT EXISTS quotations_tenant_status_valid_idx
+  ON public.quotations (tenant_id, status, valid_until ASC);
+CREATE INDEX IF NOT EXISTS quotations_branch_id_idx
+  ON public.quotations (branch_id);
+CREATE INDEX IF NOT EXISTS quotations_customer_id_idx
+  ON public.quotations (customer_id) WHERE customer_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS quotations_converted_order_id_idx
+  ON public.quotations (converted_order_id) WHERE converted_order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS quotations_converted_pre_order_id_idx
+  ON public.quotations (converted_pre_order_id) WHERE converted_pre_order_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.delivery_routes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  route_number text NOT NULL,
+  route_date date NOT NULL DEFAULT current_date,
+  driver_name text NOT NULL DEFAULT '',
+  driver_phone text NOT NULL DEFAULT '',
+  vehicle_plate text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'out_for_delivery', 'completed', 'cancelled')),
+  stops jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total_loaded_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_loaded_value >= 0),
+  total_delivered_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_delivered_value >= 0),
+  total_returned_value numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_returned_value >= 0),
+  total_cash_collected numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_cash_collected >= 0),
+  total_transfer_collected numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_transfer_collected >= 0),
+  total_credit_delivered numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_credit_delivered >= 0),
+  driver_settled boolean NOT NULL DEFAULT false,
+  driver_settled_at timestamptz,
+  notes text NOT NULL DEFAULT '',
+  actor_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS delivery_routes_tenant_branch_date_idx
+  ON public.delivery_routes (tenant_id, branch_id, route_date DESC);
+CREATE INDEX IF NOT EXISTS delivery_routes_tenant_status_date_idx
+  ON public.delivery_routes (tenant_id, status, route_date DESC);
+CREATE INDEX IF NOT EXISTS delivery_routes_branch_id_idx
+  ON public.delivery_routes (branch_id);
 
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1164,6 +1239,8 @@ ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waste_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.production_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pre_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.quotations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.delivery_routes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1580,6 +1657,27 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_row ? 'customer_id' AND nullif(v_row ->> 'customer_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'customer_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.customers WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'CROSS_TENANT_REFERENCE_BLOCKED';
+    END IF;
+  END IF;
+
+  IF v_row ? 'converted_order_id' AND nullif(v_row ->> 'converted_order_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'converted_order_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.orders WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'CROSS_TENANT_REFERENCE_BLOCKED';
+    END IF;
+  END IF;
+
+  IF v_row ? 'converted_pre_order_id' AND nullif(v_row ->> 'converted_pre_order_id', '') IS NOT NULL THEN
+    v_fk := (v_row ->> 'converted_pre_order_id')::uuid;
+    IF NOT EXISTS (SELECT 1 FROM public.pre_orders WHERE id = v_fk AND tenant_id = v_tid) THEN
+      RAISE EXCEPTION 'CROSS_TENANT_REFERENCE_BLOCKED';
+    END IF;
+  END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -1590,7 +1688,7 @@ DECLARE
   fk_tables text[] := ARRAY[
     'products', 'raw_materials', 'product_recipes', 'stock_movements',
     'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses',
-    'production_batches', 'pre_orders', 'feedbacks'
+    'production_batches', 'pre_orders', 'quotations', 'delivery_routes', 'feedbacks'
   ];
 BEGIN
   FOREACH fk_tbl IN ARRAY fk_tables LOOP
@@ -1682,7 +1780,7 @@ DECLARE
     'branches', 'categories', 'products', 'raw_materials', 'inventory_batches', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
-    'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'feedbacks'
+    'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'quotations', 'delivery_routes', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1707,7 +1805,7 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'production_batches' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
-      WHEN tbl = 'pre_orders' THEN
+      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canSell'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'shifts' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
@@ -1738,7 +1836,7 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'production_batches' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
-      WHEN tbl = 'pre_orders' THEN
+      WHEN tbl IN ('pre_orders', 'quotations', 'delivery_routes') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
@@ -3827,6 +3925,8 @@ DECLARE
     'raw_materials',
     'production_batches',
     'pre_orders',
+    'quotations',
+    'delivery_routes',
     'shifts'
   ];
 BEGIN
