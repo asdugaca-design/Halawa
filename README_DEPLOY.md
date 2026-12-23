@@ -11,6 +11,7 @@
    - `supabase/migrations/001_schema_rls_rpc.sql` (يشمل جميع الجداول الأساسية، الفهارس، سياسات RLS، دوال RPC الذرية، التسجيل الذاتي `/signup`، Realtime، حاوية الصور `tenant-assets`، ومصفوفة الباقات `plan_matrix`).
    - `supabase/migrations/002_wholesale_credit_accounts.sql` (أسعار الجملة، البيع بالآجل، حدود الائتمان، وجدول تحصيلات العملاء `customer_payments` مع سياسات RLS وتحديث `process_pos_sale`).
    - `supabase/migrations/003_expenses_cost_type.sql` (تصنيف المصروفات `ثابت / متغير` لحساب نقطة التعادل اليومية والشهرية وقائمة الأرباح والخسائر الشهرية P&L).
+   - `supabase/migrations/004_ai_feature_flag.sql` (ربط صلاحية المساعد الذكي وماسح فواتير المشتريات `aiAssistant` بأعلى باقة `enterprise` مع إمكانية التفعيل لكل عميل عبر `feature_overrides`).
 3. فعّل **Realtime** من Database → Replication للجداول التشغيلية:
    - `orders`, `kds_tickets`, `qr_pending_orders`, `waiter_calls`, `public_order_status`, `table_tabs`
 4. من **Connect** أو **Project Settings → API** انسخ:
@@ -43,15 +44,17 @@
 
 ---
 
-## 2.5) تفعيل المساعد الذكي (Cloudflare Workers AI)
+## 2.5) تفعيل المساعد الذكي وماسح فواتير المشتريات (Cloudflare Workers AI & Vision OCR)
 
-يتضمن المشروع دالة Pages Function جاهزة على المسار `/api/ai` (`functions/api/ai.ts`) مرتبطة بالمساعد الذكي داخل لوحة التحكم (**✨ مساعد AI**):
+يتضمن المشروع دالتين جاهزتين على Cloudflare Pages Functions تستخدمان نفس الربط `AI`:
+- `/api/ai` (`functions/api/ai.ts`) للمساعد الذكي داخل لوحة التحكم (**✨ مساعد AI**).
+- `/api/ai-ocr` (`functions/api/ai-ocr.ts`) لمسح صور فواتير المشتريات تلقائياً باستخدام نماذج الرؤية (`@cf/google/gemma-4-26b-a4b-it` مع بديل `@cf/meta/llama-4-scout-17b-16e-instruct`).
 
 1. من **Cloudflare Dashboard → Workers & Pages → مشروع halawa → Settings → Bindings**.
 2. اضغط **Add** واختر **Workers AI**.
 3. اجعل اسم المتغير (**Variable name**) هو `AI` بالضبط ثم احفظ.
-4. *(اختياري)* لتغيير النموذج الافتراضي (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) يمكنك إضافة متغير `AI_MODEL` في **Variables and Secrets**.
-5. أعد النشر من تبويب **Deployments** لتفعيل الربط فوراً.
+4. *(اختياري)* لتغيير النماذج الافتراضية يمكنك إضافة `AI_MODEL` أو `AI_OCR_MODEL` في **Variables and Secrets**.
+5. أعد النشر من تبويب **Deployments** لتفعيل الربط فوراً. *(الميزة مفعلة افتراضياً لأعلى باقة `Enterprise` ويمكن تفعيلها/إخفاؤها لأي منشأة من لوحة مالك النظام عبر `feature_overrides`.)*
 
 ---
 

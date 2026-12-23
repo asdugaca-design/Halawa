@@ -3592,10 +3592,10 @@ END $$;
 -- Seed default plan_matrix rows
 INSERT INTO public.plan_matrix (plan_id, monthly_price, max_staff, max_branches, max_products, features)
 VALUES
-  ('free', 0, 2, 1, 15, '{"qrMenu":true,"menuDesigner":false,"kdsPager":false,"inventoryBom":false,"purchases":false,"expenses":true,"shiftsReturns":true,"couponsLoyalty":false,"walletPass":false,"feedbacks":false,"cloudZatca":false,"escPos":false}'::jsonb),
-  ('basic', 149, 5, 2, 60, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":false,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":false,"walletPass":false,"feedbacks":true,"cloudZatca":false,"escPos":false}'::jsonb),
-  ('pro', 299, 15, 5, 300, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":true,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":true,"walletPass":true,"feedbacks":true,"cloudZatca":true,"escPos":true}'::jsonb),
-  ('enterprise', 599, 100, 50, 9999, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":true,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":true,"walletPass":true,"feedbacks":true,"cloudZatca":true,"escPos":true}'::jsonb)
+  ('free', 0, 2, 1, 15, '{"qrMenu":true,"menuDesigner":false,"kdsPager":false,"inventoryBom":false,"purchases":false,"expenses":true,"shiftsReturns":true,"couponsLoyalty":false,"walletPass":false,"feedbacks":false,"cloudZatca":false,"escPos":false,"aiAssistant":false}'::jsonb),
+  ('basic', 149, 5, 2, 60, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":false,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":false,"walletPass":false,"feedbacks":true,"cloudZatca":false,"escPos":false,"aiAssistant":false}'::jsonb),
+  ('pro', 299, 15, 5, 300, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":true,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":true,"walletPass":true,"feedbacks":true,"cloudZatca":true,"escPos":true,"aiAssistant":false}'::jsonb),
+  ('enterprise', 599, 100, 50, 9999, '{"qrMenu":true,"menuDesigner":true,"kdsPager":true,"inventoryBom":true,"purchases":true,"expenses":true,"shiftsReturns":true,"couponsLoyalty":true,"walletPass":true,"feedbacks":true,"cloudZatca":true,"escPos":true,"aiAssistant":true}'::jsonb)
 ON CONFLICT (plan_id) DO NOTHING;
 
 -- ============================================================================

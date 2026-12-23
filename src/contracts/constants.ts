@@ -63,7 +63,8 @@ export type FeatureKey =
   | 'walletPass'
   | 'feedbacks'
   | 'cloudZatca'
-  | 'escPos';
+  | 'escPos'
+  | 'aiAssistant';
 
 export interface FeatureCatalogItem {
   key: FeatureKey;
@@ -85,6 +86,7 @@ export const SAAS_FEATURE_CATALOG: readonly FeatureCatalogItem[] = [
   { key: 'feedbacks', icon: '⭐', name: 'تقييمات وملاحظات الزبائن (CSAT)', minPlan: 'basic' },
   { key: 'cloudZatca', icon: '☁️', name: 'المزامنة السحابية (Supabase) و ZATCA Phase 2', minPlan: 'pro' },
   { key: 'escPos', icon: '🖨️', name: 'الطباعة الحرارية المباشرة (ESC/POS)', minPlan: 'pro' },
+  { key: 'aiAssistant', icon: '✨', name: 'المساعد الذكي وماسح الفواتير (AI & OCR)', minPlan: 'enterprise' },
 ] as const;
 
 export interface PlanDefinition {
@@ -116,6 +118,7 @@ export const DEFAULT_PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
       feedbacks: false,
       cloudZatca: false,
       escPos: false,
+      aiAssistant: false,
     },
   },
   basic: {
@@ -137,6 +140,7 @@ export const DEFAULT_PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
       feedbacks: true,
       cloudZatca: false,
       escPos: false,
+      aiAssistant: false,
     },
   },
   pro: {
@@ -158,6 +162,7 @@ export const DEFAULT_PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
       feedbacks: true,
       cloudZatca: true,
       escPos: true,
+      aiAssistant: false,
     },
   },
   enterprise: {
@@ -179,6 +184,7 @@ export const DEFAULT_PLAN_MATRIX: Record<PlanId, PlanDefinition> = {
       feedbacks: true,
       cloudZatca: true,
       escPos: true,
+      aiAssistant: true,
     },
   },
 };

@@ -776,21 +776,37 @@ export function AppLayout() {
                 </button>
               )}
 
-              {activeTenant && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAiAssistantMounted(true);
-                    setAiAssistantOpen(true);
-                  }}
-                  aria-label="المساعد الذكي حلويات AI"
-                  title="المساعد الذكي (Cloudflare AI)"
-                  className="btn h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs font-extrabold bg-forest-soft text-forest border border-forest/25 hover:bg-forest hover:text-white shrink-0 transition-colors"
-                >
-                  <span>✨</span>
-                  <span className="hidden md:inline text-[11px]">مساعد AI</span>
-                </button>
-              )}
+              {activeTenant && (() => {
+                const hasAiAccess =
+                  isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'aiAssistant');
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasAiAccess) {
+                        openFeatureLockedModal('aiAssistant');
+                        return;
+                      }
+                      setAiAssistantMounted(true);
+                      setAiAssistantOpen(true);
+                    }}
+                    aria-label="المساعد الذكي حلويات AI"
+                    title={
+                      hasAiAccess
+                        ? 'المساعد الذكي (Cloudflare AI)'
+                        : 'المساعد الذكي وماسح الفواتير (متاح في باقة المؤسسات Enterprise)'
+                    }
+                    className={`btn h-8 w-8 px-0 sm:h-9 sm:w-auto sm:px-2.5 rounded-xl text-xs font-extrabold border shrink-0 transition-colors ${
+                      hasAiAccess
+                        ? 'bg-forest-soft text-forest border-forest/25 hover:bg-forest hover:text-white'
+                        : 'bg-stoneBg text-gray-500 border-gray-200 hover:border-amber-400 hover:text-amber-800'
+                    }`}
+                  >
+                    <span>{hasAiAccess ? '✨' : '🔒'}</span>
+                    <span className="hidden md:inline text-[11px]">مساعد AI</span>
+                  </button>
+                );
+              })()}
 
               {activeTenant && (
                 <button

@@ -450,6 +450,31 @@ export function getAvailableAiTools(ctx: AiExecutionContext): AiToolDefinition[]
     });
   }
 
+  if (
+    canStaffAccessSection('invoices', ctx.isSuperAdmin, ctx.staff) ||
+    canViewReports(ctx) ||
+    hasStaffPermission(ctx.staff, 'canSellCredit')
+  ) {
+    tools.push({
+      name: 'get_credit_receivables',
+      description:
+        'عرض ملخص ذمم عملاء الجملة والآجل: إجمالي المستحق، المبالغ المتأخرة عن السداد، العملاء الذين تجاوزوا حد الائتمان، وقائمة أعلى المدينين.',
+      parameters: {
+        type: 'object',
+        properties: {
+          only_overdue: {
+            type: 'boolean',
+            description: 'عرض العملاء الذين لديهم فواتير متأخرة السداد فقط',
+          },
+          query: {
+            type: 'string',
+            description: 'بحث باسم عميل أو رقم جوال معين (اختياري)',
+          },
+        },
+      },
+    });
+  }
+
   if (canViewReports(ctx)) {
     tools.push({
       name: 'get_break_even_report',
@@ -1796,6 +1821,82 @@ export async function executeAiToolCall(
           grand_total: totals.grandTotal,
           payment_method: paymentMethod,
           warnings,
+        },
+      };
+    }
+
+    case 'get_credit_receivables': {
+      if (
+        !canStaffAccessSection('invoices', ctx.isSuperAdmin, ctx.staff) &&
+        !canViewReports(ctx) &&
+        !hasStaffPermission(ctx.staff, 'canSellCredit')
+      ) {
+        return {
+          toolName: call.name,
+          resultForModel: { ok: false, error: 'ليس لديك صلاحية الاطلاع على ذمم عملاء الآجل.' },
+        };
+      }
+      const onlyOverdue = Boolean(args.only_overdue);
+      const q = normalizeArabicSearch(String(args.query || ''));
+      const phoneQ = normalizePhoneKey(String(args.query || ''));
+      const todayIso = toLocalDateIso();
+
+      const [customers, allOrders, allReturns, allPayments] = await Promise.all([
+        db.customers.where('tenant_id').equals(tenant.id).toArray(),
+        db.orders.where('tenant_id').equals(tenant.id).toArray(),
+        db.credit_notes.where('tenant_id').equals(tenant.id).toArray(),
+        db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+      ]);
+
+      let totalReceivables = 0;
+      let totalOverdue = 0;
+      let totalCollected = 0;
+      const rows = customers
+        .map((c) => {
+          const summary = computeCustomerBalanceSummary({
+            customer: c,
+            orders: allOrders,
+            creditNotes: allReturns,
+            payments: allPayments,
+            decimals: dec,
+            todayIso,
+          });
+          totalReceivables = roundMoney(totalReceivables + summary.currentBalance, dec);
+          totalOverdue = roundMoney(totalOverdue + summary.overdueAmount, dec);
+          totalCollected = roundMoney(totalCollected + summary.totalCollected, dec);
+          return { c, summary };
+        })
+        .filter(({ c, summary }) => {
+          if (summary.currentBalance <= 0 && !c.credit_enabled) return false;
+          if (onlyOverdue && summary.overdueAmount <= 0) return false;
+          if (!q) return true;
+          return (
+            normalizeArabicSearch(c.name).includes(q) ||
+            (phoneQ && normalizePhoneKey(c.phone).includes(phoneQ))
+          );
+        })
+        .sort((a, b) => b.summary.currentBalance - a.summary.currentBalance);
+
+      return {
+        toolName: call.name,
+        resultForModel: {
+          ok: true,
+          currency: tenant.currency_symbol,
+          total_receivables: totalReceivables,
+          total_overdue: totalOverdue,
+          total_collected: totalCollected,
+          debtors_count: rows.filter((r) => r.summary.currentBalance > 0).length,
+          overdue_customers_count: rows.filter((r) => r.summary.overdueAmount > 0).length,
+          customers: rows.slice(0, 20).map(({ c, summary }) => ({
+            name: c.name,
+            phone: c.phone,
+            customer_type: c.customer_type || 'retail',
+            current_balance: summary.currentBalance,
+            overdue_amount: summary.overdueAmount,
+            overdue_invoices: summary.overdueInvoicesCount,
+            credit_limit: summary.creditLimit,
+            status: summary.status,
+          })),
         },
       };
     }

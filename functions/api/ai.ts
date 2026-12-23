@@ -69,6 +69,8 @@ const DEFAULT_FALLBACK_MODEL = '@cf/zai-org/glm-4.7-flash';
 
 const ALLOWED_TOOL_NAMES = new Set<string>([
   'get_sales_summary',
+  'get_break_even_report',
+  'get_credit_receivables',
   'generate_account_statement',
   'get_invoices',
   'get_inventory_status',
@@ -164,6 +166,8 @@ function buildSystemPrompt(ctx: AppContextSnapshot): string {
     `   - لطاولة مفتوحة -> استدعِ generate_account_statement بنوع table.`,
     `   - كشف حساب عام أو مالي للمحل/لفترة -> استدعِ generate_account_statement بنوع financial.`,
     `5. عند السؤال عن المبيعات أو الأرباح أو المصروفات أو أكثر الأصناف مبيعاً -> استدعِ get_sales_summary.`,
+    `   - وعند السؤال عن نقطة التعادل اليومية/الشهرية أو قائمة الأرباح والخسائر الشهرية (P&L) -> استدعِ get_break_even_report.`,
+    `   - وعند السؤال عن ذمم العملاء الآجل أو المتأخرات أو المحلات التي عليها رصيد -> استدعِ get_credit_receivables.`,
     `6. عند السؤال عن المخزون أو النواقص -> استدعِ get_inventory_status. وعن الوردية أو النقد في الدرج -> استدعِ get_shift_status.`,
     `7. عند طلب تسجيل مصروف -> استدعِ record_expense. وعند طلب فتح وردية -> استدعِ open_shift. وعند طلب إيقاف/تفعيل صنف -> استدعِ toggle_product_availability.`,
     `8. إذا أشارت نتيجة الأداة إلى أن الإجراء جاهز للتأكيد (pending_confirmation)، اشرح التفاصيل بإيجاز واطلب من المستخدم الضغط على زر التأكيد الظاهر أسفل الرسالة.`,

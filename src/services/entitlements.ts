@@ -98,8 +98,12 @@ export function resolveTenantFeatures(
   planMatrix: Record<PlanId, PlanDefinition> = DEFAULT_PLAN_MATRIX
 ): Record<FeatureKey, boolean> {
   const planKey: PlanId = tenant?.plan_id || 'free';
-  const def = planMatrix[planKey] || planMatrix.free || DEFAULT_PLAN_MATRIX.free;
-  const resolved: Record<FeatureKey, boolean> = { ...def.features };
+  const baseDefault = DEFAULT_PLAN_MATRIX[planKey] || DEFAULT_PLAN_MATRIX.free;
+  const def = planMatrix[planKey] || planMatrix.free || baseDefault;
+  const resolved: Record<FeatureKey, boolean> = {
+    ...baseDefault.features,
+    ...def.features,
+  };
   if (tenant?.feature_overrides) {
     for (const [k, v] of Object.entries(tenant.feature_overrides)) {
       if (typeof v === 'boolean') {

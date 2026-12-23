@@ -13,10 +13,15 @@ import {
   getCurrencyInfo,
   roundMoney,
 } from '../../services/mathEngine';
+import {
+  evaluatePurchaseItemPriceAlert,
+  type EnrichedOcrInvoice,
+} from '../../services/purchaseOcr';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
+import { PurchaseOcrModal } from './PurchaseOcrModal';
 
 const PURCHASE_CATEGORIES = [
   'مواد خام ومكونات',
@@ -38,6 +43,7 @@ export function PurchasesPage() {
   const activeStaff = useAuthStore((s) => s.activeStaff);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const openFeatureLockedModal = useAuthStore((s) => s.openFeatureLockedModal);
 
   const rawMaterials = useCatalogStore((s) => s.rawMaterials);
   const products = useCatalogStore((s) => s.products);
@@ -70,8 +76,9 @@ export function PurchasesPage() {
   const [savingPurchase, setSavingPurchase] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
 
-  // Purchase Modal
+  // Purchase Modal & OCR Modal
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [ocrModalOpen, setOcrModalOpen] = useState(false);
   const [pDate, setPDate] = useState(todayIso);
   const [pSupplierId, setPSupplierId] = useState('');
   const [pCategory, setPCategory] = useState(PURCHASE_CATEGORIES[0]);
@@ -106,6 +113,7 @@ export function PurchasesPage() {
     setSearchInput('');
     setDebouncedQuery('');
     setPurchaseModalOpen(false);
+    setOcrModalOpen(false);
     setSupModalOpen(false);
     setEditingSup(null);
     setPayingPurchase(null);
@@ -139,6 +147,8 @@ export function PurchasesPage() {
 
   const hasBomFeature =
     isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'inventoryBom');
+  const hasAiFeature =
+    isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'aiAssistant');
   const canManageCatalog = isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog');
   const expectedCatalogKey = activeTenant
     ? `${activeTenant.id}:${activeBranch?.id ?? 'all'}`
@@ -241,6 +251,47 @@ export function PurchasesPage() {
   const currInfo = getCurrencyInfo(activeTenant.currency_code);
   const fmt = (v: number) =>
     formatMoney(v, activeTenant.currency_code, activeTenant.currency_symbol);
+
+  const handleOpenOcrModal = () => {
+    if (!hasAiFeature) {
+      openFeatureLockedModal('aiAssistant');
+      return;
+    }
+    setOcrModalOpen(true);
+  };
+
+  const handleApplyOcrInvoice = (ocr: EnrichedOcrInvoice) => {
+    setPDate(ocr.purchase_date || todayIso);
+    setPSupplierId(ocr.matched_supplier_id || '');
+    setPCategory(PURCHASE_CATEGORIES[0]);
+    setPVatMode(ocr.vat_mode);
+    setPVatRate(String(ocr.vat_mode === 'none' ? 0 : ocr.vat_rate || currInfo.defaultVat || 15));
+    setPPaidAmt('');
+    setPPayMethod('transfer');
+    const noteParts = [
+      ocr.invoice_number ? `فاتورة مورد #${ocr.invoice_number}` : '',
+      !ocr.matched_supplier_id && ocr.supplier_name ? `المورد: ${ocr.supplier_name}` : '',
+      ocr.notes || '',
+    ].filter(Boolean);
+    setPNotes(noteParts.join(' • ') || 'مستخرجة بماسح OCR الذكي');
+    setPItems(
+      ocr.items.map((it) => ({
+        _rowKey: generateUuidV4(),
+        name: it.name,
+        unit: it.unit || 'حبة',
+        qty: it.qty,
+        qty_input: String(it.qty),
+        unit_cost: it.unit_cost,
+        unit_cost_input: String(it.unit_cost),
+        line_total: roundMoney(it.qty * it.unit_cost, dec),
+        linked_material_id: hasBomFeature ? it.matched_material_id : null,
+        linked_product_id: null,
+        update_product_cost: false,
+      }))
+    );
+    setPurchaseModalOpen(true);
+    showToast(`✨ تم تعبئة ${ocr.items.length} بند من الفاتورة — راجعها واضغط اعتماد`, 'forest');
+  };
 
   const openNewPurchaseModal = () => {
     const firstMat = hasBomFeature ? rawMaterials[0] : undefined;
@@ -462,6 +513,18 @@ export function PurchasesPage() {
           </button>
           <button type="button" onClick={() => openSupModal(null)} className="btn btn-secondary btn-md">
             🤝 + مورد جديد
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenOcrModal}
+            className={`btn btn-md ${hasAiFeature ? 'btn-accent' : 'btn-secondary'}`}
+            title={
+              hasAiFeature
+                ? 'صوّر فاتورة المشتريات لاستخراج البنود تلقائياً بالذكاء الاصطناعي'
+                : 'ماسح الفواتير الذكي متاح في باقة المؤسسات (Enterprise)'
+            }
+          >
+            {hasAiFeature ? '📷 مسح فاتورة (OCR)' : '🔒 مسح فاتورة (AI)'}
           </button>
           <button type="button" onClick={openNewPurchaseModal} className="btn btn-primary btn-md">
             ➕ فاتورة مشتريات جديدة
@@ -868,36 +931,60 @@ export function PurchasesPage() {
           </div>
 
           <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-extrabold text-gray-800">بنود الفاتورة وربط المخزون:</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setPItems((prev) => [
-                    ...prev,
-                    {
-                      _rowKey: generateUuidV4(),
-                      name: '',
-                      unit: 'كجم',
-                      qty: 1,
-                      qty_input: '1',
-                      unit_cost: 0,
-                      unit_cost_input: '',
-                      line_total: 0,
-                      linked_material_id: null,
-                      linked_product_id: null,
-                      update_product_cost: false,
-                    },
-                  ])
-                }
-                className="btn btn-soft btn-sm"
-              >
-                + بند جديد
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleOpenOcrModal}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {hasAiFeature ? '📷 مسح صورة فاتورة' : '🔒 مسح AI'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPItems((prev) => [
+                      ...prev,
+                      {
+                        _rowKey: generateUuidV4(),
+                        name: '',
+                        unit: 'كجم',
+                        qty: 1,
+                        qty_input: '1',
+                        unit_cost: 0,
+                        unit_cost_input: '',
+                        line_total: 0,
+                        linked_material_id: null,
+                        linked_product_id: null,
+                        update_product_cost: false,
+                      },
+                    ])
+                  }
+                  className="btn btn-soft btn-sm"
+                >
+                  + بند جديد
+                </button>
+              </div>
             </div>
 
-            {pItems.map((it) => (
-              <div key={it._rowKey} className="bg-white rounded-xl p-2 border border-gray-200 space-y-1.5">
+            {pItems.map((it) => {
+              const priceAlert = evaluatePurchaseItemPriceAlert({
+                name: it.name,
+                unit: it.unit,
+                unitCost: it.unit_cost,
+                linkedMaterialId: it.linked_material_id,
+                purchases,
+                rawMaterials,
+                decimals: dec,
+              });
+              return (
+              <div
+                key={it._rowKey}
+                className={`bg-white rounded-xl p-2 border space-y-1.5 ${
+                  priceAlert.status === 'increase' ? 'border-rose-300 bg-rose-50/30' : 'border-gray-200'
+                }`}
+              >
                 <div className="grid grid-cols-12 gap-1.5 items-center">
                   <input
                     type="text"
@@ -1031,8 +1118,25 @@ export function PurchasesPage() {
                     )}
                   </div>
                 )}
+
+                {priceAlert.status === 'increase' && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-2 py-1 text-[10px] font-extrabold text-rose-800 flex flex-wrap items-center justify-between gap-1">
+                    <span>
+                      ⚠️ تنبيه ارتفاع سعر (+{priceAlert.changePct}%): السعر السابق كان{' '}
+                      {fmt(priceAlert.previousUnitCost || 0)}
+                      {priceAlert.previousDate ? ` (${priceAlert.previousDate})` : ''}
+                    </span>
+                    <span>الزيادة: +{fmt(priceAlert.diffAmount)}</span>
+                  </div>
+                )}
+                {priceAlert.status === 'decrease' && (
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 text-[10px] font-extrabold text-emerald-800">
+                    ✅ انخفض السعر ({priceAlert.changePct}%) مقارنة بآخر شراء ({fmt(priceAlert.previousUnitCost || 0)})
+                  </div>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1101,6 +1205,18 @@ export function PurchasesPage() {
           </div>
         </form>
       </Modal>
+
+      {/* AI Vision Purchase Invoice OCR Scanner Modal */}
+      <PurchaseOcrModal
+        open={ocrModalOpen}
+        onClose={() => setOcrModalOpen(false)}
+        tenant={activeTenant}
+        rawMaterials={rawMaterials}
+        suppliers={suppliers}
+        purchases={purchases}
+        hasBomFeature={hasBomFeature}
+        onApplyInvoice={handleApplyOcrInvoice}
+      />
 
       {/* Supplier Modal */}
       <Modal
