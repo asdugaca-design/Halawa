@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>نُظم POS — تشغيل النظام (Online / Offline)</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: radial-gradient(circle at 15% 15%, #1d4d3a 0%, #0d241b 55%, #071510 100%);
+        color: #f8fafc;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+      }
+      .shell {
+        width: 100%;
+        max-width: 780px;
+        background: #ffffff;
+        color: #111827;
+        border-radius: 26px;
+        padding: 28px;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+      }
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid #e5e7eb;
+        padding-bottom: 16px;
+        margin-bottom: 20px;
+      }
+      .brand { display: flex; align-items: center; gap: 12px; }
+      .logo {
+        width: 52px; height: 52px; border-radius: 16px;
+        background: linear-gradient(135deg, #1e4d3b, #143629);
+        color: #fff; font-size: 26px;
+        display: flex; align-items: center; justify-content: center;
+      }
+      h1 { margin: 0; font-size: 20px; color: #1e4d3b; }
+      .sub { margin: 3px 0 0; font-size: 12px; color: #4b5563; }
+      .ver {
+        padding: 5px 12px; border-radius: 999px; background: #ecfdf5;
+        color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 800;
+      }
+      .modes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 660px) { .modes { grid-template-columns: 1fr; } }
+      .mode-card {
+        border: 2px solid #e5e7eb;
+        border-radius: 20px;
+        padding: 18px;
+        background: #f9fafb;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .mode-card.offline {
+        border-color: #1e4d3b;
+        background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+      }
+      .mode-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #111827; margin: 0; }
+      .mode-desc { margin: 6px 0 0; font-size: 12px; line-height: 1.7; color: #4b5563; }
+      .status-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 5px 10px; border-radius: 10px; font-size: 11px; font-weight: 800;
+      }
+      .pill-ok { background: #dcfce7; color: #166534; }
+      .pill-warn { background: #fef3c7; color: #92400e; }
+      .pill-err { background: #fee2e2; color: #991b1b; }
+      .btn {
+        width: 100%; height: 44px; border: 0; border-radius: 13px;
+        font-size: 14px; font-weight: 800; cursor: pointer; font-family: inherit;
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      }
+      .btn-primary { background: #1e4d3b; color: #fff; }
+      .btn-primary:hover { background: #26634b; }
+      .btn-secondary { background: #111827; color: #fff; }
+      .btn-secondary:hover { background: #1f2937; }
+      .btn-amber { background: #d97706; color: #fff; }
+      .btn-amber:hover { background: #b45309; }
+      .btn-soft { background: #e5e7eb; color: #111827; height: 36px; font-size: 12px; width: auto; padding: 0 12px; }
+      .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+      .panel {
+        margin-top: 18px;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 18px;
+        padding: 18px;
+        background: #f8fafc;
+        display: none;
+      }
+      .panel.show { display: block; }
+      .uid-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        background: #0f291f; color: #fde68a; border-radius: 14px; padding: 12px 14px;
+        margin: 10px 0 14px;
+      }
+      .uid-code {
+        font-family: Consolas, 'Courier New', monospace;
+        font-size: 18px; font-weight: 800; letter-spacing: 1.5px; direction: ltr;
+      }
+      label { display: block; font-size: 12px; font-weight: 800; color: #374151; margin-bottom: 6px; }
+      textarea {
+        width: 100%; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 10px 12px;
+        font-family: Consolas, 'Courier New', monospace; font-size: 12px; direction: ltr;
+        text-align: left; resize: vertical; background: #fff; color: #111827;
+      }
+      textarea:focus { outline: none; border-color: #1e4d3b; }
+      .msg {
+        margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+        font-size: 12px; font-weight: 700; display: none;
+      }
+      .msg.show { display: block; }
+      .msg.err { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+      .msg.ok { background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
+      .banner-notice {
+        margin-bottom: 14px; padding: 10px 14px; border-radius: 14px;
+        background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b;
+        font-size: 12px; font-weight: 700; display: none;
+      }
+      .banner-notice.show { display: block; }
+      .footer-note {
+        margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center;
+        justify-content: space-between; gap: 8px; font-size: 11px; color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="top">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">🌿</div>
+          <div>
+            <h1>نُظم POS — بوابة التشغيل الموحّدة</h1>
+            <p class="sub">ملف واحد يعمل سحابياً (Online SaaS) أو محلياً بالكامل بدون إنترنت (Offline LAN + QR Menu)</p>
+          </div>
+        </div>
+        <span class="ver" id="integrity-badge">🛡️ الحماية المدمجة نشطة</span>
+      </div>
+
+      <div id="top-notice" class="banner-notice"></div>
+
+      <div class="modes">
+        <section class="mode-card offline">
+          <div>
+            <h2 class="mode-title">🖥️ استدعاء النظام Offline (بدون إنترنت)</h2>
+            <p class="mode-desc">
+              يعمل محلياً 100% داخل المطعم مع خادم شبكة داخلي لربط <strong>باركود الطاولات (QR Menu)</strong>
+              على راوتر المطعم وإيصال الطلبات فوراً إلى شاشة الكاشير والمطبخ.
+            </p>
+            <div style="margin-top:10px">
+              <span id="lic-pill" class="status-pill pill-warn">⏳ جاري فحص ترخيص الجهاز...</span>
+            </div>
+          </div>
+          <div style="display:grid;gap:8px">
+            <button id="btn-offline" type="button" class="btn btn-primary">
+              🚀 تشغيل النظام Offline الآن
+            </button>
+            <button id="btn-show-activate" type="button" class="btn btn-soft" style="width:100%">
+              🔑 عرض كود الجهاز (UID) / إدخال كود التفعيل
+            </button>
+          </div>
+        </section>
+
+        <section class="mode-card">
+          <div>
+            <h2 class="mode-title">☁️ الوضع السحابي (Online SaaS)</h2>
+            <p class="mode-desc">
+              يتصل مباشرة بحسابك السحابي على <strong>pos-coffe.pages.dev</strong> مع المزامنة الفورية
+              بين الفروع والمتابعة عن بُعد وباركود الإنترنت العام.
+            </p>
+            <div style="margin-top:10px">
+              <span class="status-pill pill-ok">🌐 متاح عند توفر الإنترنت</span>
+            </div>
+          </div>
+          <button id="btn-online" type="button" class="btn btn-secondary">
+            ☁️ فتح الوضع السحابي (Online)
+          </button>
+        </section>
+      </div>
+
+      <section id="activate-panel" class="panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:14px;color:#1e4d3b">🔐 تفعيل الوضع الأوفلاين ببصمة الجهاز (UID)</strong>
+          <span style="font-size:11px;color:#6b7280">أرسل كود الجهاز أدناه لمزوّد النظام للحصول على كود التفعيل</span>
+        </div>
+
+        <div class="uid-row">
+          <div>
+            <div style="font-size:10px;color:#a7f3d0;margin-bottom:2px">كود هذا الجهاز (Device UID):</div>
+            <div id="uid-text" class="uid-code">NZM-....-....-....</div>
+          </div>
+          <button id="btn-copy-uid" type="button" class="btn btn-amber" style="width:auto;height:36px;padding:0 14px;font-size:12px">
+            📋 نسخ كود الجهاز
+          </button>
+        </div>
+
+        <label for="key-input">كود التفعيل (Activation Key — يبدأ بـ NZM1-):</label>
+        <textarea id="key-input" rows="3" placeholder="NZM1-..."></textarea>
+
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button id="btn-activate-submit" type="button" class="btn btn-primary" style="flex:1">
+            ✅ تفعيل والدخول للوضع الأوفلاين
+          </button>
+        </div>
+        <div id="activate-msg" class="msg"></div>
+      </section>
+
+      <div class="footer-note">
+        <span id="lan-info-line">📡 الشبكة المحلية: جاري الفحص...</span>
+        <span>تستطيع التبديل بين Online و Offline في أي وقت من قائمة التطبيق العلوية (Alt)</span>
+      </div>
+    </main>
+
+    <script>
+      const api = window.nuzumDesktop;
+      const topNotice = document.getElementById('top-notice');
+      const licPill = document.getElementById('lic-pill');
+      const uidText = document.getElementById('uid-text');
+      const activatePanel = document.getElementById('activate-panel');
+      const activateMsg = document.getElementById('activate-msg');
+      const keyInput = document.getElementById('key-input');
+      const btnOffline = document.getElementById('btn-offline');
+      const btnOnline = document.getElementById('btn-online');
+      const lanInfoLine = document.getElementById('lan-info-line');
+
+      let currentInfo = null;
+
+      function showActivateMsg(text, ok) {
+        activateMsg.textContent = text;
+        activateMsg.className = 'msg show ' + (ok ? 'ok' : 'err');
+      }
+
+      async function refreshState() {
+        if (!api || typeof api.getLauncherState !== 'function') return;
+        const st = await api.getLauncherState();
+        currentInfo = st;
+        uidText.textContent = st.deviceUid || 'غير متاح';
+
+        if (st.lanPreviewUrl) {
+          lanInfoLine.textContent = '📡 عنوان راوتر المطعم المتوقع: ' + st.lanPreviewUrl;
+        } else {
+          lanInfoLine.textContent = '📡 الشبكة المحلية جاهزة بمجرد الاتصال بالراوتر';
+        }
+
+        if (st.notice) {
+          topNotice.textContent = st.notice;
+          topNotice.classList.add('show');
+        } else {
+          topNotice.classList.remove('show');
+        }
+
+        if (!st.bundleIntegrityOk) {
+          document.getElementById('integrity-badge').textContent = '⛔ خلل في سلامة الملفات';
+          document.getElementById('integrity-badge').style.background = '#fee2e2';
+          document.getElementById('integrity-badge').style.color = '#991b1b';
+          licPill.className = 'status-pill pill-err';
+          licPill.textContent = '⛔ ملفات النظام تالفة أو معدّلة — أعد التثبيت';
+          btnOffline.disabled = true;
+          return;
+        }
+
+        const lic = st.license || {};
+        if (lic.ok) {
+          licPill.className = 'status-pill pill-ok';
+          licPill.textContent =
+            '✅ مفعّل (' +
+            (lic.plan || 'pro').toUpperCase() +
+            ') • متبقي ' +
+            lic.daysRemaining +
+            ' يوم (حتى ' +
+            String(lic.expiresAtIso || '').slice(0, 10) +
+            ')';
+          btnOffline.textContent = '🚀 تشغيل النظام Offline الآن';
+        } else if (lic.reason === 'CLOCK_TAMPERED' || lic.reason === 'CLOCK_BEFORE_ISSUE') {
+          licPill.className = 'status-pill pill-err';
+          licPill.textContent = '⏰ تم اكتشاف تلاعب بساعة النظام';
+          activatePanel.classList.add('show');
+          showActivateMsg('⚠️ ' + (lic.message || 'اضبط تاريخ ووقت Windows الصحيح أولاً'), false);
+        } else if (lic.reason === 'EXPIRED') {
+          licPill.className = 'status-pill pill-err';
+          licPill.textContent = '⛔ انتهت صلاحية الترخيص — يلزم التجديد';
+          activatePanel.classList.add('show');
+          showActivateMsg('⛔ ' + (lic.message || 'انتهى الترخيص'), false);
+        } else {
+          licPill.className = 'status-pill pill-warn';
+          licPill.textContent = '🔒 غير مفعّل — يتطلب كود تفعيل للجهاز';
+        }
+      }
+
+      document.getElementById('btn-show-activate').addEventListener('click', () => {
+        activatePanel.classList.toggle('show');
+      });
+
+      document.getElementById('btn-copy-uid').addEventListener('click', async () => {
+        const uid = uidText.textContent.trim();
+        if (!uid) return;
+        try {
+          await navigator.clipboard.writeText(uid);
+          showActivateMsg('📋 تم نسخ كود الجهاز (' + uid + ') — أرسله الآن لتوليد كود التفعيل', true);
+        } catch {
+          showActivateMsg('كود الجهاز: ' + uid, true);
+        }
+      });
+
+      btnOffline.addEventListener('click', async () => {
+        if (!api) return;
+        if (!currentInfo?.license?.ok) {
+          activatePanel.classList.add('show');
+          keyInput.focus();
+          showActivateMsg('🔐 لتشغيل الوضع الأوفلاين، انسخ كود جهازك وأدخل كود التفعيل أولاً.', false);
+          return;
+        }
+        btnOffline.disabled = true;
+        btnOffline.textContent = '⏳ جاري تشغيل الخادم المحلي...';
+        const res = await api.launchOffline();
+        if (!res || !res.ok) {
+          btnOffline.disabled = false;
+          btnOffline.textContent = '🚀 تشغيل النظام Offline الآن';
+          activatePanel.classList.add('show');
+          showActivateMsg('❌ ' + (res?.message || 'تعذر تشغيل الوضع الأوفلاين'), false);
+        }
+      });
+
+      btnOnline.addEventListener('click', async () => {
+        if (!api) return;
+        btnOnline.disabled = true;
+        btnOnline.textContent = '⏳ جاري الاتصال بالسحابة...';
+        await api.launchOnline();
+        btnOnline.disabled = false;
+        btnOnline.textContent = '☁️ فتح الوضع السحابي (Online)';
+      });
+
+      document.getElementById('btn-activate-submit').addEventListener('click', async () => {
+        if (!api) return;
+        const key = keyInput.value.trim();
+        if (!key) {
+          showActivateMsg('⚠️ الصق كود التفعيل أولاً.', false);
+          return;
+        }
+        const btn = document.getElementById('btn-activate-submit');
+        btn.disabled = true;
+        btn.textContent = '⏳ جاري التحقق من التوقيع الرقمي...';
+        const res = await api.activateOffline(key);
+        btn.disabled = false;
+        btn.textContent = '✅ تفعيل والدخول للوضع الأوفلاين';
+        if (!res || !res.ok) {
+          showActivateMsg('❌ ' + (res?.message || 'كود التفعيل غير صالح'), false);
+          await refreshState();
+          return;
+        }
+        showActivateMsg('✅ تم التفعيل بنجاح! جاري تشغيل النظام الأوفلاين...', true);
+        setTimeout(() => {
+          void api.launchOffline();
+        }, 700);
+      });
+
+      void refreshState();
+    </script>
+  </body>
+</html>

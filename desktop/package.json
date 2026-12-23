@@ -1,0 +1,68 @@
+{
+  "name": "nuzum-pos-desktop",
+  "productName": "Nuzum POS",
+  "version": "1.1.0",
+  "description": "نُظم POS SaaS & Offline LAN — تطبيق سطح المكتب الرسمي المحمي لكاشير المطاعم والمقاهي",
+  "main": "protected/main.cjs",
+  "private": true,
+  "author": "Nuzum POS SaaS",
+  "scripts": {
+    "start": "electron main.cjs",
+    "protect": "node scripts/build-protected.cjs",
+    "build:win": "node scripts/build-protected.cjs && electron-builder --win nsis --x64",
+    "build:win:fast": "node scripts/build-protected.cjs --skip-web-build && electron-builder --win nsis --x64",
+    "build:portable": "node scripts/build-protected.cjs && electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "javascript-obfuscator": "^5.12.0"
+  },
+  "build": {
+    "appId": "com.nuzumpos.desktop",
+    "productName": "Nuzum POS",
+    "copyright": "Copyright © 2026 Nuzum POS SaaS",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "protected/**/*"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "Nuzum-POS-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nuzum POS",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

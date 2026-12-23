@@ -1,0 +1,767 @@
+import { create } from 'zustand';
+import type { VatMode } from '../contracts/constants';
+import type {
+  Expense,
+  Product,
+  Purchase,
+  PurchaseItem,
+  PurchasePayment,
+  RawMaterial,
+  StockMovement,
+  Supplier,
+} from '../contracts/types';
+import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
+import { generateUuidV4 } from '../services/crypto';
+import { buildSequentialNumber } from '../services/formatters';
+import { calculateTaxBreakdown, roundMoney } from '../services/mathEngine';
+import { useCatalogStore } from './catalogStore';
+import { useSyncStore } from './syncStore';
+
+interface FinanceState {
+  loading: boolean;
+  loadedKey: string | null;
+  suppliers: Supplier[];
+  purchases: Purchase[];
+  expenses: Expense[];
+
+  loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
+  clearFinance: () => void;
+
+  saveSupplier: (params: {
+    id?: string;
+    tenantId: string;
+    name: string;
+    phone: string;
+    vat_number: string;
+    notes: string;
+  }) => Promise<Supplier>;
+  deleteSupplier: (supplierId: string, tenantId: string) => Promise<{ ok: boolean; error?: string }>;
+
+  savePurchase: (params: {
+    tenantId: string;
+    branchId: string;
+    purchaseDate: string;
+    supplierId: string | null;
+    supplierName: string;
+    category: string;
+    vatMode: VatMode;
+    vatRate: number;
+    items: PurchaseItem[];
+    initialPaidAmount: number;
+    paymentMethod: 'cash' | 'transfer' | 'card';
+    notes: string;
+    actorName: string;
+    decimals?: number;
+  }) => Promise<Purchase>;
+
+  addPurchasePayment: (params: {
+    purchaseId: string;
+    amount: number;
+    method: 'cash' | 'transfer' | 'card';
+    date: string;
+    note: string;
+    decimals?: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
+
+  deletePurchasePayment: (params: {
+    purchaseId: string;
+    paymentId: string;
+    decimals?: number;
+  }) => Promise<void>;
+
+  deletePurchase: (
+    purchaseId: string,
+    tenantId: string,
+    actorName?: string
+  ) => Promise<void>;
+
+  saveExpense: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    title: string;
+    category: string;
+    amount: number;
+    expense_date: string;
+    notes: string;
+    decimals?: number;
+  }) => Promise<Expense>;
+
+  deleteExpense: (expenseId: string, tenantId: string) => Promise<void>;
+}
+
+let financeLoadSeq = 0;
+const deletingPurchaseIds = new Set<string>();
+const paymentMutationLocks = new Set<string>();
+
+const UNIT_ALIAS_MAP: Record<string, { group: 'mass' | 'vol'; toBase: number }> = {
+  'كجم': { group: 'mass', toBase: 1000 },
+  'كيلو': { group: 'mass', toBase: 1000 },
+  'كيلوجرام': { group: 'mass', toBase: 1000 },
+  'kg': { group: 'mass', toBase: 1000 },
+  'جم': { group: 'mass', toBase: 1 },
+  'جرام': { group: 'mass', toBase: 1 },
+  'غرام': { group: 'mass', toBase: 1 },
+  'g': { group: 'mass', toBase: 1 },
+  'gr': { group: 'mass', toBase: 1 },
+  'لتر': { group: 'vol', toBase: 1000 },
+  'l': { group: 'vol', toBase: 1000 },
+  'liter': { group: 'vol', toBase: 1000 },
+  'مل': { group: 'vol', toBase: 1 },
+  'ملل': { group: 'vol', toBase: 1 },
+  'ml': { group: 'vol', toBase: 1 },
+};
+
+export function getPurchaseToMaterialUnitFactor(purchaseUnit: string, materialUnit: string): number {
+  const p = String(purchaseUnit || '').trim().toLowerCase();
+  const m = String(materialUnit || '').trim().toLowerCase();
+  if (!p || !m || p === m) return 1;
+  const pInfo = UNIT_ALIAS_MAP[p];
+  const mInfo = UNIT_ALIAS_MAP[m];
+  if (pInfo && mInfo && pInfo.group === mInfo.group) {
+    return pInfo.toBase / mInfo.toBase;
+  }
+  return 1;
+}
+
+export const useFinanceStore = create<FinanceState>((set, get) => ({
+  loading: false,
+  loadedKey: null,
+  suppliers: [],
+  purchases: [],
+  expenses: [],
+
+  loadFinance: async (tenantId, branchId) => {
+    const seq = ++financeLoadSeq;
+    set({ loading: true });
+    try {
+      const [suppliers, purchases, expenses] = await Promise.all([
+        db.suppliers.where('tenant_id').equals(tenantId).toArray(),
+        db.purchases.where('tenant_id').equals(tenantId).toArray(),
+        db.expenses.where('tenant_id').equals(tenantId).toArray(),
+      ]);
+
+      if (seq !== financeLoadSeq) return;
+
+      suppliers.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      const fPurchases = (branchId ? purchases.filter((p) => p.branch_id === branchId) : purchases)
+        .sort((a, b) => b.purchase_date.localeCompare(a.purchase_date) || b.created_at.localeCompare(a.created_at));
+      const fExpenses = (branchId ? expenses.filter((e) => e.branch_id === branchId) : expenses)
+        .sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+
+      set({
+        loading: false,
+        loadedKey: `${tenantId}:${branchId ?? 'all'}`,
+        suppliers,
+        purchases: fPurchases,
+        expenses: fExpenses,
+      });
+    } catch {
+      if (seq === financeLoadSeq) {
+        set({ loading: false });
+      }
+    }
+  },
+
+  clearFinance: () => {
+    financeLoadSeq += 1;
+    set({ loading: false, loadedKey: null, suppliers: [], purchases: [], expenses: [] });
+  },
+
+  saveSupplier: async ({ id, tenantId, name, phone, vat_number, notes }) => {
+    const existing = id ? get().suppliers.find((s) => s.id === id) : undefined;
+    const record: Supplier = {
+      id: id || generateUuidV4(),
+      tenant_id: tenantId,
+      name: name.trim(),
+      phone: phone.trim(),
+      vat_number: vat_number.trim(),
+      notes: notes.trim(),
+      created_at: existing?.created_at || new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.suppliers,
+      record,
+      tenantId,
+      entityType: 'supplier',
+    });
+
+    set((state) => {
+      const exists = state.suppliers.some((s) => s.id === record.id);
+      const next = exists
+        ? state.suppliers.map((s) => (s.id === record.id ? record : s))
+        : [...state.suppliers, record];
+      next.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      return { suppliers: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  deleteSupplier: async (supplierId, tenantId) => {
+    const linkedPurchases = await db.purchases
+      .where('tenant_id')
+      .equals(tenantId)
+      .filter((p) => p.supplier_id === supplierId)
+      .toArray();
+    const hasUnpaidAp = linkedPurchases.some((p) => (Number(p.remaining_amount) || 0) > 0);
+    if (hasUnpaidAp) {
+      return {
+        ok: false,
+        error: 'لا يمكن حذف مورد لديه فواتير مشتريات بآجل/متبقي غير مسدد',
+      };
+    }
+
+    await deleteWithOutbox({
+      table: db.suppliers,
+      id: supplierId,
+      tenantId,
+      entityType: 'supplier',
+    });
+
+    if (linkedPurchases.length > 0) {
+      const detached = linkedPurchases.map((p) => ({ ...p, supplier_id: null }));
+      await db.purchases.bulkPut(detached);
+    }
+
+    set((state) => ({
+      suppliers: state.suppliers.filter((s) => s.id !== supplierId),
+      purchases: state.purchases.map((p) =>
+        p.supplier_id === supplierId ? { ...p, supplier_id: null } : p
+      ),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return { ok: true };
+  },
+
+  savePurchase: async ({
+    tenantId,
+    branchId,
+    purchaseDate,
+    supplierId,
+    supplierName,
+    category,
+    vatMode,
+    vatRate,
+    items,
+    initialPaidAmount,
+    paymentMethod,
+    notes,
+    actorName,
+    decimals = 2,
+  }) => {
+    const cleanItems = items.map((it) => {
+      const safeQty = Number.isFinite(Number(it.qty)) ? Number(it.qty) : 0.001;
+      const safeCost = Number.isFinite(Number(it.unit_cost)) ? Number(it.unit_cost) : 0;
+      const qty = roundMoney(Math.max(0.001, safeQty), 3);
+      const unitCost = roundMoney(Math.max(0, safeCost), 3);
+      return {
+        ...it,
+        qty,
+        unit_cost: unitCost,
+        line_total: roundMoney(qty * unitCost, decimals),
+      };
+    });
+
+    const safeVatRate =
+      vatMode === 'none'
+        ? 0
+        : roundMoney(
+            Math.max(0, Math.min(100, Number.isFinite(Number(vatRate)) ? Number(vatRate) : 0)),
+            2
+          );
+    const itemsSum = roundMoney(
+      cleanItems.reduce((s, it) => s + it.line_total, 0),
+      decimals
+    );
+    const tax = calculateTaxBreakdown(itemsSum, vatMode, safeVatRate, decimals);
+    if (
+      !Number.isFinite(itemsSum) ||
+      !Number.isFinite(tax.grandTotal) ||
+      itemsSum > 999_999_999 ||
+      tax.grandTotal > 999_999_999
+    ) {
+      throw new Error('⚠️ إجمالي فاتورة المشتريات يتجاوز الحد الأقصى المسموح به (999,999,999).');
+    }
+
+    const paidAmt = roundMoney(Math.min(tax.grandTotal, Math.max(0, initialPaidAmount)), decimals);
+    const remAmt = roundMoney(Math.max(0, tax.grandTotal - paidAmt), decimals);
+    const payStatus: Purchase['payment_status'] =
+      remAmt === 0 ? 'paid' : paidAmt > 0 ? 'partial' : 'unpaid';
+
+    const payments: PurchasePayment[] =
+      paidAmt > 0
+        ? [
+            {
+              id: generateUuidV4(),
+              date: purchaseDate,
+              amount: paidAmt,
+              method: paymentMethod,
+              note: 'دفعة أولية مع الفاتورة',
+            },
+          ]
+        : [];
+
+    const allPurchases = await db.purchases.where('tenant_id').equals(tenantId).toArray();
+    const refNum = buildSequentialNumber(
+      'PUR-',
+      allPurchases.map((p) => p.reference_number),
+      1001
+    );
+    const nowIso = new Date().toISOString();
+    const clientEventId = generateUuidV4();
+
+    const purchase: Purchase = {
+      id: generateUuidV4(),
+      client_event_id: clientEventId,
+      tenant_id: tenantId,
+      branch_id: branchId,
+      reference_number: refNum,
+      purchase_date: purchaseDate,
+      supplier_id: supplierId,
+      supplier_name: supplierName.trim() || 'مورد نقدي',
+      category,
+      vat_mode: vatMode,
+      vat_rate: safeVatRate,
+      items: cleanItems,
+      subtotal: tax.baseAmount,
+      vat_amount: tax.vatAmount,
+      total: tax.grandTotal,
+      paid_amount: paidAmt,
+      remaining_amount: remAmt,
+      payment_status: payStatus,
+      payments,
+      notes: notes.trim(),
+      created_at: nowIso,
+    };
+
+    // Prepare BOM material stock additions + optional product cost updates outside transaction
+    const branchMats = await db.raw_materials
+      .where('[tenant_id+branch_id]')
+      .equals([tenantId, branchId])
+      .toArray();
+    const matMap = new Map(branchMats.map((m) => [m.id, { ...m }]));
+    const touchedMats = new Set<string>();
+    const newMovements: StockMovement[] = [];
+
+    const tenantProds = await db.products.where('tenant_id').equals(tenantId).toArray();
+    const prodMap = new Map(tenantProds.map((p) => [p.id, { ...p }]));
+    const touchedProds = new Set<string>();
+
+    const netCostDivisor = vatMode === 'inclusive' && safeVatRate > 0 ? 1 + safeVatRate / 100 : 1;
+
+    for (const item of cleanItems) {
+      const netUnitCost =
+        item.unit_cost > 0 ? roundMoney(item.unit_cost / netCostDivisor, 3) : 0;
+      if (item.linked_material_id) {
+        const mat = matMap.get(item.linked_material_id);
+        if (mat) {
+          const unitFactor = getPurchaseToMaterialUnitFactor(item.unit, mat.unit);
+          const convertedQty = roundMoney(item.qty * unitFactor, 3);
+          const convertedUnitCost =
+            netUnitCost > 0 ? roundMoney(netUnitCost / unitFactor, 4) : 0;
+          mat.current_stock = roundMoney((Number(mat.current_stock) || 0) + convertedQty, 3);
+          if (convertedUnitCost > 0) mat.unit_cost = convertedUnitCost;
+          mat.updated_at = nowIso;
+          touchedMats.add(mat.id);
+          newMovements.push({
+            id: generateUuidV4(),
+            tenant_id: tenantId,
+            branch_id: branchId,
+            material_id: mat.id,
+            material_name: mat.name,
+            unit: mat.unit,
+            delta_qty: convertedQty,
+            balance_after: mat.current_stock,
+            reason_type: 'purchase',
+            ref_id: refNum,
+            actor_name: actorName,
+            note: `توريد مشتريات (${purchase.supplier_name})`,
+            created_at: nowIso,
+          });
+        }
+      }
+      if (item.linked_product_id && item.update_product_cost && netUnitCost > 0) {
+        const prod = prodMap.get(item.linked_product_id);
+        if (prod) {
+          prod.cost = netUnitCost;
+          prod.updated_at = nowIso;
+          touchedProds.add(prod.id);
+        }
+      }
+    }
+
+    const updatedMats: RawMaterial[] = Array.from(touchedMats)
+      .map((id) => matMap.get(id))
+      .filter((m): m is RawMaterial => Boolean(m));
+    const updatedProds: Product[] = Array.from(touchedProds)
+      .map((id) => prodMap.get(id))
+      .filter((p): p is Product => Boolean(p));
+
+    await db.transaction(
+      'rw',
+      [db.purchases, db.raw_materials, db.stock_movements, db.products, db.sync_outbox],
+      async () => {
+        await db.purchases.put(purchase);
+        if (updatedMats.length > 0) await db.raw_materials.bulkPut(updatedMats);
+        if (newMovements.length > 0) await db.stock_movements.bulkPut(newMovements);
+        if (updatedProds.length > 0) await db.products.bulkPut(updatedProds);
+
+        if (!shouldSkipOutboxForTenant(tenantId)) {
+          await db.sync_outbox.put({
+            client_event_id: clientEventId,
+            tenant_id: tenantId,
+            entity_type: 'purchase',
+            operation: 'upsert',
+            payload: purchase as unknown as Record<string, unknown>,
+            status: 'pending',
+            retry_count: 0,
+            last_error: null,
+            next_retry_at: Date.now(),
+            created_at: nowIso,
+          });
+
+          // Sync stock additions via atomic delta RPC (H-08) so concurrent POS BOM deductions are never overwritten
+          for (const mv of newMovements) {
+            const matSnap = matMap.get(mv.material_id);
+            await db.sync_outbox.put({
+              client_event_id: mv.id,
+              tenant_id: tenantId,
+              entity_type: 'stock_movement',
+              operation: 'rpc',
+              rpc_name: 'apply_raw_material_stock_delta',
+              payload: {
+                movement_id: mv.id,
+                tenant_id: tenantId,
+                branch_id: branchId,
+                material_id: mv.material_id,
+                material_name: mv.material_name,
+                unit: mv.unit,
+                delta_qty: mv.delta_qty,
+                unit_cost: matSnap?.unit_cost ?? null,
+                reason_type: mv.reason_type,
+                ref_id: mv.ref_id,
+                actor_name: mv.actor_name,
+                note: mv.note,
+                created_at: mv.created_at,
+              },
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+
+          for (const pr of updatedProds) {
+            await db.sync_outbox.put({
+              client_event_id: generateUuidV4(),
+              tenant_id: tenantId,
+              entity_type: 'product',
+              operation: 'upsert',
+              payload: pr as unknown as Record<string, unknown>,
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+        }
+      }
+    );
+
+    set((state) => ({ purchases: [purchase, ...state.purchases] }));
+    if (updatedMats.length > 0 || updatedProds.length > 0) {
+      await useCatalogStore.getState().loadCatalog(tenantId, branchId);
+    }
+    void useSyncStore.getState().refreshStats();
+    if (!shouldSkipOutboxForTenant(tenantId)) {
+      useSyncStore.getState().scheduleAutoSync();
+    }
+    return purchase;
+  },
+
+  addPurchasePayment: async ({ purchaseId, amount, method, date, note, decimals = 2 }) => {
+    if (paymentMutationLocks.has(purchaseId)) {
+      return { ok: false, error: 'جاري تسجيل دفعة أخرى لهذه الفاتورة...' };
+    }
+    paymentMutationLocks.add(purchaseId);
+    try {
+      const existing = (await db.purchases.get(purchaseId)) || get().purchases.find((p) => p.id === purchaseId);
+      if (!existing) {
+        return { ok: false, error: 'لم يتم العثور على فاتورة المشتريات.' };
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return { ok: false, error: '⚠️ أدخل مبلغ دفعة صحيحاً أكبر من صفر.' };
+      }
+      const cleanPay = roundMoney(Math.min(existing.remaining_amount, Math.max(0, amount)), decimals);
+      if (cleanPay <= 0) {
+        return { ok: false, error: '⚠️ الفاتورة مسددة بالكامل أو المبلغ أقل من الحد الأدنى.' };
+      }
+
+      const payment: PurchasePayment = {
+        id: generateUuidV4(),
+        date,
+        amount: cleanPay,
+        method,
+        note: note.trim() || 'سداد دفعة للمورد',
+      };
+
+      const nextPaid = roundMoney(existing.paid_amount + cleanPay, decimals);
+      const nextRem = roundMoney(Math.max(0, existing.total - nextPaid), decimals);
+      const nextStatus: Purchase['payment_status'] = nextRem === 0 ? 'paid' : 'partial';
+
+      const updated: Purchase = {
+        ...existing,
+        paid_amount: nextPaid,
+        remaining_amount: nextRem,
+        payment_status: nextStatus,
+        payments: [...(existing.payments || []), payment],
+      };
+
+      await writeWithOutbox({
+        table: db.purchases,
+        record: updated,
+        tenantId: updated.tenant_id,
+        entityType: 'purchase',
+      });
+
+      set((state) => ({
+        purchases: state.purchases.map((p) => (p.id === purchaseId ? updated : p)),
+      }));
+      void useSyncStore.getState().refreshStats();
+      return { ok: true };
+    } finally {
+      paymentMutationLocks.delete(purchaseId);
+    }
+  },
+
+  deletePurchasePayment: async ({ purchaseId, paymentId, decimals = 2 }) => {
+    if (paymentMutationLocks.has(purchaseId)) return;
+    paymentMutationLocks.add(purchaseId);
+    try {
+      const existing = (await db.purchases.get(purchaseId)) || get().purchases.find((p) => p.id === purchaseId);
+      if (!existing) return;
+      const nextPayments = (existing.payments || []).filter((pay) => pay.id !== paymentId);
+      const nextPaid = roundMoney(
+        nextPayments.reduce((s, pay) => s + (Number(pay.amount) || 0), 0),
+        decimals
+      );
+      const nextRem = roundMoney(Math.max(0, existing.total - nextPaid), decimals);
+      const nextStatus: Purchase['payment_status'] =
+        nextRem === 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid';
+
+      const updated: Purchase = {
+        ...existing,
+        paid_amount: nextPaid,
+        remaining_amount: nextRem,
+        payment_status: nextStatus,
+        payments: nextPayments,
+      };
+
+      await writeWithOutbox({
+        table: db.purchases,
+        record: updated,
+        tenantId: updated.tenant_id,
+        entityType: 'purchase',
+      });
+
+      set((state) => ({
+        purchases: state.purchases.map((p) => (p.id === purchaseId ? updated : p)),
+      }));
+      void useSyncStore.getState().refreshStats();
+    } finally {
+      paymentMutationLocks.delete(purchaseId);
+    }
+  },
+
+  deletePurchase: async (purchaseId, tenantId, actorName = 'النظام') => {
+    if (deletingPurchaseIds.has(purchaseId)) return;
+    deletingPurchaseIds.add(purchaseId);
+    try {
+      const existing =
+        (await db.purchases.get(purchaseId)) || get().purchases.find((p) => p.id === purchaseId);
+      if (!existing || existing.tenant_id !== tenantId) return;
+
+      const nowIso = new Date().toISOString();
+      const branchMats = await db.raw_materials
+        .where('[tenant_id+branch_id]')
+        .equals([tenantId, existing.branch_id])
+        .toArray();
+      const matMap = new Map(branchMats.map((m) => [m.id, { ...m }]));
+      const touchedMats = new Set<string>();
+      const reversalMovements: StockMovement[] = [];
+
+      for (const item of existing.items || []) {
+        if (!item.linked_material_id) continue;
+        const mat = matMap.get(item.linked_material_id);
+        if (!mat) continue;
+        const rawQty = roundMoney(Math.max(0, Number(item.qty) || 0), 3);
+        if (rawQty <= 0) continue;
+        const unitFactor = getPurchaseToMaterialUnitFactor(item.unit, mat.unit);
+        const qty = roundMoney(rawQty * unitFactor, 3);
+        if (qty <= 0) continue;
+        const prevStock = Number(mat.current_stock) || 0;
+        mat.current_stock = roundMoney(Math.max(0, prevStock - qty), 3);
+        const actualDelta = roundMoney(mat.current_stock - prevStock, 3);
+        mat.updated_at = nowIso;
+        touchedMats.add(mat.id);
+        if (actualDelta !== 0) {
+          reversalMovements.push({
+            id: generateUuidV4(),
+            tenant_id: tenantId,
+            branch_id: existing.branch_id,
+            material_id: mat.id,
+            material_name: mat.name,
+            unit: mat.unit,
+            delta_qty: actualDelta,
+            balance_after: mat.current_stock,
+            reason_type: 'manual_adjust',
+            ref_id: existing.reference_number,
+            actor_name: actorName,
+            note: `عكس توريد بسبب حذف فاتورة مشتريات (${existing.reference_number})`,
+            created_at: nowIso,
+          });
+        }
+      }
+
+      const updatedMats: RawMaterial[] = Array.from(touchedMats)
+        .map((id) => matMap.get(id))
+        .filter((m): m is RawMaterial => Boolean(m));
+
+      const skipOutbox = shouldSkipOutboxForTenant(tenantId);
+
+      await db.transaction(
+        'rw',
+        [db.purchases, db.raw_materials, db.stock_movements, db.sync_outbox],
+        async () => {
+          await db.purchases.delete(purchaseId);
+          if (updatedMats.length > 0) await db.raw_materials.bulkPut(updatedMats);
+          if (reversalMovements.length > 0) await db.stock_movements.bulkPut(reversalMovements);
+
+          if (!skipOutbox) {
+            await db.sync_outbox.put({
+              client_event_id: generateUuidV4(),
+              tenant_id: tenantId,
+              entity_type: 'purchase',
+              operation: 'delete',
+              payload: { id: purchaseId },
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+            // Sync purchase reversal via atomic delta RPC (H-08) so concurrent POS stock changes stay intact
+            for (const mv of reversalMovements) {
+              await db.sync_outbox.put({
+                client_event_id: mv.id,
+                tenant_id: tenantId,
+                entity_type: 'stock_movement',
+                operation: 'rpc',
+                rpc_name: 'apply_raw_material_stock_delta',
+                payload: {
+                  movement_id: mv.id,
+                  tenant_id: tenantId,
+                  branch_id: mv.branch_id,
+                  material_id: mv.material_id,
+                  material_name: mv.material_name,
+                  unit: mv.unit,
+                  delta_qty: mv.delta_qty,
+                  unit_cost: null,
+                  reason_type: mv.reason_type,
+                  ref_id: mv.ref_id,
+                  actor_name: mv.actor_name,
+                  note: mv.note,
+                  created_at: mv.created_at,
+                },
+                status: 'pending',
+                retry_count: 0,
+                last_error: null,
+                next_retry_at: Date.now(),
+                created_at: nowIso,
+              });
+            }
+          }
+        }
+      );
+
+      set((state) => ({ purchases: state.purchases.filter((p) => p.id !== purchaseId) }));
+      if (updatedMats.length > 0) {
+        await useCatalogStore.getState().loadCatalog(tenantId, existing.branch_id);
+      }
+      void useSyncStore.getState().refreshStats();
+      if (!skipOutbox) {
+        useSyncStore.getState().scheduleAutoSync();
+      }
+    } finally {
+      deletingPurchaseIds.delete(purchaseId);
+    }
+  },
+
+  saveExpense: async ({
+    id,
+    tenantId,
+    branchId,
+    title,
+    category,
+    amount,
+    expense_date,
+    notes,
+    decimals = 2,
+  }) => {
+    const existing = id ? get().expenses.find((e) => e.id === id) : undefined;
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
+      throw new Error('⚠️ أدخل مبلغ مصروف صحيحاً أكبر من صفر');
+    }
+    const minUnit = decimals === 0 ? 1 : Number((1 / Math.pow(10, decimals)).toFixed(decimals));
+    const record: Expense = {
+      id: id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      title: title.trim(),
+      category,
+      amount: roundMoney(Math.max(minUnit, amount), decimals),
+      expense_date,
+      notes: notes.trim(),
+      created_at: existing?.created_at || new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.expenses,
+      record,
+      tenantId,
+      entityType: 'expense',
+    });
+
+    set((state) => {
+      const exists = state.expenses.some((e) => e.id === record.id);
+      const next = exists
+        ? state.expenses.map((e) => (e.id === record.id ? record : e))
+        : [record, ...state.expenses];
+      next.sort(
+        (a, b) =>
+          b.expense_date.localeCompare(a.expense_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { expenses: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  deleteExpense: async (expenseId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.expenses,
+      id: expenseId,
+      tenantId,
+      entityType: 'expense',
+    });
+    set((state) => ({ expenses: state.expenses.filter((e) => e.id !== expenseId) }));
+    void useSyncStore.getState().refreshStats();
+  },
+}));

@@ -1,0 +1,13 @@
+name = "nuzum-pos-keepalive"
+main = "keepalive-worker.js"
+compatibility_date = "2026-11-27"
+
+[observability]
+enabled = true
+
+[triggers]
+crons = ["0 3 */4 * *"]
+
+# Set secrets before deploying:
+# wrangler secret put SUPABASE_URL
+# wrangler secret put SUPABASE_ANON_KEY

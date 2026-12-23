@@ -1,0 +1,779 @@
+import type {
+  CurrencyCode,
+  DisplayLangMode,
+  FeatureKey,
+  PlanId,
+  StaffPermissions,
+  StaffRole,
+  SubscriptionStatus,
+  VatMode,
+} from './constants';
+
+export interface MenuDesignConfig {
+  themePreset: 'modern-light' | 'warm-cafe' | 'luxury-dark' | 'minimal-editorial';
+  layout: 'cards' | 'hero-photo' | 'grid' | 'editorial' | 'compact';
+  categoryStyle: 'pills' | 'icon-circles' | 'underline';
+  headerStyle: 'gradient' | 'clean' | 'cover';
+  headerAlign: 'right' | 'center';
+  fontFamily: 'cairo' | 'tajawal' | 'almarai' | 'amiri';
+  fontScale: 'normal' | 'large';
+  cornerStyle: 'rounded' | 'sharp' | 'balanced';
+  priceStyle: 'clean' | 'pill' | 'accent';
+  cardStyle: 'bordered' | 'elevated' | 'flat';
+  bgPattern: 'none' | 'dots' | 'grid';
+  logoShape: 'rounded' | 'circle' | 'square';
+  coverHeight: 'compact' | 'medium' | 'tall';
+  promoStyle: 'amber' | 'forest' | 'slate';
+  menuMode: 'ordering' | 'view-only';
+  useCustomColors: boolean;
+  customPrimary: string;
+  customAccent: string;
+  customBgColor: string;
+  coverImage: string;
+  tagline: string;
+  promoText: string;
+  featuredTitle: string;
+  featuredProductIds: string[];
+  showSearchBar: boolean;
+  showImages: boolean;
+  showDescriptions: boolean;
+  showCaloriesAndTags: boolean;
+  showPopularSection: boolean;
+  showWaiterButton: boolean;
+  showLangSwitcher: boolean;
+  showStoriesBar: boolean;
+  showActiveCouponsInMenu: boolean;
+  showSoldOutItems: boolean;
+  wifiInfo: string;
+  workingHours: string;
+  instagramHandle: string;
+  whatsappNumber: string;
+  mapsUrl: string;
+}
+
+export interface QRDesignConfig {
+  cardTheme: 'royal_brand' | 'minimal_white' | 'luxury_dark' | 'warm_cafe' | 'modern_accent';
+  cardCorners: 'rounded' | 'balanced' | 'sharp' | 'pill';
+  dotStyle: 'square' | 'rounded' | 'dots' | 'diamond';
+  eyeStyle: 'square' | 'rounded' | 'circle';
+  qrDarkColor: string;
+  qrEyeColor: string;
+  qrBgColor: string;
+  centerLogo: 'brand' | 'emoji' | 'scan_icon' | 'none';
+  centerIcon: string;
+  showHeaderLogo: boolean;
+  showTableBadge: boolean;
+  headlineText: string;
+  sublineText: string;
+}
+
+export interface WalletPassConfig {
+  enabled: boolean;
+  title: string;
+  rewardText: string;
+  bgColor: string;
+  accentColor: string;
+  textColor: string;
+  stampsTarget: number;
+  geofenceMessage: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  signerEndpointUrl: string;
+  applePassTypeId: string;
+  appleTeamId: string;
+  googleIssuerId: string;
+  googleClassId: string;
+}
+
+export interface ZatcaConfig {
+  env: 'sandbox' | 'simulation' | 'production';
+  icv: number;
+  last_pih: string;
+  street: string;
+  building: string;
+  district: string;
+  city: string;
+  postal_code: string;
+  proxy_url: string;
+}
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  name_ar: string;
+  name_en: string;
+  business_type: string;
+  logo_url: string;
+  logo_emoji: string;
+  primary_color: string;
+  accent_color: string;
+  vat_number: string;
+  cr_number: string;
+  address: string;
+  phone: string;
+  footer_note: string;
+  currency_code: CurrencyCode;
+  currency_symbol: string;
+  vat_mode: VatMode;
+  vat_rate: number;
+  table_count: number;
+  plan_id: PlanId;
+  subscription_status: SubscriptionStatus;
+  expires_at: string;
+  feature_overrides: Partial<Record<FeatureKey, boolean>> | null;
+  max_branches_override?: number | null;
+  max_products_override?: number | null;
+  max_staff_override?: number | null;
+  monthly_price_override?: number | null;
+  menu_design: MenuDesignConfig;
+  qr_design: QRDesignConfig;
+  wallet_pass?: WalletPassConfig;
+  zatca_config: ZatcaConfig;
+  active_branch_id?: string;
+  sound_enabled?: boolean;
+  pos_lang_mode?: DisplayLangMode;
+  kds_lang_mode?: DisplayLangMode;
+  menu_lang_mode?: DisplayLangMode;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Branch {
+  id: string;
+  tenant_id: string;
+  name: string;
+  address: string;
+  phone: string;
+  is_main: boolean;
+  active: boolean;
+  created_at?: string;
+}
+
+export interface StaffMember {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  auth_user_id: string | null;
+  name: string;
+  username: string;
+  role: StaffRole;
+  pin_hash: string;
+  active: boolean;
+  permissions: StaffPermissions;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Category {
+  id: string;
+  tenant_id: string;
+  name_ar: string;
+  name_en: string;
+  emoji: string;
+  sort_order: number;
+  active: boolean;
+  updated_at?: string;
+}
+
+export interface ProductModifier {
+  id: string;
+  name_ar: string;
+  name_en: string;
+  price: number;
+  cost: number;
+}
+
+export interface ProductRemoval {
+  id: string;
+  name_ar: string;
+  name_en: string;
+}
+
+export interface ProductTags {
+  spicy: boolean;
+  isNew: boolean;
+  veg: boolean;
+}
+
+export interface Product {
+  id: string;
+  tenant_id: string;
+  category_id: string;
+  name_ar: string;
+  name_en: string;
+  description: string;
+  barcode: string;
+  emoji: string;
+  image_url: string;
+  price: number;
+  cost: number;
+  calories: number | null;
+  tags: ProductTags;
+  allergens: string[];
+  modifiers: ProductModifier[];
+  removals: ProductRemoval[];
+  available: boolean;
+  updated_at: string;
+}
+
+export interface RawMaterial {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  name: string;
+  category: string;
+  unit: string;
+  current_stock: number;
+  min_threshold: number;
+  unit_cost: number;
+  updated_at: string;
+}
+
+export interface ProductRecipe {
+  id: string;
+  tenant_id: string;
+  product_id: string;
+  material_id: string;
+  qty_per_unit: number;
+}
+
+export type StockMovementReason = 'sale' | 'purchase' | 'return_restock' | 'manual_adjust';
+
+export interface StockMovement {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  material_id: string;
+  material_name?: string;
+  unit?: string;
+  delta_qty: number;
+  balance_after?: number;
+  reason_type: StockMovementReason;
+  ref_id: string;
+  actor_name: string;
+  note?: string;
+  created_at: string;
+}
+
+export interface CashMovement {
+  id: string;
+  type: 'in' | 'out';
+  amount: number;
+  reason: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export interface ShiftSnapshot {
+  orders_count: number;
+  returns_count: number;
+  opening_cash: number;
+  cash_sales: number;
+  card_sales: number;
+  total_sales_with_vat: number;
+  net_sales_with_vat: number;
+  total_vat_collected: number;
+  total_discounts: number;
+  cash_refunds: number;
+  card_refunds: number;
+  total_cash_in: number;
+  total_cash_out: number;
+  expected_cash: number;
+}
+
+export interface Shift {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  shift_number: string;
+  status: 'open' | 'closed';
+  opened_by_staff_id: string;
+  opened_by_name: string;
+  closed_by_staff_id: string | null;
+  closed_by_name: string;
+  opening_cash: number;
+  cash_movements: CashMovement[];
+  expected_cash: number;
+  actual_cash: number | null;
+  variance: number | null;
+  z_snapshot: ShiftSnapshot | null;
+  notes: string;
+  opened_at: string;
+  closed_at: string | null;
+}
+
+export interface OrderItem {
+  cart_key: string;
+  product_id: string;
+  name_ar: string;
+  name_en: string;
+  emoji: string;
+  qty: number;
+  unit_price: number;
+  unit_cost: number;
+  modifiers: ProductModifier[];
+  removals: ProductRemoval[];
+  item_note: string;
+}
+
+export type OrderSource = 'POS' | 'QR';
+export type OrderType = 'dine_in' | 'takeaway';
+export type PaymentMethod = 'cash' | 'card' | 'split';
+export type ZatcaStatus = 'pending_report' | 'reported' | 'cleared' | 'failed';
+
+export interface Order {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  shift_id: string | null;
+  invoice_number: string;
+  pager_number: string;
+  source: OrderSource;
+  order_type: OrderType;
+  table_number: string;
+  customer_name: string;
+  customer_phone: string;
+  notes: string;
+  items: OrderItem[];
+  subtotal: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  loyalty_points_redeemed?: number;
+  vat_amount: number;
+  total: number;
+  total_cost: number;
+  payment_method: PaymentMethod;
+  cash_paid: number;
+  card_paid: number;
+  cash_received: number;
+  cash_change: number;
+  cashier_staff_id: string;
+  cashier_name: string;
+  zatca_icv: number | null;
+  zatca_uuid: string | null;
+  zatca_hash: string | null;
+  zatca_pih: string | null;
+  zatca_status: ZatcaStatus;
+  zatca_xml?: string | null;
+  vat_mode?: VatMode;
+  created_at: string;
+}
+
+export interface CreditNoteItem {
+  item_key: string;
+  product_id: string;
+  name_ar: string;
+  name_en: string;
+  emoji: string;
+  qty: number;
+  unit_price: number;
+  unit_cost: number;
+}
+
+export interface CreditNote {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  shift_id: string | null;
+  original_order_id: string;
+  original_invoice_number: string;
+  credit_note_number: string;
+  reason: string;
+  refund_method: 'cash' | 'card';
+  restock_bom: boolean;
+  items: CreditNoteItem[];
+  subtotal: number;
+  discount_share: number;
+  vat_amount: number;
+  total: number;
+  total_cost: number;
+  actor_staff_id: string;
+  actor_name: string;
+  zatca_icv: number | null;
+  zatca_uuid: string | null;
+  zatca_hash: string | null;
+  zatca_pih: string | null;
+  zatca_status: ZatcaStatus;
+  zatca_xml?: string | null;
+  created_at: string;
+}
+
+export interface QrPendingOrder {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_number: string;
+  customer_name: string;
+  customer_phone: string;
+  notes: string;
+  coupon_code: string | null;
+  items: OrderItem[];
+  subtotal: number;
+  discount_amount: number;
+  vat_amount: number;
+  total: number;
+  status: 'pending' | 'accepted' | 'rejected';
+  pager_number: string;
+  created_at: string;
+}
+
+export type KdsStatus = 'pending' | 'preparing' | 'ready' | 'completed';
+
+export interface KdsTicket {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  order_id: string;
+  invoice_number: string;
+  pager_number: string;
+  order_type: OrderType;
+  table_number: string;
+  notes: string;
+  items: OrderItem[];
+  status: KdsStatus;
+  last_ring_at: string | null;
+  created_at: string;
+  ready_at: string | null;
+  completed_at: string | null;
+}
+
+export type WaiterCallType = 'waiter' | 'bill' | 'supplies';
+
+export interface WaiterCall {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_number: string;
+  call_type: WaiterCallType;
+  status: 'open' | 'resolved';
+  created_at: string;
+}
+
+export interface Coupon {
+  id: string;
+  tenant_id: string;
+  code: string;
+  type: 'percent' | 'fixed';
+  value: number;
+  min_order: number;
+  expires_at: string;
+  active: boolean;
+  uses_count: number;
+  created_at: string;
+}
+
+export interface Customer {
+  id: string;
+  tenant_id: string;
+  name: string;
+  phone: string;
+  loyalty_points: number;
+  redeemed_points: number;
+  total_spent: number;
+  visits_count: number;
+  last_order_at: string | null;
+  created_at: string;
+}
+
+export interface Supplier {
+  id: string;
+  tenant_id: string;
+  name: string;
+  phone: string;
+  vat_number: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface PurchaseItem {
+  name: string;
+  unit: string;
+  qty: number;
+  unit_cost: number;
+  line_total: number;
+  linked_material_id: string | null;
+  linked_product_id: string | null;
+  update_product_cost: boolean;
+}
+
+export interface PurchasePayment {
+  id: string;
+  date: string;
+  amount: number;
+  method: 'cash' | 'transfer' | 'card';
+  note: string;
+}
+
+export interface Purchase {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  reference_number: string;
+  purchase_date: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  category: string;
+  vat_mode: VatMode;
+  vat_rate: number;
+  items: PurchaseItem[];
+  subtotal: number;
+  vat_amount: number;
+  total: number;
+  paid_amount: number;
+  remaining_amount: number;
+  payment_status: 'paid' | 'partial' | 'unpaid';
+  payments: PurchasePayment[];
+  notes: string;
+  created_at: string;
+}
+
+export interface Expense {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  title: string;
+  category: string;
+  amount: number;
+  expense_date: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface Feedback {
+  id: string;
+  tenant_id: string;
+  qr_order_id: string | null;
+  pager_number: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
+export type AuditEventType = 'login_ok' | 'login_fail' | 'sub_change' | 'tenant_ops' | 'pin_override' | 'refund';
+
+export interface AuditLog {
+  id: string;
+  tenant_id: string | null;
+  event_type: AuditEventType;
+  actor_label: string;
+  details: string;
+  created_at: string;
+}
+
+export type SyncEntityType =
+  | 'tenant'
+  | 'branch'
+  | 'staff_member'
+  | 'category'
+  | 'product'
+  | 'raw_material'
+  | 'product_recipe'
+  | 'stock_movement'
+  | 'shift'
+  | 'order'
+  | 'credit_note'
+  | 'qr_pending_order'
+  | 'kds_ticket'
+  | 'waiter_call'
+  | 'table_tab'
+  | 'coupon'
+  | 'customer'
+  | 'supplier'
+  | 'purchase'
+  | 'expense'
+  | 'feedback'
+  | 'audit_log';
+
+export type SyncOperation = 'upsert' | 'delete' | 'rpc';
+export type SyncStatus = 'pending' | 'syncing' | 'failed';
+
+export interface SyncOutboxItem {
+  id?: number;
+  client_event_id: string;
+  tenant_id: string;
+  entity_type: SyncEntityType;
+  operation: SyncOperation;
+  rpc_name?: string;
+  payload: Record<string, unknown>;
+  status: SyncStatus;
+  retry_count: number;
+  last_error: string | null;
+  next_retry_at: number;
+  created_at: string;
+}
+
+export interface HeldOrder {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  order_type: OrderType;
+  table_number: string;
+  customer_name: string;
+  customer_phone: string;
+  notes: string;
+  items: OrderItem[];
+  held_at: string;
+  active_qr_source_id?: string | null;
+  coupon_code?: string | null;
+  discount_mode?: 'fixed' | 'percent';
+  discount_input?: number;
+}
+
+export type TableTabStatus = 'open' | 'closed' | 'void';
+
+export interface TableTab {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  table_number: string;
+  status: TableTabStatus;
+  guests_count: number;
+  customer_name: string;
+  customer_phone: string;
+  notes: string;
+  items: OrderItem[];
+  sent_quantities: Record<string, number>;
+  rounds_count: number;
+  coupon_code: string | null;
+  discount_mode: 'fixed' | 'percent';
+  discount_input: number;
+  opened_by_staff_id: string | null;
+  opened_by_name: string;
+  opened_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  settled_order_id: string | null;
+}
+
+export interface PublicMenuBundle {
+  tenant: {
+    id: string;
+    slug: string;
+    name_ar: string;
+    name_en: string;
+    logo_url: string;
+    logo_emoji: string;
+    primary_color: string;
+    accent_color: string;
+    footer_note: string;
+    currency_code: CurrencyCode;
+    currency_symbol: string;
+    vat_mode: VatMode;
+    vat_rate: number;
+    table_count: number;
+    plan_id: PlanId;
+    subscription_status: SubscriptionStatus;
+    menu_design: MenuDesignConfig;
+    wallet_pass?: WalletPassConfig | null;
+    wallet_feature_enabled?: boolean;
+    active_branch_id: string;
+    phone?: string;
+  };
+  branches: Array<{ id: string; name: string; active: boolean }>;
+  categories: Category[];
+  products: Product[];
+  coupons: Array<Pick<Coupon, 'id' | 'code' | 'type' | 'value' | 'min_order' | 'expires_at' | 'active'>>;
+}
+
+export interface PublicOrderStatusRow {
+  id: string;
+  tenant_id: string;
+  qr_order_id: string | null;
+  kds_ticket_id: string | null;
+  pager_number: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'preparing' | 'ready' | 'completed';
+  updated_at: string;
+}
+
+export function getDefaultMenuDesignConfig(primary = '#1E4D3B', accent = '#D97706'): MenuDesignConfig {
+  return {
+    themePreset: 'modern-light',
+    layout: 'cards',
+    categoryStyle: 'pills',
+    headerStyle: 'gradient',
+    headerAlign: 'right',
+    fontFamily: 'cairo',
+    fontScale: 'normal',
+    cornerStyle: 'rounded',
+    priceStyle: 'clean',
+    cardStyle: 'bordered',
+    bgPattern: 'none',
+    logoShape: 'rounded',
+    coverHeight: 'medium',
+    promoStyle: 'amber',
+    menuMode: 'ordering',
+    useCustomColors: false,
+    customPrimary: primary,
+    customAccent: accent,
+    customBgColor: '',
+    coverImage: '',
+    tagline: '',
+    promoText: '',
+    featuredTitle: '🌟 اختيارات الشيف',
+    featuredProductIds: [],
+    showSearchBar: true,
+    showImages: true,
+    showDescriptions: true,
+    showCaloriesAndTags: true,
+    showPopularSection: true,
+    showWaiterButton: true,
+    showLangSwitcher: true,
+    showStoriesBar: true,
+    showActiveCouponsInMenu: true,
+    showSoldOutItems: false,
+    wifiInfo: '',
+    workingHours: '',
+    instagramHandle: '',
+    whatsappNumber: '',
+    mapsUrl: '',
+  };
+}
+
+export function getDefaultQRDesign(): QRDesignConfig {
+  return {
+    cardTheme: 'royal_brand',
+    cardCorners: 'rounded',
+    dotStyle: 'rounded',
+    eyeStyle: 'rounded',
+    qrDarkColor: '',
+    qrEyeColor: '',
+    qrBgColor: '#FFFFFF',
+    centerLogo: 'brand',
+    centerIcon: '🍽️',
+    showHeaderLogo: true,
+    showTableBadge: true,
+    headlineText: 'امسح الكود لتصفح المنيو',
+    sublineText: 'واطلب مباشرة دون انتظار • Scan to Order',
+  };
+}
+
+export function getDefaultWalletPassConfig(
+  storeName = 'مطعم ومقهى الأصالة',
+  primary = '#1E4D3B',
+  accent = '#D97706'
+): WalletPassConfig {
+  return {
+    enabled: true,
+    title: `نادي ولاء ${storeName}`,
+    rewardText: 'اجمع الأختام والنقاط لخصم فوري على طلبك القادم',
+    bgColor: primary || '#1E4D3B',
+    accentColor: accent || '#D97706',
+    textColor: '#FFFFFF',
+    stampsTarget: 8,
+    geofenceMessage: `أهلاً وسهلاً! أنت بالقرب من ${storeName} — تفضّل بخصمك وقهوتك ☕✨`,
+    latitude: 26.326,
+    longitude: 43.975,
+    radiusMeters: 100,
+    signerEndpointUrl: '',
+    applePassTypeId: 'pass.com.nuzum.loyalty',
+    appleTeamId: '',
+    googleIssuerId: '',
+    googleClassId: 'nuzum_loyalty_v1',
+  };
+}

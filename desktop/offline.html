@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>نُظم POS — تعذر الاتصال بالخادم السحابي</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0f291f;
+        color: #f8fafc;
+        font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 460px;
+        background: #ffffff;
+        color: #1f2937;
+        border-radius: 24px;
+        padding: 32px 28px;
+        text-align: center;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      }
+      .badge {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 16px;
+        border-radius: 18px;
+        background: #1e4d3b;
+        color: #ffffff;
+        font-size: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        color: #1e4d3b;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 13px;
+        line-height: 1.7;
+        color: #4b5563;
+      }
+      .stack {
+        display: grid;
+        gap: 10px;
+      }
+      button {
+        width: 100%;
+        height: 46px;
+        border: 0;
+        border-radius: 14px;
+        background: #1e4d3b;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      button:hover {
+        background: #2a6f56;
+      }
+      button.alt {
+        background: #d97706;
+      }
+      button.alt:hover {
+        background: #b45309;
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 11px;
+        color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge" aria-hidden="true">🌿</div>
+      <h1>تعذر الاتصال بخادم السحابة</h1>
+      <p>
+        لا يوجد اتصال بالإنترنت حالياً لفتح الوضع السحابي. يمكنك إعادة المحاولة أو
+        استدعاء وتشغيل <strong>النظام المحلي (Offline)</strong> مباشرة بدون إنترنت.
+      </p>
+      <div class="stack">
+        <button id="offline-btn" type="button" class="alt">🖥️ استدعاء النظام Offline (بدون إنترنت)</button>
+        <button id="retry-btn" type="button">🔄 إعادة المحاولة للوضع السحابي</button>
+      </div>
+      <div class="hint">تحقق من اتصال Wi-Fi أو كابل الشبكة — أو استخدم الوضع المحلي المرخّص</div>
+    </main>
+    <script>
+      document.getElementById('retry-btn').addEventListener('click', function () {
+        if (window.nuzumDesktop && typeof window.nuzumDesktop.retryConnection === 'function') {
+          window.nuzumDesktop.retryConnection();
+        } else {
+          window.location.reload();
+        }
+      });
+      document.getElementById('offline-btn').addEventListener('click', function () {
+        if (window.nuzumDesktop && typeof window.nuzumDesktop.openLauncher === 'function') {
+          window.nuzumDesktop.openLauncher();
+        }
+      });
+    </script>
+  </body>
+</html>

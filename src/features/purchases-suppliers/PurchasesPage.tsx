@@ -1,0 +1,1367 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Modal, PaginationBar } from '../../components/ui';
+import { TABLE_PAGINATION_SIZE, type VatMode } from '../../contracts/constants';
+import type { Purchase, PurchaseItem, Supplier } from '../../contracts/types';
+import { generateUuidV4 } from '../../services/crypto';
+import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
+import { exportCsvFile, toLocalDateIso, triggerElementPrint } from '../../services/formatters';
+import {
+  calculateTaxBreakdown,
+  formatAmountNumber,
+  formatMoney,
+  getCurrencyInfo,
+  roundMoney,
+} from '../../services/mathEngine';
+import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
+import { useUiStore } from '../../stores/uiStore';
+
+const PURCHASE_CATEGORIES = [
+  'مواد خام ومكونات',
+  'أصناف جاهزة للبيع',
+  'تغليف ومستهلكات',
+  'معدات وأدوات',
+  'أخرى',
+];
+
+interface DraftPurchaseItem extends PurchaseItem {
+  _rowKey: string;
+  qty_input?: string;
+  unit_cost_input?: string;
+}
+
+export function PurchasesPage() {
+  const activeTenant = useAuthStore((s) => s.activeTenant);
+  const activeBranch = useAuthStore((s) => s.activeBranch);
+  const activeStaff = useAuthStore((s) => s.activeStaff);
+  const planMatrix = useAuthStore((s) => s.planMatrix);
+  const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+
+  const rawMaterials = useCatalogStore((s) => s.rawMaterials);
+  const products = useCatalogStore((s) => s.products);
+  const catalogLoadedKey = useCatalogStore((s) => s.loadedKey);
+  const loadCatalog = useCatalogStore((s) => s.loadCatalog);
+
+  const suppliers = useFinanceStore((s) => s.suppliers);
+  const purchases = useFinanceStore((s) => s.purchases);
+  const loadFinance = useFinanceStore((s) => s.loadFinance);
+  const saveSupplier = useFinanceStore((s) => s.saveSupplier);
+  const deleteSupplier = useFinanceStore((s) => s.deleteSupplier);
+  const savePurchase = useFinanceStore((s) => s.savePurchase);
+  const addPurchasePayment = useFinanceStore((s) => s.addPurchasePayment);
+  const deletePurchasePayment = useFinanceStore((s) => s.deletePurchasePayment);
+  const deletePurchase = useFinanceStore((s) => s.deletePurchase);
+
+  const showToast = useUiStore((s) => s.showToast);
+  const openConfirm = useUiStore((s) => s.openConfirm);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const todayIso = toLocalDateIso();
+
+  const [tab, setTab] = useState<'invoices' | 'suppliers'>('invoices');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [supplierIdFilter, setSupplierIdFilter] = useState<string | null>(null);
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [savingPurchase, setSavingPurchase] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
+
+  // Purchase Modal
+  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [pDate, setPDate] = useState(todayIso);
+  const [pSupplierId, setPSupplierId] = useState('');
+  const [pCategory, setPCategory] = useState(PURCHASE_CATEGORIES[0]);
+  const [pVatMode, setPVatMode] = useState<VatMode>('exclusive');
+  const [pVatRate, setPVatRate] = useState('15');
+  const [pPaidAmt, setPPaidAmt] = useState('');
+  const [pPayMethod, setPPayMethod] = useState<'cash' | 'transfer' | 'card'>('transfer');
+  const [pNotes, setPNotes] = useState('');
+  const [pItems, setPItems] = useState<DraftPurchaseItem[]>([]);
+
+  // Supplier Modal
+  const [supModalOpen, setSupModalOpen] = useState(false);
+  const [editingSup, setEditingSup] = useState<Supplier | null>(null);
+  const [supName, setSupName] = useState('');
+  const [supPhone, setSupPhone] = useState('');
+  const [supVat, setSupVat] = useState('');
+  const [supNotes, setSupNotes] = useState('');
+  const [savingSup, setSavingSup] = useState(false);
+
+  // Settle Payment & Detail Preview Modals
+  const [payingPurchase, setPayingPurchase] = useState<Purchase | null>(null);
+  const [installmentAmt, setInstallmentAmt] = useState('');
+  const [installmentMethod, setInstallmentMethod] = useState<'cash' | 'transfer' | 'card'>('transfer');
+  const [installmentNote, setInstallmentNote] = useState('');
+  const [previewPurchase, setPreviewPurchase] = useState<Purchase | null>(null);
+
+  useEffect(() => {
+    setPage(1);
+    setSupplierIdFilter(null);
+    setStatusFilter('ALL');
+    setCatFilter('ALL');
+    setSearchInput('');
+    setDebouncedQuery('');
+    setPurchaseModalOpen(false);
+    setSupModalOpen(false);
+    setEditingSup(null);
+    setPayingPurchase(null);
+    setPreviewPurchase(null);
+    if (!activeTenant) return;
+    void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
+    void loadFinance(activeTenant.id, activeBranch?.id ?? null);
+  }, [activeTenant?.id, activeBranch?.id, loadCatalog, loadFinance]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim().toLowerCase());
+      setPage(1);
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [searchInput]);
+
+  useEffect(() => {
+    const qStatus = searchParams.get('status');
+    if (
+      qStatus === 'unpaid' ||
+      qStatus === 'partial' ||
+      qStatus === 'paid' ||
+      qStatus === 'due'
+    ) {
+      setTab('invoices');
+      setStatusFilter(qStatus);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const hasBomFeature =
+    isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'inventoryBom');
+  const canManageCatalog = isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog');
+  const expectedCatalogKey = activeTenant
+    ? `${activeTenant.id}:${activeBranch?.id ?? 'all'}`
+    : null;
+
+  useEffect(() => {
+    if (searchParams.get('autofill') !== 'low-stock' || !activeTenant) return;
+    if (!hasBomFeature) {
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (catalogLoadedKey !== expectedCatalogKey) return;
+    if (rawMaterials.length === 0) {
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const curInfo = getCurrencyInfo(activeTenant.currency_code);
+    const curDec = curInfo.decimals;
+    const lowMats = rawMaterials.filter((m) => Number(m.current_stock) <= Number(m.min_threshold));
+    const itemsToFill: DraftPurchaseItem[] = (lowMats.length > 0 ? lowMats : rawMaterials.slice(0, 1)).map(
+      (m) => {
+        const restockQty = Math.max(1, roundMoney(m.min_threshold * 2 - m.current_stock, 3));
+        const uCost = Math.max(0, Number(m.unit_cost) || 0);
+        return {
+          _rowKey: generateUuidV4(),
+          name: m.name,
+          unit: m.unit,
+          qty: restockQty,
+          qty_input: String(restockQty),
+          unit_cost: uCost,
+          unit_cost_input: String(uCost),
+          line_total: roundMoney(restockQty * uCost, curDec),
+          linked_material_id: m.id,
+          linked_product_id: null,
+          update_product_cost: false,
+        };
+      }
+    );
+    setPDate(todayIso);
+    setPSupplierId(suppliers[0]?.id || '');
+    setPCategory(PURCHASE_CATEGORIES[0]);
+    setPVatMode(activeTenant.vat_mode === 'none' ? 'none' : 'exclusive');
+    setPVatRate(String(activeTenant.vat_rate ?? curInfo.defaultVat ?? 15));
+    setPPaidAmt('');
+    setPPayMethod('transfer');
+    setPNotes('توريد نواقص المواد الخام تلقائياً');
+    setPItems(itemsToFill);
+    setPurchaseModalOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [
+    searchParams,
+    rawMaterials,
+    suppliers,
+    activeTenant,
+    todayIso,
+    setSearchParams,
+    hasBomFeature,
+    catalogLoadedKey,
+    expectedCatalogKey,
+  ]);
+
+  const filteredPurchases = useMemo(() => {
+    return purchases.filter((p) => {
+      if (supplierIdFilter && p.supplier_id !== supplierIdFilter) return false;
+      if (statusFilter === 'due') {
+        if ((Number(p.remaining_amount) || 0) <= 0) return false;
+      } else if (statusFilter !== 'ALL' && p.payment_status !== statusFilter) {
+        return false;
+      }
+      if (catFilter !== 'ALL' && p.category !== catFilter) return false;
+      if (!debouncedQuery) return true;
+      return `${p.reference_number} ${p.supplier_name} ${p.notes}`
+        .toLowerCase()
+        .includes(debouncedQuery);
+    });
+  }, [purchases, supplierIdFilter, statusFilter, catFilter, debouncedQuery]);
+
+  const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
+  const minCurrencyStep = dec === 0 ? 1 : Number((1 / Math.pow(10, dec)).toFixed(dec));
+
+  const kpis = useMemo(() => {
+    let total = 0;
+    let vat = 0;
+    let paid = 0;
+    let rem = 0;
+    let dueCount = 0;
+    for (const p of purchases) {
+      total = roundMoney(total + p.total, dec);
+      vat = roundMoney(vat + p.vat_amount, dec);
+      paid = roundMoney(paid + p.paid_amount, dec);
+      rem = roundMoney(rem + p.remaining_amount, dec);
+      if (p.remaining_amount > 0) dueCount += 1;
+    }
+    return { total, vat, paid, rem, dueCount };
+  }, [purchases, dec]);
+
+  if (!activeTenant || !activeBranch || (!activeStaff && !isSuperAdmin)) return null;
+
+  const actorStaffName = activeStaff?.name || 'مالك النظام';
+  const currInfo = getCurrencyInfo(activeTenant.currency_code);
+  const fmt = (v: number) =>
+    formatMoney(v, activeTenant.currency_code, activeTenant.currency_symbol);
+
+  const openNewPurchaseModal = () => {
+    const firstMat = hasBomFeature ? rawMaterials[0] : undefined;
+    const initialUnitCost = firstMat ? Math.max(0, Number(firstMat.unit_cost) || 0) : 0;
+    setPDate(todayIso);
+    setPSupplierId(suppliers[0]?.id || '');
+    setPCategory(PURCHASE_CATEGORIES[0]);
+    setPVatMode(activeTenant.vat_mode === 'none' ? 'none' : 'exclusive');
+    setPVatRate(String(activeTenant.vat_rate ?? currInfo.defaultVat ?? 15));
+    setPPaidAmt('');
+    setPPayMethod('transfer');
+    setPNotes('');
+    setPItems([
+      {
+        _rowKey: generateUuidV4(),
+        name: firstMat?.name || '',
+        unit: firstMat?.unit || 'كجم',
+        qty: 1,
+        qty_input: '1',
+        unit_cost: initialUnitCost,
+        unit_cost_input: initialUnitCost > 0 ? String(initialUnitCost) : '',
+        line_total: initialUnitCost,
+        linked_material_id: firstMat?.id || null,
+        linked_product_id: null,
+        update_product_cost: false,
+      },
+    ]);
+    setPurchaseModalOpen(true);
+  };
+
+  const safeDraftVatRate =
+    pVatMode === 'none'
+      ? 0
+      : Math.max(0, Math.min(30, Number.isFinite(Number(pVatRate)) ? Number(pVatRate) : 0));
+  const draftItemsSum = roundMoney(
+    pItems.reduce(
+      (s, it) =>
+        s +
+        roundMoney(
+          roundMoney(Math.max(0, Number(it.qty) || 0), 3) *
+            roundMoney(Math.max(0, Number(it.unit_cost) || 0), 3),
+          dec
+        ),
+      0
+    ),
+    dec
+  );
+  const draftTax = calculateTaxBreakdown(draftItemsSum, pVatMode, safeDraftVatRate, dec);
+
+  const handleSavePurchase = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingPurchase) return;
+    if (pItems.length === 0) {
+      showToast('⚠️ أضف بنداً واحداً على الأقل قبل اعتماد فاتورة المشتريات.', 'amber');
+      return;
+    }
+
+    const sanitizedItems: PurchaseItem[] = [];
+    for (const it of pItems) {
+      const q = Number(it.qty_input ?? it.qty);
+      const c = Number(it.unit_cost_input ?? it.unit_cost);
+      if (!it.name.trim()) {
+        showToast('⚠️ أدخل اسم جميع بنود الفاتورة.', 'amber');
+        return;
+      }
+      if (!Number.isFinite(q) || q <= 0 || q > 1_000_000) {
+        showToast(`⚠️ كمية البند «${it.name}» غير صحيحة.`, 'amber');
+        return;
+      }
+      if (!Number.isFinite(c) || c < 0 || c > 10_000_000) {
+        showToast(`⚠️ سعر وحدة البند «${it.name}» غير صحيح.`, 'amber');
+        return;
+      }
+      const cleanQty = roundMoney(q, 3);
+      const cleanUnitCost = roundMoney(c, 3);
+      sanitizedItems.push({
+        name: it.name.trim(),
+        unit: it.unit || 'وحدة',
+        qty: cleanQty,
+        unit_cost: cleanUnitCost,
+        line_total: roundMoney(cleanQty * cleanUnitCost, dec),
+        linked_material_id: hasBomFeature ? it.linked_material_id : null,
+        linked_product_id: canManageCatalog ? it.linked_product_id : null,
+        update_product_cost: Boolean(canManageCatalog && it.linked_product_id && it.update_product_cost),
+      });
+    }
+
+    const sanitizedSum = roundMoney(
+      sanitizedItems.reduce((s, it) => s + it.line_total, 0),
+      dec
+    );
+    const sanitizedTax = calculateTaxBreakdown(sanitizedSum, pVatMode, safeDraftVatRate, dec);
+    if (
+      !Number.isFinite(sanitizedSum) ||
+      !Number.isFinite(sanitizedTax.grandTotal) ||
+      sanitizedSum > 999_999_999 ||
+      sanitizedTax.grandTotal > 999_999_999
+    ) {
+      showToast('⚠️ إجمالي الفاتورة يتجاوز الحد الأقصى المسموح به (999,999,999).', 'amber');
+      return;
+    }
+    const trimmedPaid = pPaidAmt.trim();
+    const initialPaid = trimmedPaid === '' ? sanitizedTax.grandTotal : Number(trimmedPaid);
+    if (!Number.isFinite(initialPaid) || initialPaid < 0) {
+      showToast('⚠️ أدخل مبلغاً مدفوعاً صحيحاً (أو اتركه فارغاً للسداد الكامل).', 'amber');
+      return;
+    }
+
+    setSavingPurchase(true);
+    try {
+      const sup = suppliers.find((s) => s.id === pSupplierId) || null;
+
+      const pur = await savePurchase({
+        tenantId: activeTenant.id,
+        branchId: activeBranch.id,
+        purchaseDate: pDate,
+        supplierId: sup?.id || null,
+        supplierName: sup?.name || 'مورد نقدي',
+        category: pCategory,
+        vatMode: pVatMode,
+        vatRate: safeDraftVatRate,
+        items: sanitizedItems,
+        initialPaidAmount: initialPaid,
+        paymentMethod: pPayMethod,
+        notes: pNotes,
+        actorName: actorStaffName,
+        decimals: dec,
+      });
+      setPurchaseModalOpen(false);
+      showToast(`🛒 تم اعتماد فاتورة المشتريات ${pur.reference_number}`, 'forest');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر اعتماد فاتورة المشتريات', 'rose');
+    } finally {
+      setSavingPurchase(false);
+    }
+  };
+
+  const openSupModal = (sup: Supplier | null = null) => {
+    setEditingSup(sup);
+    if (sup) {
+      setSupName(sup.name);
+      setSupPhone(sup.phone);
+      setSupVat(sup.vat_number);
+      setSupNotes(sup.notes);
+    } else {
+      setSupName('');
+      setSupPhone('');
+      setSupVat('');
+      setSupNotes('');
+    }
+    setSupModalOpen(true);
+  };
+
+  const handleSaveSup = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingSup || !supName.trim()) return;
+    setSavingSup(true);
+    try {
+      await saveSupplier({
+        id: editingSup?.id,
+        tenantId: activeTenant.id,
+        name: supName,
+        phone: supPhone,
+        vat_number: supVat,
+        notes: supNotes,
+      });
+      setSupModalOpen(false);
+      showToast('✅ تم حفظ بيانات المورد', 'forest');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر حفظ بيانات المورد', 'rose');
+    } finally {
+      setSavingSup(false);
+    }
+  };
+
+  const pagedPurchases = filteredPurchases.slice(
+    (page - 1) * TABLE_PAGINATION_SIZE,
+    page * TABLE_PAGINATION_SIZE
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="bg-white rounded-2xl p-4 border border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-extrabold text-gray-900">
+            🛒 إدارة المشتريات والموردين والذمم الآجلة
+          </h1>
+          <p className="text-xs text-gray-500">
+            تسجيل فواتير التوريد وتغذية مخزون المواد الخام آلياً ومتابعة ضريبة المدخلات (Input VAT)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (filteredPurchases.length === 0) return;
+              exportCsvFile(
+                `المشتريات-${todayIso}.csv`,
+                ['رقم الفاتورة', 'التاريخ', 'المورد', 'التصنيف', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'المدفوع', 'المتبقي'],
+                filteredPurchases.map((p) => [
+                  p.reference_number,
+                  p.purchase_date,
+                  p.supplier_name,
+                  p.category,
+                  formatAmountNumber(p.subtotal, activeTenant.currency_code),
+                  formatAmountNumber(p.vat_amount, activeTenant.currency_code),
+                  formatAmountNumber(p.total, activeTenant.currency_code),
+                  formatAmountNumber(p.paid_amount, activeTenant.currency_code),
+                  formatAmountNumber(p.remaining_amount, activeTenant.currency_code),
+                ])
+              );
+              showToast(`✅ تم تصدير ${filteredPurchases.length} فاتورة مشتريات`, 'forest');
+            }}
+            className="btn btn-secondary btn-md"
+          >
+            ⬇️ تصدير Excel
+          </button>
+          <button type="button" onClick={() => openSupModal(null)} className="btn btn-secondary btn-md">
+            🤝 + مورد جديد
+          </button>
+          <button type="button" onClick={openNewPurchaseModal} className="btn btn-primary btn-md">
+            ➕ فاتورة مشتريات جديدة
+          </button>
+        </div>
+      </div>
+
+      {/* 4 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">
+          <span className="text-xs font-bold text-gray-500">إجمالي المشتريات</span>
+          <p className="text-xl font-extrabold text-gray-900 mt-1">{fmt(kpis.total)}</p>
+          <p className="text-[11px] text-gray-600 mt-0.5">من {purchases.length} فاتورة</p>
+        </div>
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">
+          <span className="text-xs font-bold text-gray-500">ضريبة المدخلات (Input VAT)</span>
+          <p className="text-xl font-extrabold text-blue-700 mt-1">{fmt(kpis.vat)}</p>
+          <p className="text-[11px] text-gray-600 mt-0.5">تُخصم من ضريبة المخرجات بالإقرار</p>
+        </div>
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">
+          <span className="text-xs font-bold text-gray-500">المدفوع للموردين</span>
+          <p className="text-xl font-extrabold text-emerald-700 mt-1">{fmt(kpis.paid)}</p>
+          <p className="text-[11px] text-gray-600 mt-0.5">المبالغ المسددة فعلياً</p>
+        </div>
+        <div className="bg-white rounded-2xl p-4 border border-gray-200">
+          <span className="text-xs font-bold text-gray-500">الذمم الآجلة المتبقية</span>
+          <p className="text-xl font-extrabold text-amber-700 mt-1">{fmt(kpis.rem)}</p>
+          <p className="text-[11px] text-gray-600 mt-0.5">{kpis.dueCount} فواتير مستحقة</p>
+        </div>
+      </div>
+
+      {/* Sub-Tabs */}
+      <div className="segmented-group">
+        <button
+          type="button"
+          onClick={() => setTab('invoices')}
+          className={`segmented-item ${tab === 'invoices' ? 'is-active' : ''}`}
+        >
+          🧾 سجل فواتير المشتريات
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('suppliers')}
+          className={`segmented-item ${tab === 'suppliers' ? 'is-active' : ''}`}
+        >
+          🤝 الموردون والذمم الآجلة ({suppliers.length})
+        </button>
+      </div>
+
+      {/* TAB 1: Purchases Table */}
+      {tab === 'invoices' && (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <span className="absolute inset-y-0 right-3 flex items-center text-gray-400 text-xs pointer-events-none">
+                🔍
+              </span>
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="ابحث برقم الفاتورة أو المورد..."
+                className="w-full h-9 pr-9 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {supplierIdFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierIdFilter(null);
+                    setPage(1);
+                  }}
+                  className="btn btn-soft btn-sm"
+                >
+                  🤝 المورد: {suppliers.find((s) => s.id === supplierIdFilter)?.name || 'محدد'} ✕
+                </button>
+              )}
+              <select
+                aria-label="تصفية المشتريات حسب حالة السداد"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
+              >
+                <option value="ALL">كل حالات السداد</option>
+                <option value="due">⚠️ كل المستحق (آجل + جزئي)</option>
+                <option value="paid">✓ مدفوع</option>
+                <option value="partial">⏳ جزئي</option>
+                <option value="unpaid">📌 آجل</option>
+              </select>
+              <select
+                aria-label="تصفية المشتريات حسب التصنيف"
+                value={catFilter}
+                onChange={(e) => {
+                  setCatFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold"
+              >
+                <option value="ALL">كل التصنيفات</option>
+                {PURCHASE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
+                  <th className="py-3 px-4">رقم الفاتورة</th>
+                  <th className="py-3 px-3">التاريخ</th>
+                  <th className="py-3 px-3">المورد</th>
+                  <th className="py-3 px-3">التصنيف</th>
+                  <th className="py-3 px-3">الإجمالي</th>
+                  <th className="py-3 px-3">المدفوع</th>
+                  <th className="py-3 px-3">المتبقي</th>
+                  <th className="py-3 px-3 text-center">الحالة</th>
+                  <th className="py-3 px-4 text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 text-xs sm:text-sm">
+                {pagedPurchases.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-8 text-center text-gray-600 font-bold">
+                      لا توجد فواتير مشتريات مطابقة
+                    </td>
+                  </tr>
+                ) : (
+                  pagedPurchases.map((pur) => (
+                    <tr key={pur.id} className="hover:bg-stoneBg/60">
+                      <td className="py-3 px-4 font-mono font-extrabold text-forest whitespace-nowrap">
+                        {pur.reference_number}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-xs text-gray-600 whitespace-nowrap">
+                        {pur.purchase_date}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-gray-900">{pur.supplier_name}</td>
+                      <td className="py-3 px-3 text-xs text-gray-500">{pur.category}</td>
+                      <td className="py-3 px-3 font-extrabold text-gray-900 whitespace-nowrap">
+                        {fmt(pur.total)}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-emerald-700 whitespace-nowrap">
+                        {fmt(pur.paid_amount)}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-amber-700 whitespace-nowrap">
+                        {fmt(pur.remaining_amount)}
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            pur.payment_status === 'paid'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : pur.payment_status === 'partial'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {pur.payment_status === 'paid'
+                            ? '✓ مدفوع'
+                            : pur.payment_status === 'partial'
+                            ? '⏳ جزئي'
+                            : '📌 آجل'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <div className="tbl-actions">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPurchase(pur)}
+                            className="btn btn-soft btn-sm"
+                          >
+                            عرض
+                          </button>
+                          {pur.remaining_amount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayingPurchase(pur);
+                                setInstallmentAmt(String(pur.remaining_amount));
+                                setInstallmentNote('');
+                              }}
+                              className="btn btn-accent btn-sm"
+                            >
+                              💵 سداد
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openConfirm({
+                                title: 'حذف فاتورة المشتريات',
+                                message: `هل تريد حذف الفاتورة ${pur.reference_number}؟ سيتم عكس كميات المواد الخام المرتبطة بالمخزون تلقائياً.`,
+                                danger: true,
+                                onConfirm: async () => {
+                                  try {
+                                    await deletePurchase(pur.id, activeTenant.id, actorStaffName);
+                                    showToast('🗑️ تم حذف الفاتورة وعكس أثرها المخزني', 'amber');
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error ? err.message : 'تعذر حذف فاتورة المشتريات',
+                                      'rose'
+                                    );
+                                  }
+                                },
+                              })
+                            }
+                            className="btn btn-danger btn-sm"
+                          >
+                            حذف
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar page={page} totalItems={filteredPurchases.length} onPageChange={setPage} />
+        </div>
+      )}
+
+      {/* TAB 2: Suppliers Directory */}
+      {tab === 'suppliers' && (
+        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
+                  <th className="py-3 px-4">اسم المورد</th>
+                  <th className="py-3 px-3">الجوال / الضريبي</th>
+                  <th className="py-3 px-3 text-center">فواتير الفرع</th>
+                  <th className="py-3 px-3">مشتريات الفرع</th>
+                  <th className="py-3 px-3">المدفوع</th>
+                  <th className="py-3 px-3">المتبقي بالفرع</th>
+                  <th className="py-3 px-4 text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 text-xs sm:text-sm">
+                {suppliers.map((s) => {
+                  const sOrders = purchases.filter((p) => p.supplier_id === s.id);
+                  const tot = roundMoney(sOrders.reduce((acc, o) => acc + o.total, 0), dec);
+                  const paid = roundMoney(sOrders.reduce((acc, o) => acc + o.paid_amount, 0), dec);
+                  const rem = roundMoney(sOrders.reduce((acc, o) => acc + o.remaining_amount, 0), dec);
+                  return (
+                    <tr key={s.id} className="hover:bg-stoneBg/60">
+                      <td className="py-3 px-4 font-extrabold text-gray-900">{s.name}</td>
+                      <td className="py-3 px-3 text-xs font-mono text-gray-500">
+                        {s.phone || '-'} {s.vat_number ? `• ${s.vat_number}` : ''}
+                      </td>
+                      <td className="py-3 px-3 text-center font-bold">{sOrders.length}</td>
+                      <td className="py-3 px-3 font-extrabold text-gray-900">{fmt(tot)}</td>
+                      <td className="py-3 px-3 font-bold text-emerald-700">{fmt(paid)}</td>
+                      <td className="py-3 px-3 font-extrabold text-amber-700">{fmt(rem)}</td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <div className="tbl-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTab('invoices');
+                              setSupplierIdFilter(s.id);
+                              setSearchInput('');
+                              setDebouncedQuery('');
+                              setPage(1);
+                            }}
+                            className="btn btn-soft btn-sm"
+                          >
+                            🧾 فواتيره
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openSupModal(s)}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openConfirm({
+                                title: 'حذف مورد',
+                                message: `هل تريد حذف «${s.name}»؟`,
+                                danger: true,
+                                onConfirm: async () => {
+                                  try {
+                                    const res = await deleteSupplier(s.id, activeTenant.id);
+                                    if (!res.ok) {
+                                      showToast(res.error || 'تعذر حذف المورد', 'rose');
+                                      return;
+                                    }
+                                    if (supplierIdFilter === s.id) setSupplierIdFilter(null);
+                                    showToast('🗑️ تم حذف المورد', 'amber');
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error ? err.message : 'تعذر حذف المورد',
+                                      'rose'
+                                    );
+                                  }
+                                },
+                              })
+                            }
+                            className="btn btn-danger btn-sm"
+                          >
+                            حذف
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* New Purchase Invoice Modal */}
+      <Modal
+        open={purchaseModalOpen}
+        onClose={() => setPurchaseModalOpen(false)}
+        title="🛒 تسجيل فاتورة مشتريات / توريد"
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSavePurchase} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label htmlFor="pur-sup-sel" className="font-bold text-gray-700 block mb-1">المورد:</label>
+              <select
+                id="pur-sup-sel"
+                value={pSupplierId}
+                onChange={(e) => setPSupplierId(e.target.value)}
+                className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              >
+                <option value="">مورد مباشر</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="pur-date-inp" className="font-bold text-gray-700 block mb-1">التاريخ:</label>
+              <input
+                id="pur-date-inp"
+                type="date"
+                required
+                value={pDate}
+                onChange={(e) => setPDate(e.target.value)}
+                className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              />
+            </div>
+            <div>
+              <label htmlFor="pur-cat-sel" className="font-bold text-gray-700 block mb-1">التصنيف:</label>
+              <select
+                id="pur-cat-sel"
+                value={pCategory}
+                onChange={(e) => setPCategory(e.target.value)}
+                className="w-full h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              >
+                {PURCHASE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="pur-vat-mode-sel" className="font-bold text-gray-700 block mb-1">نظام الضريبة:</label>
+              <div className="flex items-center gap-1.5">
+                <select
+                  id="pur-vat-mode-sel"
+                  value={pVatMode}
+                  onChange={(e) => setPVatMode(e.target.value as VatMode)}
+                  className="flex-1 h-9 px-2 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+                >
+                  <option value="exclusive">تُضاف ({safeDraftVatRate}%)</option>
+                  <option value="inclusive">مشمولة ({safeDraftVatRate}%)</option>
+                  <option value="none">بدون ضريبة</option>
+                </select>
+                {pVatMode !== 'none' && (
+                  <input
+                    type="number"
+                    min="0"
+                    max="30"
+                    step="0.5"
+                    dir="ltr"
+                    value={pVatRate}
+                    onChange={(e) => setPVatRate(e.target.value)}
+                    title="نسبة ضريبة المشتريات %"
+                    aria-label="نسبة ضريبة المشتريات"
+                    className="w-16 h-9 px-1.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-center text-forest"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-gray-800">بنود الفاتورة وربط المخزون:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setPItems((prev) => [
+                    ...prev,
+                    {
+                      _rowKey: generateUuidV4(),
+                      name: '',
+                      unit: 'كجم',
+                      qty: 1,
+                      qty_input: '1',
+                      unit_cost: 0,
+                      unit_cost_input: '',
+                      line_total: 0,
+                      linked_material_id: null,
+                      linked_product_id: null,
+                      update_product_cost: false,
+                    },
+                  ])
+                }
+                className="btn btn-soft btn-sm"
+              >
+                + بند جديد
+              </button>
+            </div>
+
+            {pItems.map((it) => (
+              <div key={it._rowKey} className="bg-white rounded-xl p-2 border border-gray-200 space-y-1.5">
+                <div className="grid grid-cols-12 gap-1.5 items-center">
+                  <input
+                    type="text"
+                    required
+                    value={it.name}
+                    onChange={(e) =>
+                      setPItems((prev) =>
+                        prev.map((x) => (x._rowKey === it._rowKey ? { ...x, name: e.target.value } : x))
+                      )
+                    }
+                    placeholder="اسم الصنف المورّد"
+                    className="col-span-5 h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg font-bold"
+                  />
+                  <input
+                    type="number"
+                    required
+                    min="0.001"
+                    step="any"
+                    dir="ltr"
+                    value={it.qty_input ?? String(it.qty)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const parsed = Number(raw);
+                      setPItems((prev) =>
+                        prev.map((x) => {
+                          if (x._rowKey !== it._rowKey) return x;
+                          const q = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+                          return {
+                            ...x,
+                            qty_input: raw,
+                            qty: q,
+                            line_total: roundMoney(q * x.unit_cost, dec),
+                          };
+                        })
+                      );
+                    }}
+                    placeholder="الكمية"
+                    className="col-span-2 h-8 px-1.5 bg-stoneBg border border-gray-200 rounded-lg text-center font-bold"
+                  />
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="any"
+                    dir="ltr"
+                    value={it.unit_cost_input ?? String(it.unit_cost)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const parsed = Number(raw);
+                      setPItems((prev) =>
+                        prev.map((x) => {
+                          if (x._rowKey !== it._rowKey) return x;
+                          const c = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+                          return {
+                            ...x,
+                            unit_cost_input: raw,
+                            unit_cost: c,
+                            line_total: roundMoney(x.qty * c, dec),
+                          };
+                        })
+                      );
+                    }}
+                    placeholder="سعر الوحدة"
+                    className="col-span-4 h-8 px-1.5 bg-stoneBg border border-gray-200 rounded-lg text-center font-extrabold text-forest"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPItems((prev) => prev.filter((x) => x._rowKey !== it._rowKey))}
+                    className="col-span-1 btn btn-danger btn-icon-sm !w-full !h-8"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {(hasBomFeature || canManageCatalog) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {hasBomFeature && (
+                      <select
+                        aria-label="ربط البند بمادة خام لزيادة المخزون"
+                        value={it.linked_material_id || ''}
+                        onChange={(e) => {
+                          const matId = e.target.value || null;
+                          const mat = rawMaterials.find((m) => m.id === matId);
+                          setPItems((prev) =>
+                            prev.map((x) =>
+                              x._rowKey === it._rowKey
+                                ? {
+                                    ...x,
+                                    linked_material_id: matId,
+                                    name: mat ? mat.name : x.name,
+                                    unit: mat ? mat.unit : x.unit,
+                                  }
+                                : x
+                            )
+                          );
+                        }}
+                        className="h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg text-[11px] font-bold"
+                      >
+                        <option value="">-- لا تربط بمادة خام --</option>
+                        {rawMaterials.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            📦 زيادة مخزون: {m.name} ({m.unit})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {canManageCatalog && (
+                      <select
+                        aria-label="تحديث تكلفة صنف بيع (اختياري)"
+                        value={it.linked_product_id || ''}
+                        onChange={(e) => {
+                          const pid = e.target.value || null;
+                          setPItems((prev) =>
+                            prev.map((x) =>
+                              x._rowKey === it._rowKey
+                                ? { ...x, linked_product_id: pid, update_product_cost: Boolean(pid) }
+                                : x
+                            )
+                          );
+                        }}
+                        className="h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg text-[11px] font-bold"
+                      >
+                        <option value="">-- تحديث تكلفة صنف بيع (اختياري) --</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            🍔 {p.name_ar}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label htmlFor="pur-paid-inp" className="font-bold text-gray-700 block mb-1">
+                المدفوع الآن (اتركه فارغاً = كامل):
+              </label>
+              <input
+                id="pur-paid-inp"
+                type="number"
+                min="0"
+                step="any"
+                dir="ltr"
+                value={pPaidAmt}
+                onChange={(e) => setPPaidAmt(e.target.value)}
+                placeholder={String(draftTax.grandTotal)}
+                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
+              />
+            </div>
+            <div>
+              <label htmlFor="pur-pay-method-sel" className="font-bold text-gray-700 block mb-1">وسيلة الدفع:</label>
+              <select
+                id="pur-pay-method-sel"
+                value={pPayMethod}
+                onChange={(e) => setPPayMethod(e.target.value as 'cash' | 'transfer' | 'card')}
+                className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+              >
+                <option value="transfer">🏦 تحويل بنكي</option>
+                <option value="cash">💵 نقدي من الخزنة</option>
+                <option value="card">💳 بطاقة</option>
+              </select>
+            </div>
+            <div className="bg-forest-soft rounded-xl px-3 py-1.5 border border-forest/20 flex flex-col justify-center">
+              <span className="text-[10px] text-forest font-bold">
+                الضريبة: {fmt(draftTax.vatAmount)}
+              </span>
+              <strong className="text-sm font-extrabold text-forest">
+                الإجمالي: {fmt(draftTax.grandTotal)}
+              </strong>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={pNotes}
+            onChange={(e) => setPNotes(e.target.value)}
+            placeholder="ملاحظات إضافية على الفاتورة..."
+            className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+          />
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              disabled={savingPurchase || pItems.length === 0}
+              className="btn btn-primary btn-md flex-1"
+            >
+              {savingPurchase ? '⏳ جاري الاعتماد...' : '✅ اعتماد فاتورة المشتريات وتحديث المخزون'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPurchaseModalOpen(false)}
+              className="btn btn-ghost btn-md"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Supplier Modal */}
+      <Modal
+        open={supModalOpen}
+        onClose={() => setSupModalOpen(false)}
+        title={editingSup ? 'تعديل بيانات المورد' : '+ إضافة مورد جديد'}
+        maxWidthClass="max-w-sm"
+      >
+        <form onSubmit={handleSaveSup} className="space-y-3 text-xs">
+          <div>
+            <label className="font-bold text-gray-700 block mb-1">اسم المورد *</label>
+            <input
+              type="text"
+              required
+              value={supName}
+              onChange={(e) => setSupName(e.target.value)}
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-gray-700 block mb-1">رقم الجوال</label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={supPhone}
+              onChange={(e) => setSupPhone(e.target.value)}
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-gray-700 block mb-1">الرقم الضريبي</label>
+            <input
+              type="text"
+              dir="ltr"
+              value={supVat}
+              onChange={(e) => setSupVat(e.target.value)}
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
+            />
+          </div>
+          <input
+            type="text"
+            value={supNotes}
+            onChange={(e) => setSupNotes(e.target.value)}
+            placeholder="ملاحظات التوريد..."
+            className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl"
+          />
+          <div className="flex items-center gap-2 pt-2">
+            <button type="submit" disabled={savingSup} className="btn btn-primary btn-md flex-1">
+              {savingSup ? '⏳ جاري الحفظ...' : '💾 حفظ المورد'}
+            </button>
+            <button type="button" onClick={() => setSupModalOpen(false)} className="btn btn-ghost btn-md">
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Installment Payment Modal */}
+      <Modal
+        open={Boolean(payingPurchase)}
+        onClose={() => setPayingPurchase(null)}
+        title={`💵 سداد دفعة — ${payingPurchase?.reference_number || ''}`}
+        maxWidthClass="max-w-sm"
+      >
+        {payingPurchase && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (savingPayment) return;
+              setSavingPayment(true);
+              try {
+                const res = await addPurchasePayment({
+                  purchaseId: payingPurchase.id,
+                  amount: Number(installmentAmt),
+                  method: installmentMethod,
+                  date: todayIso,
+                  note: installmentNote,
+                  decimals: dec,
+                });
+                if (!res.ok) {
+                  showToast(res.error || 'تعذر تسجيل الدفعة', 'amber');
+                  return;
+                }
+                setPayingPurchase(null);
+                showToast('✅ تم تسجيل سداد الدفعة وتحديث الرصيد', 'forest');
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : 'تعذر تسجيل الدفعة', 'rose');
+              } finally {
+                setSavingPayment(false);
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <p className="font-bold text-gray-700">
+              المورد: <strong>{payingPurchase.supplier_name}</strong> • المتبقي:{' '}
+              <strong className="text-amber-700">{fmt(payingPurchase.remaining_amount)}</strong>
+            </p>
+            <input
+              type="number"
+              required
+              min={minCurrencyStep}
+              max={payingPurchase.remaining_amount}
+              step="any"
+              dir="ltr"
+              value={installmentAmt}
+              onChange={(e) => setInstallmentAmt(e.target.value)}
+              className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-base font-extrabold text-forest"
+            />
+            <select
+              value={installmentMethod}
+              onChange={(e) => setInstallmentMethod(e.target.value as 'cash' | 'transfer' | 'card')}
+              className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold"
+            >
+              <option value="transfer">تحويل بنكي</option>
+              <option value="cash">نقدي</option>
+              <option value="card">بطاقة</option>
+            </select>
+            <input
+              type="text"
+              value={installmentNote}
+              onChange={(e) => setInstallmentNote(e.target.value)}
+              placeholder="ملاحظة الدفع..."
+              className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl"
+            />
+            <div className="flex items-center gap-2">
+              <button type="submit" disabled={savingPayment} className="btn btn-primary btn-md flex-1">
+                {savingPayment ? '⏳ جاري السداد...' : '✓ تأكيد السداد'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayingPurchase(null)}
+                className="btn btn-ghost btn-md"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Purchase Detail A4 Modal */}
+      <Modal
+        open={Boolean(previewPurchase)}
+        onClose={() => setPreviewPurchase(null)}
+        title={`📄 تفاصيل فاتورة المشتريات ${previewPurchase?.reference_number || ''}`}
+        maxWidthClass="max-w-md"
+      >
+        {previewPurchase && (
+          <div className="space-y-3 text-xs">
+            <div id="printable-purchase-a4" className="bg-white p-3 rounded-2xl border border-gray-200 space-y-2.5">
+              <div className="border-b border-gray-200 pb-2 flex justify-between">
+                <div>
+                  <h3 className="font-extrabold text-sm">{activeTenant.name_ar}</h3>
+                  <p className="text-gray-500">المورد: {previewPurchase.supplier_name}</p>
+                </div>
+                <div className="text-left font-mono">
+                  <strong>{previewPurchase.reference_number}</strong>
+                  <p className="text-gray-500">{previewPurchase.purchase_date}</p>
+                </div>
+              </div>
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-200 text-gray-500">
+                    <th className="py-1">البند</th>
+                    <th className="py-1 text-center">الكمية</th>
+                    <th className="py-1 text-left">الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {previewPurchase.items.map((it, idx) => (
+                    <tr key={idx}>
+                      <td className="py-1.5 font-bold">{it.name}</td>
+                      <td className="py-1.5 text-center">{it.qty} {it.unit}</td>
+                      <td className="py-1.5 text-left font-bold">{fmt(it.line_total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="border-t border-gray-200 pt-2 space-y-1">
+                <div className="flex justify-between"><span>الصافي:</span><strong>{fmt(previewPurchase.subtotal)}</strong></div>
+                <div className="flex justify-between"><span>الضريبة:</span><strong>{fmt(previewPurchase.vat_amount)}</strong></div>
+                <div className="flex justify-between font-extrabold text-forest text-sm"><span>الإجمالي:</span><strong>{fmt(previewPurchase.total)}</strong></div>
+                <div className="flex justify-between text-emerald-700 font-bold"><span>المدفوع:</span><strong>{fmt(previewPurchase.paid_amount)}</strong></div>
+                <div className="flex justify-between text-amber-800 font-bold"><span>المتبقي:</span><strong>{fmt(previewPurchase.remaining_amount)}</strong></div>
+              </div>
+
+              {(previewPurchase.payments || []).length > 0 && (
+                <div className="border-t border-gray-200 pt-2 space-y-1.5 print:hidden">
+                  <p className="font-extrabold text-gray-800">💵 سجل الدفعات المسددة:</p>
+                  {previewPurchase.payments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="bg-stoneBg rounded-xl px-2.5 py-1.5 border border-gray-200 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <strong className="text-emerald-700">{fmt(pay.amount)}</strong>{' '}
+                        <span className="text-[10px] text-gray-500">
+                          ({pay.date} • {pay.method === 'cash' ? 'نقدي' : pay.method === 'card' ? 'بطاقة' : 'تحويل'})
+                        </span>
+                        {pay.note && <p className="text-[10px] text-gray-600">{pay.note}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openConfirm({
+                            title: 'حذف دفعة سداد',
+                            message: `هل تريد إلغاء دفعة (${fmt(pay.amount)}) وإعادتها كرصيد متبقٍ للمورد؟`,
+                            danger: true,
+                            confirmLabel: 'حذف الدفعة',
+                            onConfirm: async () => {
+                              try {
+                                await deletePurchasePayment({
+                                  purchaseId: previewPurchase.id,
+                                  paymentId: pay.id,
+                                  decimals: dec,
+                                });
+                                const refreshed = useFinanceStore
+                                  .getState()
+                                  .purchases.find((p) => p.id === previewPurchase.id);
+                                setPreviewPurchase(refreshed || null);
+                                showToast('🗑️ تم إلغاء الدفعة وتحديث الرصيد المتبقي', 'amber');
+                              } catch (err) {
+                                showToast(
+                                  err instanceof Error ? err.message : 'تعذر حذف الدفعة',
+                                  'rose'
+                                );
+                              }
+                            },
+                          })
+                        }
+                        className="btn btn-danger btn-icon-sm"
+                        title="حذف الدفعة"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => triggerElementPrint('printable-purchase-a4', 'print-a4')}
+                className="btn btn-primary btn-md"
+              >
+                🖨️ طباعة A4
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewPurchase(null)}
+                className="btn btn-ghost btn-md"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export default PurchasesPage;

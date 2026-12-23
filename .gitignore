@@ -1,0 +1,25 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+*.local
+.DS_Store
+Thumbs.db
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example
+
+# client delivery packages
+release/
+desktop/node_modules/
+desktop/dist/
+desktop/protected/
+
+# private license signing keys & local keygen ledger (NEVER commit!)
+tools/license-keygen/keys/
+tools/license-keygen/issued-licenses.json
+*.pem
