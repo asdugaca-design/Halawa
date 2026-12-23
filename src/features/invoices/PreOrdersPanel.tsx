@@ -654,9 +654,18 @@ export function PreOrdersPanel({
                         scope="row"
                         className="sticky start-0 bg-white py-3 px-4 font-extrabold text-gray-900 whitespace-nowrap"
                       >
-                        <div dir="ltr" className="inline-block font-mono text-forest">#{po.order_number}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span dir="ltr" className="inline-block font-mono text-forest">
+                            #{po.order_number}
+                          </span>
+                          {po.order_number.startsWith('B2B-') && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold">
+                              🏪 بوابة الجملة
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] font-bold text-amber-800 mt-0.5">
-                          🎉 {po.occasion_label}
+                          {po.order_number.startsWith('B2B-') ? '📦' : '🎉'} {po.occasion_label}
                         </div>
                       </th>
                       <td className="py-3 px-3 whitespace-nowrap">

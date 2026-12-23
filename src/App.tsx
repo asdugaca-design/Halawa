@@ -23,6 +23,7 @@ const CloudZatcaPage = lazy(() => import('./features/zatca-escpos/CloudZatcaPage
 
 // Strictly isolated public customer menu bundle (< 90 KB gzipped)
 const PublicMenuPage = lazy(() => import('./features/menu/PublicMenuPage'));
+const B2bPortalPage = lazy(() => import('./features/menu/B2bPortalPage'));
 const StandaloneKdsPage = lazy(() => import('./features/kds-pager/StandaloneKdsPage'));
 const StandaloneTvPagerPage = lazy(() => import('./features/kds-pager/StandaloneTvPagerPage'));
 
@@ -67,6 +68,7 @@ export function App() {
 
             {/* Public Customer & Display Routes (isolated from staff shell, Dexie & Supabase upfront) */}
             <Route path="/m/:tenantSlug" element={<PublicMenuPage />} />
+            <Route path="/b2b/:tenantSlug" element={<B2bPortalPage />} />
             <Route path="/tv-menu/:tenantSlug" element={<PublicMenuPage initialTvMode />} />
             <Route path="/kds-screen/:tenantSlug" element={<StandaloneKdsPage />} />
             <Route path="/tv-pager/:tenantSlug" element={<StandaloneTvPagerPage />} />

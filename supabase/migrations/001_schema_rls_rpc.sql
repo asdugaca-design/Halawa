@@ -532,9 +532,10 @@ CREATE TABLE IF NOT EXISTS public.customers (
   vat_number text NOT NULL DEFAULT '',
   notes text NOT NULL DEFAULT '',
   custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb,
+  portal_pin text NOT NULL DEFAULT '',
   UNIQUE (tenant_id, phone)
 );
--- Idempotent column upgrades for pre-existing databases (wholesale & credit accounts + custom B2B prices)
+-- Idempotent column upgrades for pre-existing databases (wholesale & credit accounts + custom B2B prices + portal PIN)
 ALTER TABLE public.customers
   ADD COLUMN IF NOT EXISTS customer_type text NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('retail', 'wholesale')),
   ADD COLUMN IF NOT EXISTS credit_enabled boolean NOT NULL DEFAULT false,
@@ -543,7 +544,8 @@ ALTER TABLE public.customers
   ADD COLUMN IF NOT EXISTS opening_balance numeric(12, 3) NOT NULL DEFAULT 0 CHECK (opening_balance >= 0),
   ADD COLUMN IF NOT EXISTS vat_number text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb;
+  ADD COLUMN IF NOT EXISTS custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS portal_pin text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS customers_tenant_id_idx ON public.customers (tenant_id);
 CREATE INDEX IF NOT EXISTS customers_tenant_credit_idx ON public.customers (tenant_id, customer_type) WHERE credit_enabled = true;
 
@@ -4039,6 +4041,504 @@ BEGIN
 END;
 $$;
 
+-- 7I. B2B Wholesale Customer Ordering Portal (/b2b/:slug) — Hidden prices for public, authenticated per-shop custom pricing & server-authoritative order intake
+CREATE TABLE IF NOT EXISTS private.b2b_portal_attempts (
+  tenant_id uuid NOT NULL,
+  phone_key text NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, phone_key)
+);
+
+CREATE OR REPLACE FUNCTION private.normalize_b2b_phone_digits(p_raw text)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = ''
+AS $$
+DECLARE
+  v_clean text := coalesce(p_raw, '');
+BEGIN
+  v_clean := translate(v_clean, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
+  v_clean := regexp_replace(v_clean, '[^0-9]', '', 'g');
+  IF v_clean LIKE '009665%' AND length(v_clean) = 14 THEN
+    v_clean := '0' || substr(v_clean, 6);
+  ELSIF v_clean LIKE '9665%' AND length(v_clean) = 12 THEN
+    v_clean := '0' || substr(v_clean, 4);
+  ELSIF v_clean LIKE '5%' AND length(v_clean) = 9 THEN
+    v_clean := '0' || v_clean;
+  END IF;
+  RETURN v_clean;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_b2b_portal_tenant_info(p_slug text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant public.tenants%ROWTYPE;
+  v_effective_status text;
+  v_branches jsonb;
+BEGIN
+  SELECT * INTO v_tenant
+  FROM public.tenants
+  WHERE lower(slug) = lower(trim(coalesce(p_slug, '')))
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  v_effective_status := CASE
+    WHEN v_tenant.subscription_status = 'suspended' THEN 'suspended'
+    WHEN v_tenant.subscription_status = 'expired' OR v_tenant.expires_at < current_date THEN 'expired'
+    ELSE v_tenant.subscription_status
+  END;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', b.id,
+    'name', b.name,
+    'address', b.address,
+    'phone', b.phone
+  ) ORDER BY b.created_at ASC), '[]'::jsonb)
+  INTO v_branches
+  FROM public.branches b
+  WHERE b.tenant_id = v_tenant.id AND b.active = true;
+
+  RETURN jsonb_build_object(
+    'tenant', jsonb_build_object(
+      'id', v_tenant.id,
+      'slug', v_tenant.slug,
+      'name_ar', v_tenant.name_ar,
+      'name_en', v_tenant.name_en,
+      'logo_url', v_tenant.logo_url,
+      'logo_emoji', v_tenant.logo_emoji,
+      'primary_color', v_tenant.primary_color,
+      'accent_color', v_tenant.accent_color,
+      'phone', v_tenant.phone,
+      'address', v_tenant.address,
+      'currency_code', v_tenant.currency_code,
+      'currency_symbol', v_tenant.currency_symbol,
+      'vat_mode', v_tenant.vat_mode,
+      'vat_rate', v_tenant.vat_rate,
+      'subscription_status', v_effective_status
+    ),
+    'branches', v_branches
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.authenticate_b2b_portal_customer(
+  p_slug text,
+  p_phone text,
+  p_pin text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant public.tenants%ROWTYPE;
+  v_phone_norm text := private.normalize_b2b_phone_digits(p_phone);
+  v_pin_clean text := private.normalize_b2b_phone_digits(p_pin);
+  v_cust public.customers%ROWTYPE;
+  v_attempt private.b2b_portal_attempts%ROWTYPE;
+  v_credit_invoiced numeric(14, 3) := 0;
+  v_credit_returns numeric(14, 3) := 0;
+  v_collected numeric(14, 3) := 0;
+  v_current_balance numeric(14, 3) := 0;
+  v_overdue_amount numeric(14, 3) := 0;
+  v_available_credit numeric(14, 3) := 0;
+  v_categories jsonb;
+  v_products jsonb;
+  v_recent_orders jsonb;
+BEGIN
+  IF length(v_phone_norm) < 7 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PHONE', 'error', 'يرجى إدخال رقم جوال صحيح.');
+  END IF;
+
+  SELECT * INTO v_tenant
+  FROM public.tenants
+  WHERE lower(slug) = lower(trim(coalesce(p_slug, '')))
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TENANT_NOT_FOUND', 'error', 'المعمل غير موجود.');
+  END IF;
+
+  IF v_tenant.subscription_status IN ('suspended', 'expired') OR v_tenant.expires_at < current_date THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'TENANT_INACTIVE', 'error', 'بوابة الطلبات متوقفة مؤقتاً.');
+  END IF;
+
+  INSERT INTO private.b2b_portal_attempts (tenant_id, phone_key, attempts, locked_until, updated_at)
+  VALUES (v_tenant.id, v_phone_norm, 0, NULL, now())
+  ON CONFLICT (tenant_id, phone_key) DO NOTHING;
+
+  SELECT * INTO v_attempt
+  FROM private.b2b_portal_attempts
+  WHERE tenant_id = v_tenant.id AND phone_key = v_phone_norm
+  FOR UPDATE;
+
+  IF v_attempt.locked_until IS NOT NULL AND v_attempt.locked_until > now() THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'code', 'RATE_LIMITED',
+      'error', 'تم تعليق المحاولات مؤقتاً لـ 5 دقائق حفاظاً على أمان حسابك.'
+    );
+  END IF;
+
+  SELECT * INTO v_cust
+  FROM public.customers
+  WHERE tenant_id = v_tenant.id
+    AND (customer_type = 'wholesale' OR credit_enabled = true)
+    AND private.normalize_b2b_phone_digits(phone) = v_phone_norm
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    UPDATE private.b2b_portal_attempts
+    SET attempts = attempts + 1,
+        locked_until = CASE WHEN attempts + 1 >= 6 THEN now() + interval '5 minutes' ELSE NULL END,
+        updated_at = now()
+    WHERE tenant_id = v_tenant.id AND phone_key = v_phone_norm;
+    RETURN jsonb_build_object(
+      'ok', false,
+      'code', 'CUSTOMER_NOT_FOUND',
+      'error', 'رقم الجوال غير مسجّل ضمن عملاء الجملة المعتمدين لدى هذا المعمل.'
+    );
+  END IF;
+
+  IF nullif(trim(coalesce(v_cust.portal_pin, '')), '') IS NOT NULL THEN
+    IF v_pin_clean = '' THEN
+      RETURN jsonb_build_object(
+        'ok', false,
+        'code', 'PIN_REQUIRED',
+        'pin_required', true,
+        'customer_name', v_cust.name,
+        'error', 'يرجى إدخال رمز الدخول الخاص بحسابك للمتابعة.'
+      );
+    END IF;
+    IF private.normalize_b2b_phone_digits(v_cust.portal_pin) <> v_pin_clean THEN
+      UPDATE private.b2b_portal_attempts
+      SET attempts = attempts + 1,
+          locked_until = CASE WHEN attempts + 1 >= 5 THEN now() + interval '5 minutes' ELSE NULL END,
+          updated_at = now()
+      WHERE tenant_id = v_tenant.id AND phone_key = v_phone_norm;
+      RETURN jsonb_build_object(
+        'ok', false,
+        'code', 'INVALID_PIN',
+        'pin_required', true,
+        'error', 'رمز الدخول غير صحيح — تأكد من الرمز أو تواصل مع المعمل.'
+      );
+    END IF;
+  END IF;
+
+  UPDATE private.b2b_portal_attempts
+  SET attempts = 0, locked_until = NULL, updated_at = now()
+  WHERE tenant_id = v_tenant.id AND phone_key = v_phone_norm;
+
+  -- Compute live credit balance for this customer
+  SELECT
+    coalesce(sum(CASE WHEN payment_method = 'credit' THEN greatest(0, coalesce(credit_amount, total - cash_paid - card_paid)) ELSE 0 END), 0),
+    coalesce(sum(CASE WHEN payment_method = 'credit' AND due_date IS NOT NULL AND due_date < current_date THEN greatest(0, coalesce(credit_amount, total - cash_paid - card_paid)) ELSE 0 END), 0)
+  INTO v_credit_invoiced, v_overdue_amount
+  FROM public.orders
+  WHERE tenant_id = v_tenant.id
+    AND (customer_id = v_cust.id OR private.normalize_b2b_phone_digits(customer_phone) = v_phone_norm);
+
+  SELECT coalesce(sum(cn.total), 0)
+  INTO v_credit_returns
+  FROM public.credit_notes cn
+  JOIN public.orders o ON o.id = cn.original_order_id AND o.tenant_id = v_tenant.id
+  WHERE cn.tenant_id = v_tenant.id
+    AND o.payment_method = 'credit'
+    AND (o.customer_id = v_cust.id OR private.normalize_b2b_phone_digits(o.customer_phone) = v_phone_norm);
+
+  SELECT coalesce(sum(amount), 0)
+  INTO v_collected
+  FROM public.customer_payments
+  WHERE tenant_id = v_tenant.id
+    AND (customer_id = v_cust.id OR private.normalize_b2b_phone_digits(customer_phone) = v_phone_norm);
+
+  v_current_balance := greatest(0, round(coalesce(v_cust.opening_balance, 0) + v_credit_invoiced - v_credit_returns - v_collected, 2));
+  v_overdue_amount := least(v_current_balance, greatest(0, round(v_overdue_amount - v_credit_returns - v_collected, 2)));
+  v_available_credit := CASE
+    WHEN coalesce(v_cust.credit_limit, 0) > 0 THEN greatest(0, round(v_cust.credit_limit - v_current_balance, 2))
+    ELSE 0
+  END;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', c.id,
+    'name_ar', c.name_ar,
+    'name_en', c.name_en,
+    'emoji', c.emoji,
+    'sort_order', c.sort_order
+  ) ORDER BY c.sort_order ASC), '[]'::jsonb)
+  INTO v_categories
+  FROM public.categories c
+  WHERE c.tenant_id = v_tenant.id AND c.active = true;
+
+  -- Personalized product catalog: strictly strips cost & other customers' prices; resolves custom_prices > wholesale_price > price
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', p.id,
+    'category_id', p.category_id,
+    'name_ar', p.name_ar,
+    'name_en', p.name_en,
+    'description_ar', p.description,
+    'emoji', p.emoji,
+    'image_url', p.image_url,
+    'retail_price', p.price,
+    'unit_price', CASE
+      WHEN (v_cust.custom_prices ->> p.id::text) IS NOT NULL
+           AND (v_cust.custom_prices ->> p.id::text) ~ '^[0-9]+(\.[0-9]+)?$'
+           AND ((v_cust.custom_prices ->> p.id::text)::numeric > 0)
+      THEN round((v_cust.custom_prices ->> p.id::text)::numeric, 2)
+      WHEN p.wholesale_price IS NOT NULL AND p.wholesale_price > 0
+      THEN round(p.wholesale_price, 2)
+      ELSE round(p.price, 2)
+    END,
+    'price_source', CASE
+      WHEN (v_cust.custom_prices ->> p.id::text) IS NOT NULL
+           AND (v_cust.custom_prices ->> p.id::text) ~ '^[0-9]+(\.[0-9]+)?$'
+           AND ((v_cust.custom_prices ->> p.id::text)::numeric > 0)
+      THEN 'custom'
+      WHEN p.wholesale_price IS NOT NULL AND p.wholesale_price > 0
+      THEN 'wholesale'
+      ELSE 'retail'
+    END
+  ) ORDER BY p.name_ar ASC), '[]'::jsonb)
+  INTO v_products
+  FROM public.products p
+  JOIN public.categories c ON c.id = p.category_id AND c.tenant_id = v_tenant.id AND c.active = true
+  WHERE p.tenant_id = v_tenant.id AND p.available = true;
+
+  -- Recent 6 B2B pre-orders (for status tracking & 1-click Repeat Last Order)
+  SELECT coalesce(jsonb_agg(sub.obj ORDER BY sub.created_at DESC), '[]'::jsonb)
+  INTO v_recent_orders
+  FROM (
+    SELECT
+      po.created_at,
+      jsonb_build_object(
+        'id', po.id,
+        'order_number', po.order_number,
+        'delivery_date', po.delivery_date,
+        'delivery_time', po.delivery_time,
+        'fulfillment_type', po.fulfillment_type,
+        'status', po.status,
+        'total_amount', po.total_amount,
+        'items', po.items,
+        'notes', po.notes,
+        'created_at', po.created_at
+      ) AS obj
+    FROM public.pre_orders po
+    WHERE po.tenant_id = v_tenant.id
+      AND (po.customer_id = v_cust.id OR private.normalize_b2b_phone_digits(po.customer_phone) = v_phone_norm)
+    ORDER BY po.created_at DESC
+    LIMIT 6
+  ) sub;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'customer', jsonb_build_object(
+      'id', v_cust.id,
+      'name', v_cust.name,
+      'phone', v_cust.phone,
+      'customer_type', v_cust.customer_type,
+      'credit_enabled', v_cust.credit_enabled,
+      'credit_limit', v_cust.credit_limit,
+      'payment_terms_days', v_cust.payment_terms_days,
+      'current_balance', v_current_balance,
+      'overdue_amount', v_overdue_amount,
+      'available_credit', v_available_credit
+    ),
+    'categories', v_categories,
+    'products', v_products,
+    'recent_orders', v_recent_orders
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_b2b_portal_order(p_payload jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_slug text := lower(trim(coalesce(p_payload ->> 'slug', '')));
+  v_phone_norm text := private.normalize_b2b_phone_digits(p_payload ->> 'phone');
+  v_pin_clean text := private.normalize_b2b_phone_digits(p_payload ->> 'pin');
+  v_branch_id uuid;
+  v_tenant public.tenants%ROWTYPE;
+  v_cust public.customers%ROWTYPE;
+  v_raw_items jsonb := coalesce(p_payload -> 'items', '[]'::jsonb);
+  v_item jsonb;
+  v_prod public.products%ROWTYPE;
+  v_qty numeric(12, 3);
+  v_unit_price numeric(12, 3);
+  v_line_total numeric(12, 3);
+  v_clean_items jsonb := '[]'::jsonb;
+  v_items_sum numeric(12, 3) := 0;
+  v_total_amount numeric(12, 3) := 0;
+  v_delivery_date date := coalesce(nullif(trim(coalesce(p_payload ->> 'delivery_date', '')), '')::date, current_date + 1);
+  v_delivery_time text := left(coalesce(nullif(trim(coalesce(p_payload ->> 'delivery_time', '')), ''), '07:00'), 16);
+  v_fulfillment text := CASE WHEN (p_payload ->> 'fulfillment_type') = 'pickup' THEN 'pickup' ELSE 'delivery' END;
+  v_address text := left(trim(coalesce(p_payload ->> 'delivery_address', '')), 240);
+  v_notes text := left(trim(coalesce(p_payload ->> 'notes', '')), 300);
+  v_client_event_id uuid;
+  v_existing public.pre_orders%ROWTYPE;
+  v_next_seq integer;
+  v_order_number text;
+  v_new_id uuid := gen_random_uuid();
+BEGIN
+  SELECT * INTO v_tenant FROM public.tenants WHERE lower(slug) = v_slug LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TENANT_NOT_FOUND';
+  END IF;
+  IF v_tenant.subscription_status IN ('suspended', 'expired') OR v_tenant.expires_at < current_date THEN
+    RAISE EXCEPTION 'TENANT_SUBSCRIPTION_INACTIVE';
+  END IF;
+
+  SELECT * INTO v_cust
+  FROM public.customers
+  WHERE tenant_id = v_tenant.id
+    AND (customer_type = 'wholesale' OR credit_enabled = true)
+    AND private.normalize_b2b_phone_digits(phone) = v_phone_norm
+  LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'CUSTOMER_NOT_FOUND';
+  END IF;
+
+  IF nullif(trim(coalesce(v_cust.portal_pin, '')), '') IS NOT NULL
+     AND private.normalize_b2b_phone_digits(v_cust.portal_pin) <> v_pin_clean THEN
+    RAISE EXCEPTION 'INVALID_PIN';
+  END IF;
+
+  IF nullif(trim(coalesce(p_payload ->> 'branch_id', '')), '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    SELECT id INTO v_branch_id
+    FROM public.branches
+    WHERE id = (p_payload ->> 'branch_id')::uuid AND tenant_id = v_tenant.id AND active = true
+    LIMIT 1;
+  END IF;
+  IF v_branch_id IS NULL THEN
+    SELECT id INTO v_branch_id
+    FROM public.branches
+    WHERE tenant_id = v_tenant.id AND active = true
+    ORDER BY created_at ASC
+    LIMIT 1;
+  END IF;
+  IF v_branch_id IS NULL THEN
+    RAISE EXCEPTION 'BRANCH_NOT_FOUND';
+  END IF;
+
+  v_client_event_id := CASE
+    WHEN trim(coalesce(p_payload ->> 'client_event_id', '')) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    THEN (p_payload ->> 'client_event_id')::uuid
+    ELSE gen_random_uuid()
+  END;
+
+  SELECT * INTO v_existing FROM public.pre_orders WHERE client_event_id = v_client_event_id LIMIT 1;
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'ok', true,
+      'id', v_existing.id,
+      'order_number', v_existing.order_number,
+      'total_amount', v_existing.total_amount,
+      'deduplicated', true
+    );
+  END IF;
+
+  IF jsonb_typeof(v_raw_items) <> 'array' OR jsonb_array_length(v_raw_items) = 0 THEN
+    RAISE EXCEPTION 'EMPTY_ORDER_ITEMS';
+  END IF;
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_raw_items) LOOP
+    IF NOT (coalesce(v_item ->> 'product_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+      CONTINUE;
+    END IF;
+    SELECT p.* INTO v_prod
+    FROM public.products p
+    JOIN public.categories c ON c.id = p.category_id AND c.tenant_id = v_tenant.id AND c.active = true
+    WHERE p.id = (v_item ->> 'product_id')::uuid AND p.tenant_id = v_tenant.id AND p.available = true
+    LIMIT 1;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'PRODUCT_UNAVAILABLE';
+    END IF;
+
+    v_qty := round(least(5000, greatest(0.1, coalesce((v_item ->> 'qty')::numeric, 1))), 3);
+    v_unit_price := CASE
+      WHEN (v_cust.custom_prices ->> v_prod.id::text) IS NOT NULL
+           AND (v_cust.custom_prices ->> v_prod.id::text) ~ '^[0-9]+(\.[0-9]+)?$'
+           AND ((v_cust.custom_prices ->> v_prod.id::text)::numeric > 0)
+      THEN round((v_cust.custom_prices ->> v_prod.id::text)::numeric, 2)
+      WHEN v_prod.wholesale_price IS NOT NULL AND v_prod.wholesale_price > 0
+      THEN round(v_prod.wholesale_price, 2)
+      ELSE round(v_prod.price, 2)
+    END;
+    v_line_total := round(v_qty * v_unit_price, 2);
+    v_items_sum := round(v_items_sum + v_line_total, 2);
+
+    v_clean_items := v_clean_items || jsonb_build_array(jsonb_build_object(
+      'product_id', v_prod.id,
+      'name_ar', v_prod.name_ar,
+      'unit', left(coalesce(nullif(trim(coalesce(v_item ->> 'unit', '')), ''), 'علبة'), 24),
+      'qty', v_qty,
+      'unit_price', v_unit_price,
+      'line_total', v_line_total,
+      'notes', left(trim(coalesce(v_item ->> 'notes', '')), 120)
+    ));
+  END LOOP;
+
+  IF jsonb_array_length(v_clean_items) = 0 THEN
+    RAISE EXCEPTION 'EMPTY_ORDER_ITEMS';
+  END IF;
+
+  v_total_amount := CASE
+    WHEN v_tenant.vat_mode = 'exclusive' AND v_tenant.vat_rate > 0
+    THEN round(v_items_sum * (1 + v_tenant.vat_rate / 100.0), 2)
+    ELSE v_items_sum
+  END;
+
+  PERFORM pg_advisory_xact_lock(hashtext('b2b_order_seq:' || v_tenant.id::text));
+  SELECT coalesce(max(substring(order_number FROM '([0-9]+)$')::integer), 100) + 1
+  INTO v_next_seq
+  FROM public.pre_orders
+  WHERE tenant_id = v_tenant.id AND order_number LIKE 'B2B-%';
+  v_order_number := 'B2B-' || v_next_seq::text;
+
+  INSERT INTO public.pre_orders (
+    id, client_event_id, tenant_id, branch_id, order_number,
+    customer_id, customer_name, customer_phone, occasion_label,
+    delivery_date, delivery_time, fulfillment_type, delivery_address,
+    items, total_amount, deposit_amount, deposit_method, remaining_amount,
+    status, actor_name, notes
+  )
+  VALUES (
+    v_new_id, v_client_event_id, v_tenant.id, v_branch_id, v_order_number,
+    v_cust.id, v_cust.name, v_cust.phone, 'طلبية جملة (بوابة المحلات)',
+    v_delivery_date, v_delivery_time, v_fulfillment, v_address,
+    v_clean_items, v_total_amount, 0, 'transfer', v_total_amount,
+    'booked', 'بوابة عملاء الجملة', v_notes
+  );
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'id', v_new_id,
+    'order_number', v_order_number,
+    'total_amount', v_total_amount,
+    'delivery_date', v_delivery_date,
+    'delivery_time', v_delivery_time,
+    'items', v_clean_items,
+    'deduplicated', false
+  );
+END;
+$$;
+
 -- Grants & least-privilege revocations for RPCs
 REVOKE ALL ON FUNCTION public.process_pos_sale(jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.process_credit_note(jsonb) FROM PUBLIC, anon;
@@ -4051,6 +4551,9 @@ GRANT EXECUTE ON FUNCTION public.submit_public_qr_order(uuid, text, uuid, text, 
 GRANT EXECUTE ON FUNCTION public.submit_public_waiter_call(text, uuid, text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_public_feedback(uuid, uuid, text, integer, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_public_customer_loyalty(uuid, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_b2b_portal_tenant_info(text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.authenticate_b2b_portal_customer(text, text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_b2b_portal_order(jsonb) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.process_pos_sale(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.process_credit_note(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_staff_pin(uuid, text, boolean) TO authenticated;

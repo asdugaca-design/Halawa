@@ -15,6 +15,10 @@ import {
   countCustomerCustomPrices,
 } from '../../services/b2bDistribution';
 import {
+  buildB2bPortalInviteWhatsAppText,
+  buildB2bPortalUrl,
+} from '../../services/b2bPortal';
+import {
   buildCustomerCreditStatementDocument,
   computeCustomerBalanceSummary,
   doesPaymentBelongToCustomer,
@@ -168,6 +172,7 @@ export function CustomersDirectoryModal({
         vat_number: priceListCustomer.vat_number ?? '',
         notes: priceListCustomer.notes ?? '',
         custom_prices: cleaned,
+        portal_pin: priceListCustomer.portal_pin ?? '',
         decimals: dec,
       });
       if (!res.ok) {
@@ -202,6 +207,7 @@ export function CustomersDirectoryModal({
   const [custTermsDays, setCustTermsDays] = useState('15');
   const [custOpeningBalance, setCustOpeningBalance] = useState('0');
   const [custVatNumber, setCustVatNumber] = useState('');
+  const [custPortalPin, setCustPortalPin] = useState('');
   const [custNotes, setCustNotes] = useState('');
   const [savingCustomer, setSavingCustomer] = useState(false);
 
@@ -408,6 +414,7 @@ export function CustomersDirectoryModal({
     setCustTermsDays('15');
     setCustOpeningBalance('0');
     setCustVatNumber('');
+    setCustPortalPin('');
     setCustNotes('');
     setFormOpen(true);
   };
@@ -423,6 +430,7 @@ export function CustomersDirectoryModal({
     setCustTermsDays(String(rec?.payment_terms_days ?? 15));
     setCustOpeningBalance(String(rec?.opening_balance ?? 0));
     setCustVatNumber(rec?.vat_number || '');
+    setCustPortalPin(rec?.portal_pin || '');
     setCustNotes(rec?.notes || '');
     setFormOpen(true);
   };
@@ -443,6 +451,7 @@ export function CustomersDirectoryModal({
         payment_terms_days: Number(custTermsDays) || 0,
         opening_balance: Number(custOpeningBalance) || 0,
         vat_number: custVatNumber,
+        portal_pin: custPortalPin,
         notes: custNotes,
         decimals: dec,
       });
@@ -705,6 +714,22 @@ export function CustomersDirectoryModal({
               >
                 ➕ عميل جملة / آجل
               </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const url = buildB2bPortalUrl(tenant.slug);
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    showToast(`🔗 تم نسخ رابط بوابة طلبات الجملة: ${url}`, 'forest');
+                  } catch {
+                    showToast(`🔗 رابط بوابة طلبات الجملة: ${url}`, 'forest');
+                  }
+                }}
+                className="btn btn-soft btn-sm"
+                title="نسخ رابط بوابة طلبات عملاء الجملة (أسعار خاصة مخفية عن العامة)"
+              >
+                🔗 رابط بوابة الجملة
+              </button>
               {allMergedRows.some((r) => r.summary.overdueAmount > 0 && r.phone) && (
                 <button
                   type="button"
@@ -879,6 +904,11 @@ export function CustomersDirectoryModal({
                               ⭐ {countCustomerCustomPrices(c.customerRecord)} سعر خاص
                             </span>
                           )}
+                          {c.customerRecord?.portal_pin && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-extrabold">
+                              🔐 PIN
+                            </span>
+                          )}
                           {c.phone && (
                             <span
                               className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${tier.badgeClass}`}
@@ -964,6 +994,46 @@ export function CustomersDirectoryModal({
                               aria-label={`أسعار خاصة لـ ${c.name}`}
                             >
                               ⭐ أسعار خاصة
+                            </button>
+                          )}
+                          {c.customerRecord && (c.customerType === 'wholesale' || c.creditEnabled) && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const portalUrl = buildB2bPortalUrl(tenant.slug);
+                                const text = buildB2bPortalInviteWhatsAppText({
+                                  customerName: c.name,
+                                  customerPhone: c.phone,
+                                  portalPin: c.customerRecord?.portal_pin || undefined,
+                                  tenantName: tenant.name_ar,
+                                  portalUrl,
+                                });
+                                if (c.phone) {
+                                  const res = await sendWhatsAppMessage({
+                                    phone: c.phone,
+                                    text,
+                                    tenant,
+                                    allowFallbackToWaMe: true,
+                                  });
+                                  if (res.ok && res.via !== 'wa_me') {
+                                    showToast(`🔗 تم إرسال دعوة بوابة الجملة لـ ${c.name} عبر واتساب`, 'forest');
+                                  } else if (res.error) {
+                                    showToast(`ℹ️ ${res.error}`, 'amber');
+                                  }
+                                } else {
+                                  try {
+                                    await navigator.clipboard.writeText(portalUrl);
+                                    showToast(`🔗 تم نسخ رابط بوابة الجملة: ${portalUrl}`, 'forest');
+                                  } catch {
+                                    showToast(`🔗 رابط البوابة: ${portalUrl}`, 'forest');
+                                  }
+                                }
+                              }}
+                              className="btn btn-soft btn-sm"
+                              title="إرسال رابط بوابة طلبات الجملة الخاص بهذا المحل عبر واتساب"
+                              aria-label={`دعوة ${c.name} لبوابة الجملة`}
+                            >
+                              🔗 دعوة للبوابة
                             </button>
                           )}
                           <button
@@ -1379,7 +1449,7 @@ export function CustomersDirectoryModal({
             )}
           </fieldset>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label htmlFor="cust-form-vat" className="block text-xs font-bold text-gray-700 mb-1">
                 الرقم الضريبي للعميل (اختياري)
@@ -1394,8 +1464,33 @@ export function CustomersDirectoryModal({
                 value={custVatNumber}
                 onChange={(e) => setCustVatNumber(e.target.value)}
                 placeholder="3XXXXXXXXXXXXXX"
-                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-forest focus:bg-white"
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-forest focus:bg-white"
               />
+            </div>
+            <div>
+              <label htmlFor="cust-form-portal-pin" className="block text-xs font-bold text-gray-700 mb-1">
+                🔐 رمز بوابة الجملة (PIN اختياري)
+              </label>
+              <input
+                id="cust-form-portal-pin"
+                name="portal_pin"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={8}
+                pattern="\d*"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="cust-portal-pin-hint"
+                value={custPortalPin}
+                onChange={(e) => setCustPortalPin(e.target.value.replace(/[^\d٠-٩]/g, '').slice(0, 8))}
+                placeholder="مثال: 1234"
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-forest focus:bg-white"
+              />
+              <span id="cust-portal-pin-hint" className="text-[10px] text-gray-500">
+                اتركه فارغاً للدخول بالجوال فقط
+              </span>
             </div>
             <div>
               <label htmlFor="cust-form-notes" className="block text-xs font-bold text-gray-700 mb-1">
@@ -1408,7 +1503,7 @@ export function CustomersDirectoryModal({
                 value={custNotes}
                 onChange={(e) => setCustNotes(e.target.value)}
                 placeholder="مثال: سداد كل خميس..."
-                className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
+                className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
               />
             </div>
           </div>

@@ -565,6 +565,8 @@ export interface Customer {
   notes?: string;
   /** Per-customer B2B negotiated prices keyed by product_id -> unit price */
   custom_prices?: Record<string, number>;
+  /** Optional 4-digit access PIN for B2B Wholesale Ordering Portal (/b2b/:slug) */
+  portal_pin?: string;
   loyalty_points: number;
   redeemed_points: number;
   total_spent: number;
