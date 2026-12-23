@@ -410,9 +410,9 @@ export function ReceiptModal({
               </div>
             )}
             <p className="font-bold text-gray-700">
-              {tenant.footer_note || 'شكراً لزيارتكم ونتمنى لكم وجبة شهية!'}
+              {tenant.footer_note || 'شكراً لزيارتكم وبالعافية!'}
             </p>
-            <p className="text-[10px]">باركود ضريبي ZATCA (TLV) • حلويات POS SaaS</p>
+            <p className="text-[10px]">باركود الفاتورة الضريبية (هيئة الزكاة والضريبة والجمارك)</p>
           </div>
         </div>
 

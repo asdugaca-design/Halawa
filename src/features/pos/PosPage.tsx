@@ -2614,7 +2614,7 @@ export function PosPage() {
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="📝 ملاحظة عامة للمطبخ (اختياري)..."
+                placeholder="📝 ملاحظة عامة للطلب / المعمل (اختياري)..."
                 className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-bold focus:outline-none focus:border-forest"
               />
             </div>

@@ -147,10 +147,10 @@ export function LoginPage() {
         <div className="text-center text-white space-y-2">
           <Link to="/" className="inline-flex flex-col items-center gap-2.5 group">
             <BrandMarkIcon className="w-14 h-14 text-[#184433] shadow-xl rounded-2xl ring-1 ring-white/15 transition-transform group-hover:scale-[1.03]" />
-            <h1 className="landing-display text-2xl font-bold text-white">حلويات POS SaaS</h1>
+            <h1 className="landing-display text-2xl font-bold text-white">نظام حلويات للمعامل والمحلات</h1>
           </Link>
           <p className="text-xs text-emerald-100/80 font-medium">
-            بوابة الدخول الموحدة — مالك النظام، مديرو المطاعم، والكاشير
+            بوابة الدخول الموحدة — إدارة المعمل، المحاسبة، والكاشير
           </p>
         </div>
 
@@ -160,7 +160,7 @@ export function LoginPage() {
               تسجيل الدخول إلى حسابك
             </h2>
             <p className="landing-prose text-xs text-[#5A6560]">
-              أدخل بياناتك لتوجيهك تلقائياً إلى لوحة مطعمك أو شاشة الكاشير
+              أدخل بياناتك للدخول إلى لوحة معملك أو شاشة الكاشير
             </p>
           </div>
 
@@ -278,7 +278,7 @@ export function LoginPage() {
           {/* SaaS Onboarding & Safe Isolated Interactive Demo */}
           <div className="pt-4 border-t border-[#E5E0D5] space-y-2.5">
             <Link to="/signup" className="btn btn-secondary btn-md w-full text-[#102E22]">
-              <span>مطعم جديد؟ أنشئ حسابك مجاناً (7 أيام Enterprise)</span>
+              <span>معمل أو محل جديد؟ أنشئ حسابك مجاناً (7 أيام تجربة كاملة)</span>
             </Link>
             <button
               type="button"
@@ -366,7 +366,7 @@ export function LoginPage() {
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-lg text-[9px] font-extrabold shrink-0 bg-forest-soft text-forest">
-                          مدير مطعم • {getPlanLabelAr(t.plan_id)}
+                          مدير المنشأة • {getPlanLabelAr(t.plan_id)}
                         </span>
                       </button>
                       <button
@@ -392,7 +392,7 @@ export function LoginPage() {
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-lg text-[9px] font-extrabold shrink-0 bg-amber-50 text-amber-900 border border-amber-200">
-                          كاشير المطعم
+                          كاشير الفرع
                         </span>
                       </button>
                     </div>
@@ -405,7 +405,7 @@ export function LoginPage() {
 
         <p className="flex items-center justify-center gap-1.5 text-center text-xs text-emerald-100/70 font-medium">
           <IconShieldCheck className="w-3.5 h-3.5 text-[#E5B976]" />
-          <span>حلويات POS SaaS — عزل كامل للمنشآت وصلاحيات المميزات حسب الاشتراك</span>
+          <span>نظام حلويات — عزل كامل للمنشآت وصلاحيات المميزات حسب الاشتراك</span>
         </p>
       </div>
 

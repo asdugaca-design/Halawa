@@ -250,7 +250,7 @@ export function SignupPage() {
       }
 
       showToast(
-        '🎉 تم إنشاء مطعمك وتفعيل تجربة 7 أيام مجانية على باقة المؤسسات (Enterprise)!',
+        '🎉 تم إنشاء حساب معملك وتفعيل تجربة 7 أيام مجانية بجميع المميزات!',
         'forest'
       );
       navigate('/pos', { replace: true });
@@ -289,7 +289,7 @@ export function SignupPage() {
             <BrandMarkIcon className="w-9 h-9 text-[#102E22]" />
             <div>
               <span className="landing-display block font-bold text-sm sm:text-base text-[#131E19] leading-snug">
-                حلويات POS SaaS
+                نظام حلويات
               </span>
               <span className="hidden sm:block text-[11px] font-medium text-[#5A6560]">
                 إنشاء حساب منشأة سحابي جديد
@@ -321,16 +321,15 @@ export function SignupPage() {
               <span className="w-2 h-2 rounded-full bg-[#B87324] shrink-0" aria-hidden="true" />
               <span>
                 {requestedPlan
-                  ? `الباقة المختارة: ${getPlanLabelAr(requestedPlan)} — تبدأ بـ 7 أيام مجانية على باقة المؤسسات`
-                  : 'تجربة مجانية 7 أيام على أعلى باقة (Enterprise) — جميع المميزات مفتوحة'}
+                  ? `الباقة المختارة: ${getPlanLabelAr(requestedPlan)} — تبدأ بـ 7 أيام مجانية بجميع المميزات`
+                  : 'تجربة مجانية 7 أيام بجميع المميزات مفتوحة — بدون بطاقة بنكية'}
               </span>
             </span>
             <h1 className="text-xl sm:text-2xl font-bold text-[#131E19] leading-[1.35]">
-              أنشئ حساب مطعمك أو مقهاك الآن
+              أنشئ حساب معمل أو محل الحلويات الآن
             </h1>
             <p className="landing-prose text-xs sm:text-sm text-[#4A5550] leading-[1.8]">
-              سجّل برقم هاتفك فقط — يُجهّز النظام تلقائياً لوحة الكاشير والفرع الرئيسي ورابط منيو QR
-              الحي خلال ثوانٍ.
+              سجّل برقم جوالك فقط — يُجهّز النظام تلقائياً شاشة الكاشير، وحسابات العملاء والموردين، والمنيو الإلكتروني خلال ثوانٍ.
             </p>
           </div>
 
@@ -362,7 +361,7 @@ export function SignupPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label htmlFor="su-name" className="block font-semibold text-[#131E19] mb-1.5">
-                      اسم المطعم / المقهى *
+                      اسم معمل الحلويات / المنشأة *
                     </label>
                     <input
                       id="su-name"
@@ -660,7 +659,7 @@ export function SignupPage() {
                 >
                   <span>
                     {submitting
-                      ? 'جاري إنشاء مطعمك وتفعيل التجربة...'
+                      ? 'جاري إنشاء حساب معملك وتفعيل التجربة...'
                       : 'إنشاء الحساب وتفعيل 7 أيام مجاناً'}
                   </span>
                   <IconArrowLeft className="w-4 h-4" />
@@ -695,39 +694,39 @@ export function SignupPage() {
                 مجاناً بالكامل لمدة 7 أيام
               </span>
               <h2 className="text-lg font-bold text-white leading-[1.4]">
-                ماذا يشمل حسابك التجريبي (Enterprise)؟
+                ماذا يشمل حسابك التجريبي المجاني؟
               </h2>
             </div>
 
             <ul className="space-y-2.5 text-xs sm:text-[13px] text-emerald-50/95 font-medium">
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>كاشير POS فائق السرعة يعمل أونلاين وأوفلاين</span>
+                <span>كاشير فائق السرعة يعمل أونلاين وأوفلاين (قطاعي وجملة وآجل)</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
                 <span>
-                  رابط منيو QR حي فوري{' '}
+                  رابط منيو إلكتروني فوري{' '}
                   <code dir="ltr" className="bg-white/15 px-1.5 py-0.5 rounded font-mono text-[11px]">
-                    /m/{slug || 'your-cafe'}
+                    /m/{slug || 'your-sweets'}
                   </code>
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>شاشة مطبخ KDS + شاشة بيجر التلفاز للزبائن</span>
+                <span>شاشة تحضير المعمل + إدارة الإنتاج اليومي وحجوزات المناسبات</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>المخزون الذكي وخصم الوصفات الآلي (BOM)</span>
+                <span>مخزون المواد الخام وخصم المقادير تلقائياً عند البيع</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>فواتير ضريبية ZATCA + طباعة ESC/POS</span>
+                <span>فواتير ضريبية (هيئة الزكاة والضريبة) + طباعة حرارية مباشرة</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>إدارة المشتريات والموردين والمصروفات والأرباح</span>
+                <span>حسابات المحلات والموردين وكشوف الحساب وأعمار الديون والخزينة</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
@@ -742,8 +741,7 @@ export function SignupPage() {
             <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5 text-xs text-emerald-100/90 leading-[1.8] flex items-start gap-2.5">
               <IconShieldCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-1" />
               <span>
-                جميع بيانات مطعمك معزولة بالكامل في السحابة، ويمكنك ترقية الباقة أو تصدير بياناتك في
-                أي وقت.
+                جميع بيانات معملك معزولة بالكامل في السحابة، ويمكنك ترقية الباقة أو تنزيل نسخة احتياطية من بياناتك في أي وقت.
               </span>
             </div>
           </div>
@@ -751,7 +749,7 @@ export function SignupPage() {
           <div className="bg-white rounded-3xl border border-[#E5E0D5] p-6 space-y-3 landing-card-elevated">
             <h3 className="font-bold text-sm text-[#131E19]">تريد تجربة سريعة بدون إنشاء حساب؟</h3>
             <p className="landing-prose text-xs text-[#4A5550] leading-[1.8]">
-              ادخل فوراً إلى مطعم تجريبي جاهز بالبيانات والطلبات لاستكشاف الشاشات قبل تسجيل مطعمك.
+              ادخل فوراً إلى معمل حلويات تجريبي جاهز بالأصناف والحسابات لاستكشاف الشاشات قبل تسجيل معملك.
             </p>
             <button
               type="button"

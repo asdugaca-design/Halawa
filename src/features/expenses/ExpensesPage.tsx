@@ -905,7 +905,7 @@ export function ExpensesPage() {
                     ))}
                   </select>
                   <button type="button" onClick={handleExport} className="btn btn-soft btn-sm">
-                    ⬇️ تصدير Excel
+                    ⬇️ تصدير إكسل
                   </button>
                 </div>
               </div>

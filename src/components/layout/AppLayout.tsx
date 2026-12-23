@@ -72,8 +72,8 @@ const PRIMARY_TABS: NavDef[] = [
   { to: '/pos', section: 'pos', icon: '🖥️', label: 'الكاشير' },
   { to: '/invoices', section: 'invoices', icon: '🧾', label: 'الفواتير والعملاء' },
   { to: '/kds', section: 'kds', icon: '🧁', label: 'المعمل والمخزون' },
-  { to: '/management', section: 'management', icon: '📊', label: 'الحسابات والأرباح' },
-  { to: '/shifts', section: 'shifts', icon: '🔐', label: 'الصندوق والورديات' },
+  { to: '/management', section: 'management', icon: '📊', label: 'الحسابات' },
+  { to: '/shifts', section: 'shifts', icon: '🔐', label: 'الصندوق' },
 ];
 
 export function AppLayout() {
