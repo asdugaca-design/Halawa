@@ -222,7 +222,7 @@ function buildOcrPrompt(params: {
     `Store currency: ${params.currencyCode} | Default VAT rate: ${params.defaultVatRate}%`,
     supList ? `Known suppliers (prefer matching exact name if visibly the same supplier):\n${supList}` : '',
     matList
-      ? `Known raw materials (set matched_material_id ONLY when clearly the same ingredient, else null):\n${matList}`
+      ? `Known raw materials (set matched_material_id ONLY when clearly the EXACT same ingredient — never match a different ingredient like "دقيق" to "خبز" or "بيض"; leave matched_material_id as null for any new/unlisted item so the system auto-adds it to inventory):\n${matList}`
       : '',
     ``,
     `Required JSON schema:`,

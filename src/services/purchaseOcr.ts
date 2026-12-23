@@ -1,7 +1,36 @@
 import type { VatMode } from '../contracts/constants';
 import type { Purchase, RawMaterial, Supplier } from '../contracts/types';
-import { getPurchaseToMaterialUnitFactor } from '../stores/financeStore';
 import { roundMoney } from './mathEngine';
+
+const UNIT_ALIAS_MAP: Record<string, { group: 'mass' | 'vol'; toBase: number }> = {
+  'كجم': { group: 'mass', toBase: 1000 },
+  'كيلو': { group: 'mass', toBase: 1000 },
+  'كيلوجرام': { group: 'mass', toBase: 1000 },
+  'kg': { group: 'mass', toBase: 1000 },
+  'جم': { group: 'mass', toBase: 1 },
+  'جرام': { group: 'mass', toBase: 1 },
+  'غرام': { group: 'mass', toBase: 1 },
+  'g': { group: 'mass', toBase: 1 },
+  'gr': { group: 'mass', toBase: 1 },
+  'لتر': { group: 'vol', toBase: 1000 },
+  'l': { group: 'vol', toBase: 1000 },
+  'liter': { group: 'vol', toBase: 1000 },
+  'مل': { group: 'vol', toBase: 1 },
+  'ملل': { group: 'vol', toBase: 1 },
+  'ml': { group: 'vol', toBase: 1 },
+};
+
+export function getPurchaseToMaterialUnitFactor(purchaseUnit: string, materialUnit: string): number {
+  const p = String(purchaseUnit || '').trim().toLowerCase();
+  const m = String(materialUnit || '').trim().toLowerCase();
+  if (!p || !m || p === m) return 1;
+  const pInfo = UNIT_ALIAS_MAP[p];
+  const mInfo = UNIT_ALIAS_MAP[m];
+  if (pInfo && mInfo && pInfo.group === mInfo.group) {
+    return pInfo.toBase / mInfo.toBase;
+  }
+  return 1;
+}
 
 export interface OcrExtractedItem {
   name: string;
@@ -39,13 +68,18 @@ export interface PurchasePriceAlert {
 
 export interface EnrichedOcrItem extends OcrExtractedItem {
   priceAlert: PurchasePriceAlert;
+  isNewMaterial: boolean;
 }
 
 export interface EnrichedOcrInvoice extends Omit<OcrExtractedInvoice, 'items'> {
   matched_supplier_id: string | null;
   items: EnrichedOcrItem[];
   priceIncreaseCount: number;
+  unmatchedItemsCount: number;
+  unmatchedItemNames: string[];
 }
+
+export const AUTO_CREATE_MATERIAL_VALUE = '__AUTO_CREATE_MATERIAL__';
 
 export function normalizeArabicTextForMatch(text: string): string {
   return String(text || '')
@@ -59,8 +93,53 @@ export function normalizeArabicTextForMatch(text: string): string {
     .trim();
 }
 
+function stripArabicDefiniteArticle(token: string): string {
+  if (token.startsWith('ال') && token.length >= 4) {
+    return token.slice(2);
+  }
+  return token;
+}
+
+export function normalizeArabicCoreTokens(text: string): string[] {
+  return normalizeArabicTextForMatch(text)
+    .split(' ')
+    .filter((t) => t.length >= 2)
+    .map(stripArabicDefiniteArticle);
+}
+
+/**
+ * Infers a clean Arabic raw-material category for items auto-created from a purchase invoice.
+ */
+export function inferRawMaterialCategory(
+  itemName: string,
+  fallbackPurchaseCategory?: string
+): string {
+  const n = normalizeArabicTextForMatch(itemName);
+  if (/(دقيق|طحين|سميد|نشا|خمير|بيكنج|خبز|عجين|كنافه|جلاش|بسكويت|flour|bread|dough)/.test(n)) {
+    return 'دقيق ومخبوزات';
+  }
+  if (/(فستق|لوز|جوز|كاجو|بندق|سوداني|مكسرات|صنوبر|سمسم|pistachio|almond|walnut|nut)/.test(n)) {
+    return 'مكسرات وفستق';
+  }
+  if (/(سمن|زبد|زيت|قشط|حليب|لبن|جبن|كريم|بيض|egg|butter|ghee|milk|cream|cheese)/.test(n)) {
+    return 'ألبان وبيض وسمن';
+  }
+  if (/(سكر|عسل|قطر|شير|شوكولات|كاكاو|فانيلي|قرف|هيل|زعفران|تمر|مربي|sugar|honey|chocolate|cocoa)/.test(n)) {
+    return 'سكريات وشوكولاتة';
+  }
+  if (/(علب|كرتون|كيس|اكياس|تغليف|صين|صوان|ورق|شريط|ملصق|box|bag|pack)/.test(n)) {
+    return 'علب وتغليف';
+  }
+  if (fallbackPurchaseCategory === 'تغليف ومستهلكات') {
+    return 'علب وتغليف';
+  }
+  return 'مواد خام';
+}
+
 /**
  * Fuzzy-matches an OCR item name to the closest raw material in the tenant's catalog.
+ * Uses token-level Arabic matching (with definite-article stripping) so words like
+ * "دقيق أبيض" NEVER false-match "بيض" while "الخبز" cleanly matches "خبز".
  */
 export function matchRawMaterialByName(
   itemName: string,
@@ -69,30 +148,58 @@ export function matchRawMaterialByName(
   const q = normalizeArabicTextForMatch(itemName);
   if (!q || materials.length === 0) return null;
 
-  const exact = materials.find((m) => normalizeArabicTextForMatch(m.name) === q);
+  const qTokens = normalizeArabicCoreTokens(itemName);
+  const qCore = qTokens.join(' ');
+
+  const exact = materials.find((m) => {
+    const mn = normalizeArabicTextForMatch(m.name);
+    if (!mn) return false;
+    if (mn === q) return true;
+    const mCore = normalizeArabicCoreTokens(m.name).join(' ');
+    return Boolean(qCore && mCore && mCore === qCore);
+  });
   if (exact) return exact;
 
-  const qTokens = q.split(' ').filter((t) => t.length >= 2);
+  if (qTokens.length === 0) return null;
+
   let best: { mat: RawMaterial; score: number } | null = null;
 
   for (const m of materials) {
-    const mn = normalizeArabicTextForMatch(m.name);
-    if (!mn) continue;
-    let score = 0;
-    if (mn.includes(q) || q.includes(mn)) {
-      score += 85;
-    }
-    const mTokens = mn.split(' ').filter((t) => t.length >= 2);
+    const mTokens = normalizeArabicCoreTokens(m.name);
+    if (mTokens.length === 0) continue;
+
+    const mSet = new Set(mTokens);
+    const qSet = new Set(qTokens);
+
     let overlap = 0;
-    for (const qt of qTokens) {
-      if (mTokens.some((mt) => mt === qt || mt.includes(qt) || qt.includes(mt))) {
+    for (const qt of qSet) {
+      if (mSet.has(qt)) {
         overlap += 1;
       }
     }
-    if (qTokens.length > 0 && overlap > 0) {
-      score += Math.round((overlap / Math.max(qTokens.length, mTokens.length)) * 70);
+    if (overlap === 0) continue;
+
+    const minLen = Math.min(qSet.size, mSet.size);
+    const maxLen = Math.max(qSet.size, mSet.size);
+    const allShorterMatched = overlap === minLen;
+    const headNounMatches = qTokens[0] === mTokens[0];
+
+    let score = Math.round((overlap / maxLen) * 70);
+    if (allShorterMatched) {
+      if (minLen >= 2) {
+        score += 50;
+      } else if (headNounMatches) {
+        // Single-word catalog material matching the head noun (e.g. "بيض طازج" -> "بيض")
+        score += 45;
+      } else {
+        // Single-word token appearing only as a trailing modifier (avoid weak false links)
+        score += 15;
+      }
+    } else if (headNounMatches) {
+      score += 15;
     }
-    if (score >= 45 && (!best || score > best.score)) {
+
+    if (score >= 55 && (!best || score > best.score)) {
       best = { mat: m, score };
     }
   }
@@ -233,6 +340,9 @@ export function enrichOcrInvoiceWithCatalogAndAlerts(params: {
   const matchedSup = matchSupplierByName(params.invoice.supplier_name, params.suppliers);
 
   let priceIncreaseCount = 0;
+  const seenNewKeys = new Set<string>();
+  const unmatchedItemNames: string[] = [];
+
   const enrichedItems: EnrichedOcrItem[] = (params.invoice.items || []).map((item) => {
     const linkedMat =
       (item.matched_material_id
@@ -250,11 +360,22 @@ export function enrichOcrInvoiceWithCatalogAndAlerts(params: {
     });
     if (priceAlert.status === 'increase') priceIncreaseCount += 1;
 
+    const isNewMaterial = !linkedMat;
+    if (isNewMaterial && item.name.trim()) {
+      const coreKey =
+        normalizeArabicCoreTokens(item.name).join(' ') || normalizeArabicTextForMatch(item.name);
+      if (coreKey && !seenNewKeys.has(coreKey)) {
+        seenNewKeys.add(coreKey);
+        unmatchedItemNames.push(item.name.trim());
+      }
+    }
+
     return {
       ...item,
       unit: item.unit || linkedMat?.unit || 'حبة',
       matched_material_id: linkedMat?.id || null,
       priceAlert,
+      isNewMaterial,
     };
   });
 
@@ -263,6 +384,8 @@ export function enrichOcrInvoiceWithCatalogAndAlerts(params: {
     matched_supplier_id: matchedSup?.id || null,
     items: enrichedItems,
     priceIncreaseCount,
+    unmatchedItemsCount: unmatchedItemNames.length,
+    unmatchedItemNames,
   };
 }
 

@@ -9,10 +9,12 @@ import { hasSubscriptionFeature, resolveTenantFeatures } from '../services/entit
 import {
   enrichOcrInvoiceWithCatalogAndAlerts,
   evaluatePurchaseItemPriceAlert,
+  inferRawMaterialCategory,
   matchRawMaterialByName,
   matchSupplierByName,
 } from '../services/purchaseOcr';
 import { useCatalogStore } from '../stores/catalogStore';
+import { useFinanceStore } from '../stores/financeStore';
 import { usePosStore } from '../stores/posStore';
 
 describe('Batch 4: Enterprise AI/OCR Feature Gate, Vision OCR Endpoint, Price-Spike Alerts & Credit AI Tool', () => {
@@ -318,5 +320,141 @@ describe('Batch 4: Enterprise AI/OCR Feature Gate, Vision OCR Endpoint, Price-Sp
     expect(res.resultForModel.ok).toBe(true);
     expect(Number(res.resultForModel.total_receivables)).toBeGreaterThan(300);
     expect(Number(res.resultForModel.overdue_customers_count)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('auto-detects missing OCR items (bread+eggs exist, flour is new), avoids false Arabic substring match (دقيق أبيض ≠ بيض), and atomically creates+stocks new raw materials with FIFO cloud outbox order', async () => {
+    const tenantId = '11111111-2222-4333-8444-555555555555'; // Non-demo UUID so sync_outbox FIFO is verified too!
+    const branchId = '22222222-3333-4444-8555-666666666666';
+
+    const breadMat = await useCatalogStore.getState().saveRawMaterial({
+      tenantId,
+      branchId,
+      name: 'خبز',
+      category: 'دقيق ومخبوزات',
+      unit: 'حبة',
+      current_stock: 10,
+      min_threshold: 2,
+      unit_cost: 2,
+    });
+    const eggMat = await useCatalogStore.getState().saveRawMaterial({
+      tenantId,
+      branchId,
+      name: 'بيض',
+      category: 'ألبان وبيض وسمن',
+      unit: 'طبق',
+      current_stock: 5,
+      min_threshold: 1,
+      unit_cost: 16,
+    });
+
+    // Ensure "دقيق أبيض" NEVER false-matches "بيض" (even though "ابيض" contains "بيض"), while "الخبز" & "البيض" match!
+    const existingList = [breadMat, eggMat];
+    expect(matchRawMaterialByName('الخبز', existingList)?.id).toBe(breadMat.id);
+    expect(matchRawMaterialByName('بيض طازج', existingList)?.id).toBe(eggMat.id);
+    expect(matchRawMaterialByName('دقيق', existingList)).toBeNull();
+    expect(matchRawMaterialByName('دقيق أبيض', existingList)).toBeNull();
+    expect(inferRawMaterialCategory('دقيق أبيض')).toBe('دقيق ومخبوزات');
+
+    // Enrich an OCR invoice containing bread + eggs + new flour (plus duplicate flour line to test deduplication!)
+    const enriched = enrichOcrInvoiceWithCatalogAndAlerts({
+      invoice: {
+        supplier_name: 'مطحنة الرياض',
+        supplier_phone: '0501112222',
+        supplier_vat_number: '',
+        invoice_number: 'SUP-77',
+        purchase_date: '2026-12-23',
+        vat_mode: 'exclusive',
+        vat_rate: 15,
+        subtotal: 196,
+        vat_amount: 29.4,
+        total: 225.4,
+        confidence: 'high',
+        notes: '',
+        items: [
+          { name: 'خبز', unit: 'حبة', qty: 20, unit_cost: 2, line_total: 40, matched_material_id: null },
+          { name: 'بيض', unit: 'طبق', qty: 3, unit_cost: 16, line_total: 48, matched_material_id: null },
+          { name: 'دقيق أبيض', unit: 'كيس', qty: 2, unit_cost: 36, line_total: 72, matched_material_id: null },
+          { name: 'الدقيق الأبيض', unit: 'كيس', qty: 1, unit_cost: 36, line_total: 36, matched_material_id: null },
+        ],
+      },
+      rawMaterials: existingList,
+      suppliers: [],
+      purchases: [],
+      decimals: 2,
+    });
+
+    expect(enriched.items[0].matched_material_id).toBe(breadMat.id);
+    expect(enriched.items[0].isNewMaterial).toBe(false);
+    expect(enriched.items[1].matched_material_id).toBe(eggMat.id);
+    expect(enriched.items[1].isNewMaterial).toBe(false);
+    expect(enriched.items[2].matched_material_id).toBeNull();
+    expect(enriched.items[2].isNewMaterial).toBe(true);
+    expect(enriched.unmatchedItemsCount).toBe(1); // Deduplicated دقيق أبيض + الدقيق الأبيض!
+    expect(enriched.unmatchedItemNames).toEqual(['دقيق أبيض']);
+
+    // Clear prior setup outbox entries so we inspect ONLY savePurchase FIFO order
+    await db.sync_outbox.clear();
+
+    const saved = await useFinanceStore.getState().savePurchase({
+      tenantId,
+      branchId,
+      purchaseDate: '2026-12-23',
+      supplierId: null,
+      supplierName: 'مطحنة الرياض',
+      category: 'مواد خام ومكونات',
+      vatMode: 'exclusive',
+      vatRate: 15,
+      items: enriched.items.map((it) => ({
+        name: it.name,
+        unit: it.unit,
+        qty: it.qty,
+        unit_cost: it.unit_cost,
+        line_total: it.line_total,
+        linked_material_id: it.matched_material_id,
+        linked_product_id: null,
+        update_product_cost: false,
+        auto_create_material: !it.matched_material_id,
+      })),
+      initialPaidAmount: 225.4,
+      paymentMethod: 'transfer',
+      notes: 'اختبار إضافة الصنف تلقائياً من الفاتورة',
+      actorName: 'المدير',
+      decimals: 2,
+    });
+
+    // Verify catalog now has exactly 3 raw materials: bread (30), eggs (8), and auto-created flour (2 + 1 = 3)!
+    const allMats = await db.raw_materials
+      .where('[tenant_id+branch_id]')
+      .equals([tenantId, branchId])
+      .toArray();
+    expect(allMats).toHaveLength(3);
+
+    const updatedBread = allMats.find((m) => m.id === breadMat.id)!;
+    const updatedEggs = allMats.find((m) => m.id === eggMat.id)!;
+    const createdFlour = allMats.find((m) => m.name === 'دقيق أبيض')!;
+
+    expect(updatedBread.current_stock).toBe(30); // 10 + 20
+    expect(updatedEggs.current_stock).toBe(8); // 5 + 3
+    expect(createdFlour).toBeTruthy();
+    expect(createdFlour.category).toBe('دقيق ومخبوزات');
+    expect(createdFlour.unit).toBe('كيس');
+    expect(createdFlour.current_stock).toBe(3); // 2 + 1 deduplicated!
+    expect(createdFlour.unit_cost).toBe(36);
+
+    // Saved purchase items also point to the newly created flour material ID (so deletePurchase reverses cleanly)
+    expect(saved.items[2].linked_material_id).toBe(createdFlour.id);
+    expect(saved.items[3].linked_material_id).toBe(createdFlour.id);
+
+    // Verify strict FIFO cloud sync order: raw_material upsert (stock=0) MUST precede purchase & stock_movement RPCs
+    const outbox = await db.sync_outbox.orderBy('id').toArray();
+    const rawMatIdx = outbox.findIndex(
+      (q) => q.entity_type === 'raw_material' && q.payload.id === createdFlour.id
+    );
+    const firstFlourDeltaIdx = outbox.findIndex(
+      (q) => q.entity_type === 'stock_movement' && q.payload.material_id === createdFlour.id
+    );
+    expect(rawMatIdx).toBeGreaterThanOrEqual(0);
+    expect(firstFlourDeltaIdx).toBeGreaterThan(rawMatIdx);
+    expect(outbox[rawMatIdx].payload.current_stock).toBe(0); // Prevents double-counting when delta RPC runs on Postgres!
   });
 });

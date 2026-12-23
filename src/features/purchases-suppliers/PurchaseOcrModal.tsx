@@ -19,9 +19,10 @@ interface PurchaseOcrModalProps {
   suppliers: Supplier[];
   purchases: Purchase[];
   hasBomFeature: boolean;
+  inline?: boolean;
   onApplyInvoice: (
     invoice: EnrichedOcrInvoice,
-    options?: { autoCreateSupplier: boolean }
+    options?: { autoCreateSupplier: boolean; autoCreateMaterials: boolean }
   ) => void | Promise<void>;
 }
 
@@ -33,6 +34,7 @@ export function PurchaseOcrModal({
   suppliers,
   purchases,
   hasBomFeature,
+  inline = false,
   onApplyInvoice,
 }: PurchaseOcrModalProps) {
   const showToast = useUiStore((s) => s.showToast);
@@ -40,6 +42,9 @@ export function PurchaseOcrModal({
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const tableCaptionId = useId();
+  const autoSupId = useId();
+  const autoMatsId = useId();
+  const autoMatsHelpId = useId();
 
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [scanning, setScanning] = useState(false);
@@ -47,6 +52,7 @@ export function PurchaseOcrModal({
   const [usedModel, setUsedModel] = useState('');
   const [result, setResult] = useState<EnrichedOcrInvoice | null>(null);
   const [autoCreateSupplier, setAutoCreateSupplier] = useState(true);
+  const [autoCreateMaterials, setAutoCreateMaterials] = useState(true);
   const [applying, setApplying] = useState(false);
 
   useEffect(() => {
@@ -58,6 +64,7 @@ export function PurchaseOcrModal({
       setUsedModel('');
       setResult(null);
       setAutoCreateSupplier(true);
+      setAutoCreateMaterials(true);
       setApplying(false);
     }
   }, [open]);
@@ -114,7 +121,11 @@ export function PurchaseOcrModal({
           'amber'
         );
       } else {
-        showToast(`✅ تم استخراج ${enriched.items.length} بند من الفاتورة بنجاح`, 'forest');
+        const newNote =
+          hasBomFeature && enriched.unmatchedItemsCount > 0
+            ? ` (بينها ${enriched.unmatchedItemsCount} صنف جديد سيُضاف تلقائياً للمخزون)`
+            : '';
+        showToast(`✅ تم استخراج ${enriched.items.length} بند من الفاتورة بنجاح${newNote}`, 'forest');
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر معالجة صورة الفاتورة.');
@@ -184,15 +195,10 @@ export function PurchaseOcrModal({
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="📷 مسح فاتورة المشتريات بالذكاء الاصطناعي (OCR)"
-      subtitle="صوّر الفاتورة أو ارفعها لاستخراج المورد والبنود والأسعار تلقائياً مع كشف ارتفاع أسعار الخامات"
-      maxWidthClass="max-w-3xl"
-    >
-      <div className="space-y-4 text-xs" onPaste={handlePaste}>
+  if (!open) return null;
+
+  const content = (
+    <div className="space-y-4 text-xs" onPaste={handlePaste}>
         {/* Hidden File Inputs */}
         <input name="purchase_ocr_modal_file_1"
           ref={cameraInputRef}
@@ -346,14 +352,14 @@ export function PurchaseOcrModal({
                   {!result.matched_supplier_id && result.supplier_name.trim() && (
                     <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-indigo-950">
                       <input
-                        id="ocr-auto-create-sup"
+                        id={autoSupId}
                         name="auto_create_supplier"
                         type="checkbox"
                         checked={autoCreateSupplier}
                         onChange={(e) => setAutoCreateSupplier(e.target.checked)}
                         className="w-4 h-4 mt-0.5 accent-forest rounded shrink-0"
                       />
-                      <label htmlFor="ocr-auto-create-sup" className="cursor-pointer font-bold leading-relaxed">
+                      <label htmlFor={autoSupId} className="cursor-pointer font-bold leading-relaxed">
                         🤝 إضافة المورد الجديد تلقائياً إلى قائمة الموردين: <strong>«{result.supplier_name}»</strong>
                         {result.supplier_phone || result.supplier_vat_number ? (
                           <span className="block text-[10px] font-mono text-indigo-800 mt-0.5">
@@ -366,6 +372,28 @@ export function PurchaseOcrModal({
                           </span>
                         ) : null}
                       </label>
+                    </div>
+                  )}
+                  {hasBomFeature && result.unmatchedItemNames.length > 0 && (
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-emerald-950">
+                      <input
+                        id={autoMatsId}
+                        name="auto_create_materials"
+                        type="checkbox"
+                        checked={autoCreateMaterials}
+                        aria-describedby={autoMatsHelpId}
+                        onChange={(e) => setAutoCreateMaterials(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-forest rounded shrink-0"
+                      />
+                      <div className="space-y-0.5">
+                        <label htmlFor={autoMatsId} className="cursor-pointer font-extrabold leading-relaxed block">
+                          ✨ إضافة الأصناف الجديدة غير المسجّلة تلقائياً للمخزون ({result.unmatchedItemNames.length} صنف):{' '}
+                          <span className="text-forest">«{result.unmatchedItemNames.join('، ')}»</span>
+                        </label>
+                        <p id={autoMatsHelpId} className="text-[10px] text-emerald-800 font-semibold">
+                          الأصناف الموجودة مسبقاً مربوطة تلقائياً، والأصناف الجديدة ستُضاف كمواد خام بالمخزون مع كميتها وسعرها بمجرد اعتماد الفاتورة.
+                        </p>
+                      </div>
                     </div>
                   )}
                   {usedModel && (
@@ -426,11 +454,19 @@ export function PurchaseOcrModal({
                     >
                       <th scope="row" className="py-2.5 px-3 font-extrabold text-gray-900 text-right">
                         <div>{item.name}</div>
-                        {linkedMat && (
+                        {linkedMat ? (
                           <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-forest-soft text-forest text-[10px] font-bold">
-                            📦 مربوط بـ: {linkedMat.name} ({linkedMat.unit})
+                            📦 موجود ومربوط بـ: {linkedMat.name} ({linkedMat.unit})
                           </span>
-                        )}
+                        ) : hasBomFeature && autoCreateMaterials ? (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10px] font-extrabold">
+                            ✨ صنف جديد — سيُضاف تلقائياً للمخزون
+                          </span>
+                        ) : hasBomFeature ? (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
+                            — غير مربوط بالمخزون (يمكنك اختياره لاحقاً)
+                          </span>
+                        ) : null}
                       </th>
                       <td className="py-2.5 px-2.5 text-center whitespace-nowrap font-bold">
                         {item.qty} {item.unit}
@@ -480,6 +516,7 @@ export function PurchaseOcrModal({
                     autoCreateSupplier: Boolean(
                       autoCreateSupplier && !result.matched_supplier_id && result.supplier_name.trim()
                     ),
+                    autoCreateMaterials: Boolean(hasBomFeature && autoCreateMaterials),
                   });
                   onClose();
                 } finally {
@@ -489,8 +526,10 @@ export function PurchaseOcrModal({
               className="btn btn-primary btn-md flex-1"
             >
               {applying
-                ? '⏳ جاري إضافة المورد وتعبئة الفاتورة...'
-                : `✅ تعبئة الفاتورة (${result.items.length} بند) في نموذج المشتريات للمراجعة والاعتماد`}
+                ? '⏳ جاري تجهيز المورد والأصناف وتعبئة الفاتورة...'
+                : hasBomFeature && autoCreateMaterials && result.unmatchedItemNames.length > 0
+                  ? `✅ تعبئة الفاتورة (${result.items.length} بند • +${result.unmatchedItemNames.length} صنف جديد تلقائياً)`
+                  : `✅ تعبئة الفاتورة (${result.items.length} بند) في نموذج المشتريات للمراجعة والاعتماد`}
             </button>
           )}
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md">
@@ -498,6 +537,38 @@ export function PurchaseOcrModal({
           </button>
         </div>
       </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="bg-white rounded-2xl border-2 border-forest/30 p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
+              📷 تصوير فاتورة المشتريات واستخراج الأصناف تلقائياً
+            </h2>
+            <p className="text-xs text-gray-500">
+              صوّر الفاتورة أو ارفعها لربط الأصناف الموجودة وإضافة الأصناف الجديدة تلقائياً إلى مخزون المعمل
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+            ← إغلاق الماسح
+          </button>
+        </div>
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="📷 تصوير فاتورة المشتريات واستخراج الأصناف تلقائياً"
+      subtitle="صوّر الفاتورة أو ارفعها لربط الأصناف الموجودة وإضافة الأصناف الجديدة تلقائياً إلى مخزون المعمل"
+      maxWidthClass="max-w-3xl"
+    >
+      {content}
     </Modal>
   );
 }

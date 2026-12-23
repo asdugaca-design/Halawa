@@ -27,9 +27,21 @@ import { generateUuidV4 } from '../services/crypto';
 import { inferExpenseCostType } from '../services/financialAnalysis';
 import { buildSequentialNumber, toLocalDateIso } from '../services/formatters';
 import { calculateTaxBreakdown, roundMoney } from '../services/mathEngine';
+import {
+  getPurchaseToMaterialUnitFactor,
+  inferRawMaterialCategory,
+  normalizeArabicCoreTokens,
+  normalizeArabicTextForMatch,
+} from '../services/purchaseOcr';
 import { computeProductionYieldMetrics } from '../services/workshopOps';
 import { useCatalogStore } from './catalogStore';
 import { useSyncStore } from './syncStore';
+
+export { getPurchaseToMaterialUnitFactor };
+
+export interface PurchaseItemInput extends PurchaseItem {
+  auto_create_material?: boolean;
+}
 
 interface FinanceState {
   loading: boolean;
@@ -82,7 +94,7 @@ interface FinanceState {
     category: string;
     vatMode: VatMode;
     vatRate: number;
-    items: PurchaseItem[];
+    items: PurchaseItemInput[];
     initialPaidAmount: number;
     paymentMethod: 'cash' | 'transfer' | 'card';
     notes: string;
@@ -215,36 +227,6 @@ interface FinanceState {
 let financeLoadSeq = 0;
 const deletingPurchaseIds = new Set<string>();
 const paymentMutationLocks = new Set<string>();
-
-const UNIT_ALIAS_MAP: Record<string, { group: 'mass' | 'vol'; toBase: number }> = {
-  'كجم': { group: 'mass', toBase: 1000 },
-  'كيلو': { group: 'mass', toBase: 1000 },
-  'كيلوجرام': { group: 'mass', toBase: 1000 },
-  'kg': { group: 'mass', toBase: 1000 },
-  'جم': { group: 'mass', toBase: 1 },
-  'جرام': { group: 'mass', toBase: 1 },
-  'غرام': { group: 'mass', toBase: 1 },
-  'g': { group: 'mass', toBase: 1 },
-  'gr': { group: 'mass', toBase: 1 },
-  'لتر': { group: 'vol', toBase: 1000 },
-  'l': { group: 'vol', toBase: 1000 },
-  'liter': { group: 'vol', toBase: 1000 },
-  'مل': { group: 'vol', toBase: 1 },
-  'ملل': { group: 'vol', toBase: 1 },
-  'ml': { group: 'vol', toBase: 1 },
-};
-
-export function getPurchaseToMaterialUnitFactor(purchaseUnit: string, materialUnit: string): number {
-  const p = String(purchaseUnit || '').trim().toLowerCase();
-  const m = String(materialUnit || '').trim().toLowerCase();
-  if (!p || !m || p === m) return 1;
-  const pInfo = UNIT_ALIAS_MAP[p];
-  const mInfo = UNIT_ALIAS_MAP[m];
-  if (pInfo && mInfo && pInfo.group === mInfo.group) {
-    return pInfo.toBase / mInfo.toBase;
-  }
-  return 1;
-}
 
 export const useFinanceStore = create<FinanceState>((set, get) => ({
   loading: false,
@@ -515,16 +497,22 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     actorName,
     decimals = 2,
   }) => {
-    const cleanItems = items.map((it) => {
+    const autoCreateFlags: boolean[] = [];
+    const cleanItems: PurchaseItem[] = items.map((it) => {
+      autoCreateFlags.push(Boolean(it.auto_create_material));
       const safeQty = Number.isFinite(Number(it.qty)) ? Number(it.qty) : 0.001;
       const safeCost = Number.isFinite(Number(it.unit_cost)) ? Number(it.unit_cost) : 0;
       const qty = roundMoney(Math.max(0.001, safeQty), 3);
       const unitCost = roundMoney(Math.max(0, safeCost), 3);
       return {
-        ...it,
+        name: it.name,
+        unit: it.unit,
         qty,
         unit_cost: unitCost,
         line_total: roundMoney(qty * unitCost, decimals),
+        linked_material_id: it.linked_material_id,
+        linked_product_id: it.linked_product_id,
+        update_product_cost: it.update_product_cost,
       };
     });
 
@@ -609,12 +597,21 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       created_at: nowIso,
     };
 
-    // Prepare BOM material stock additions + optional product cost updates outside transaction
+    // Prepare BOM material stock additions + auto-created new raw materials + optional product cost updates
     const branchMats = await db.raw_materials
       .where('[tenant_id+branch_id]')
       .equals([tenantId, branchId])
       .toArray();
     const matMap = new Map(branchMats.map((m) => [m.id, { ...m }]));
+    const coreNameToMatId = new Map<string, string>();
+    for (const m of branchMats) {
+      const coreKey =
+        normalizeArabicCoreTokens(m.name).join(' ') || normalizeArabicTextForMatch(m.name);
+      if (coreKey && !coreNameToMatId.has(coreKey)) {
+        coreNameToMatId.set(coreKey, m.id);
+      }
+    }
+    const newlyCreatedOutboxSnaps: RawMaterial[] = [];
     const touchedMats = new Set<string>();
     const newMovements: StockMovement[] = [];
 
@@ -624,9 +621,43 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
 
     const netCostDivisor = vatMode === 'inclusive' && safeVatRate > 0 ? 1 + safeVatRate / 100 : 1;
 
-    for (const item of cleanItems) {
+    for (let idx = 0; idx < cleanItems.length; idx++) {
+      const item = cleanItems[idx];
+      const shouldAutoCreate = autoCreateFlags[idx] === true;
       const netUnitCost =
         item.unit_cost > 0 ? roundMoney(item.unit_cost / netCostDivisor, 3) : 0;
+
+      if (!item.linked_material_id && shouldAutoCreate && item.name.trim()) {
+        const cleanName = item.name.trim();
+        const coreKey =
+          normalizeArabicCoreTokens(cleanName).join(' ') || normalizeArabicTextForMatch(cleanName);
+        const existingMatId = coreKey ? coreNameToMatId.get(coreKey) : undefined;
+        if (existingMatId && matMap.has(existingMatId)) {
+          item.linked_material_id = existingMatId;
+        } else {
+          const newMatId = generateUuidV4();
+          const newMat: RawMaterial = {
+            id: newMatId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            name: cleanName,
+            category: inferRawMaterialCategory(cleanName, category),
+            unit: item.unit.trim() || 'حبة',
+            current_stock: 0,
+            min_threshold: 0,
+            unit_cost: netUnitCost,
+            updated_at: nowIso,
+          };
+          matMap.set(newMatId, { ...newMat });
+          if (coreKey) coreNameToMatId.set(coreKey, newMatId);
+          // Outbox snapshot starts at current_stock: 0 so the subsequent FIFO apply_raw_material_stock_delta RPC
+          // adds +convertedQty cleanly without double-counting stock in Postgres!
+          newlyCreatedOutboxSnaps.push({ ...newMat });
+          touchedMats.add(newMatId);
+          item.linked_material_id = newMatId;
+        }
+      }
+
       if (item.linked_material_id) {
         const mat = matMap.get(item.linked_material_id);
         if (mat) {
@@ -682,6 +713,22 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         if (updatedProds.length > 0) await db.products.bulkPut(updatedProds);
 
         if (!shouldSkipOutboxForTenant(tenantId)) {
+          // CRITICAL FIFO ORDER: Enqueue newly created raw_materials (at stock=0) BEFORE purchase & stock_movement RPCs
+          for (const newMatSnap of newlyCreatedOutboxSnaps) {
+            await db.sync_outbox.put({
+              client_event_id: generateUuidV4(),
+              tenant_id: tenantId,
+              entity_type: 'raw_material',
+              operation: 'upsert',
+              payload: newMatSnap as unknown as Record<string, unknown>,
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
+
           await db.sync_outbox.put({
             client_event_id: clientEventId,
             tenant_id: tenantId,

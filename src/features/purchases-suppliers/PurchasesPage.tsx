@@ -21,7 +21,10 @@ import {
   roundMoney,
 } from '../../services/mathEngine';
 import {
+  AUTO_CREATE_MATERIAL_VALUE,
   evaluatePurchaseItemPriceAlert,
+  normalizeArabicCoreTokens,
+  normalizeArabicTextForMatch,
   type EnrichedOcrInvoice,
 } from '../../services/purchaseOcr';
 import {
@@ -52,10 +55,29 @@ const PURCHASE_CATEGORIES = [
   'أخرى',
 ];
 
+const STANDARD_PURCHASE_UNITS = [
+  'كجم',
+  'جم',
+  'لتر',
+  'مل',
+  'كيس',
+  'طبق',
+  'علبة',
+  'عبوة',
+  'كرتون',
+  'حبة',
+  'حزمة',
+  'شوال',
+  'صينية',
+  'درزن',
+  'جالون',
+];
+
 interface DraftPurchaseItem extends PurchaseItem {
   _rowKey: string;
   qty_input?: string;
   unit_cost_input?: string;
+  auto_create_material?: boolean;
 }
 
 export function PurchasesPage() {
@@ -362,14 +384,16 @@ export function PurchasesPage() {
       return;
     }
     setOcrModalOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleApplyOcrInvoice = async (
     ocr: EnrichedOcrInvoice,
-    options?: { autoCreateSupplier: boolean }
+    options?: { autoCreateSupplier: boolean; autoCreateMaterials?: boolean }
   ) => {
     let resolvedSupplierId = ocr.matched_supplier_id || '';
     let supplierAutoCreated = false;
+    const enableAutoMaterials = hasBomFeature && options?.autoCreateMaterials !== false;
 
     if (!resolvedSupplierId && options?.autoCreateSupplier && ocr.supplier_name.trim()) {
       try {
@@ -378,7 +402,7 @@ export function PurchasesPage() {
           name: ocr.supplier_name.trim(),
           phone: ocr.supplier_phone || '',
           vat_number: ocr.supplier_vat_number || '',
-          notes: 'أُضيف تلقائياً عبر ماسح فواتير المشتريات (OCR)',
+          notes: 'أُضيف تلقائياً عبر تصوير فاتورة المشتريات',
         });
         resolvedSupplierId = createdSup.id;
         supplierAutoCreated = true;
@@ -402,21 +426,25 @@ export function PurchasesPage() {
       !resolvedSupplierId && ocr.supplier_name ? `المورد: ${ocr.supplier_name}` : '',
       ocr.notes || '',
     ].filter(Boolean);
-    setPNotes(noteParts.join(' • ') || 'مستخرجة بماسح OCR الذكي');
+    setPNotes(noteParts.join(' • ') || 'مستخرجة عبر تصوير الفاتورة بالكاميرا');
     setPItems(
-      ocr.items.map((it) => ({
-        _rowKey: generateUuidV4(),
-        name: it.name,
-        unit: it.unit || 'حبة',
-        qty: it.qty,
-        qty_input: String(it.qty),
-        unit_cost: it.unit_cost,
-        unit_cost_input: String(it.unit_cost),
-        line_total: roundMoney(it.qty * it.unit_cost, dec),
-        linked_material_id: hasBomFeature ? it.matched_material_id : null,
-        linked_product_id: null,
-        update_product_cost: false,
-      }))
+      ocr.items.map((it) => {
+        const matchedMatId = hasBomFeature ? it.matched_material_id : null;
+        return {
+          _rowKey: generateUuidV4(),
+          name: it.name,
+          unit: it.unit || 'حبة',
+          qty: it.qty,
+          qty_input: String(it.qty),
+          unit_cost: it.unit_cost,
+          unit_cost_input: String(it.unit_cost),
+          line_total: roundMoney(it.qty * it.unit_cost, dec),
+          linked_material_id: matchedMatId,
+          linked_product_id: null,
+          update_product_cost: false,
+          auto_create_material: Boolean(!matchedMatId && enableAutoMaterials),
+        };
+      })
     );
     const ocrSup = suppliers.find((s) => s.id === resolvedSupplierId);
     setPDueDate(
@@ -425,10 +453,15 @@ export function PurchasesPage() {
         : ''
     );
     setTab('new-purchase');
+    const queuedNewCount = enableAutoMaterials ? ocr.unmatchedItemNames.length : 0;
+    const newItemsSummary =
+      queuedNewCount > 0
+        ? ` (+${queuedNewCount} صنف جديد سيُضاف تلقائياً للمخزون: ${ocr.unmatchedItemNames.join('، ')})`
+        : '';
     showToast(
       supplierAutoCreated
-        ? `🤝 تمت إضافة المورد «${ocr.supplier_name}» وتعبئة ${ocr.items.length} بند بنجاح`
-        : `✨ تم تعبئة ${ocr.items.length} بند من الفاتورة — راجعها واضغط اعتماد`,
+        ? `🤝 تمت إضافة المورد «${ocr.supplier_name}» وتعبئة ${ocr.items.length} بند${newItemsSummary}`
+        : `✨ تم تعبئة ${ocr.items.length} بند من الفاتورة${newItemsSummary} — راجعها واضغط اعتماد`,
       'forest'
     );
   };
@@ -509,7 +542,7 @@ export function PurchasesPage() {
       return;
     }
 
-    const sanitizedItems: PurchaseItem[] = [];
+    const sanitizedItems: Array<PurchaseItem & { auto_create_material?: boolean }> = [];
     for (const it of pItems) {
       const q = Number(it.qty_input ?? it.qty);
       const c = Number(it.unit_cost_input ?? it.unit_cost);
@@ -527,15 +560,17 @@ export function PurchasesPage() {
       }
       const cleanQty = roundMoney(q, 3);
       const cleanUnitCost = roundMoney(c, 3);
+      const linkedMatId = hasBomFeature ? it.linked_material_id : null;
       sanitizedItems.push({
         name: it.name.trim(),
         unit: it.unit || 'وحدة',
         qty: cleanQty,
         unit_cost: cleanUnitCost,
         line_total: roundMoney(cleanQty * cleanUnitCost, dec),
-        linked_material_id: hasBomFeature ? it.linked_material_id : null,
+        linked_material_id: linkedMatId,
         linked_product_id: canManageCatalog ? it.linked_product_id : null,
         update_product_cost: Boolean(canManageCatalog && it.linked_product_id && it.update_product_cost),
+        auto_create_material: Boolean(hasBomFeature && !linkedMatId && it.auto_create_material),
       });
     }
 
@@ -563,6 +598,23 @@ export function PurchasesPage() {
     setSavingPurchase(true);
     try {
       const sup = suppliers.find((s) => s.id === pSupplierId) || null;
+      const existingMatKeys = new Set(
+        rawMaterials.map(
+          (m) => normalizeArabicCoreTokens(m.name).join(' ') || normalizeArabicTextForMatch(m.name)
+        )
+      );
+      const expectedAutoCreatedNames: string[] = [];
+      const seenNewKeys = new Set<string>();
+      for (const si of sanitizedItems) {
+        if (si.auto_create_material && !si.linked_material_id && si.name.trim()) {
+          const k =
+            normalizeArabicCoreTokens(si.name).join(' ') || normalizeArabicTextForMatch(si.name);
+          if (k && !existingMatKeys.has(k) && !seenNewKeys.has(k)) {
+            seenNewKeys.add(k);
+            expectedAutoCreatedNames.push(si.name.trim());
+          }
+        }
+      }
 
       const pur = await savePurchase({
         tenantId: activeTenant.id,
@@ -582,10 +634,15 @@ export function PurchasesPage() {
         decimals: dec,
       });
       setTab('invoices');
-      showToast(`🛒 تم اعتماد فاتورة المشتريات ${pur.reference_number}`, 'forest');
+      showToast(
+        expectedAutoCreatedNames.length > 0
+          ? `🛒 تم اعتماد الفاتورة ${pur.reference_number} وإضافة ${expectedAutoCreatedNames.length} صنف جديد للمخزون تلقائياً (${expectedAutoCreatedNames.join('، ')})`
+          : `🛒 تم اعتماد فاتورة المشتريات ${pur.reference_number}`,
+        'forest'
+      );
 
       // Detect BOM cost drift on products using any updated raw material from this purchase
-      const affectedMaterialIds = sanitizedItems
+      const affectedMaterialIds = pur.items
         .map((it) => it.linked_material_id)
         .filter((id): id is string => Boolean(id));
       if (affectedMaterialIds.length > 0 && productRecipes.length > 0) {
@@ -722,6 +779,19 @@ export function PurchasesPage() {
           </button>
         </div>
       </div>
+
+      {/* AI Vision Purchase Invoice Scanner (Inline Full-Width Workspace) */}
+      <PurchaseOcrModal
+        open={ocrModalOpen}
+        onClose={() => setOcrModalOpen(false)}
+        tenant={activeTenant}
+        rawMaterials={rawMaterials}
+        suppliers={suppliers}
+        purchases={purchases}
+        hasBomFeature={hasBomFeature}
+        inline
+        onApplyInvoice={handleApplyOcrInvoice}
+      />
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1370,7 +1440,10 @@ export function PurchasesPage() {
                     }
                     className="sm:col-span-2 h-9 px-2 bg-stoneBg border border-gray-200 rounded-lg font-bold text-center"
                   >
-                    {['كجم', 'جم', 'لتر', 'مل', 'علبة', 'عبوة', 'كرتون', 'حبة', 'حزمة', 'شوال'].map((u) => (
+                    {(!STANDARD_PURCHASE_UNITS.includes(it.unit) && it.unit.trim()
+                      ? [it.unit, ...STANDARD_PURCHASE_UNITS]
+                      : STANDARD_PURCHASE_UNITS
+                    ).map((u) => (
                       <option key={u} value={u}>{u}</option>
                     ))}
                   </select>
@@ -1418,9 +1491,26 @@ export function PurchasesPage() {
                     {hasBomFeature && (
                       <select name="purchases_page_select_7"
                         aria-label="ربط البند بمادة خام لزيادة المخزون"
-                        value={it.linked_material_id || ''}
+                        value={
+                          it.linked_material_id
+                            ? it.linked_material_id
+                            : it.auto_create_material
+                              ? AUTO_CREATE_MATERIAL_VALUE
+                              : ''
+                        }
                         onChange={(e) => {
-                          const matId = e.target.value || null;
+                          const rawVal = e.target.value;
+                          if (rawVal === AUTO_CREATE_MATERIAL_VALUE) {
+                            setPItems((prev) =>
+                              prev.map((x) =>
+                                x._rowKey === it._rowKey
+                                  ? { ...x, linked_material_id: null, auto_create_material: true }
+                                  : x
+                              )
+                            );
+                            return;
+                          }
+                          const matId = rawVal || null;
                           const mat = rawMaterials.find((m) => m.id === matId);
                           const friendly = mat
                             ? toFriendlyPurchaseUnitAndCost(mat.unit, mat.unit_cost)
@@ -1431,6 +1521,7 @@ export function PurchasesPage() {
                                 ? {
                                     ...x,
                                     linked_material_id: matId,
+                                    auto_create_material: false,
                                     name: mat ? mat.name : x.name,
                                     unit: friendly ? friendly.unit : x.unit,
                                     unit_cost: friendly && x.unit_cost <= 0 ? friendly.cost : x.unit_cost,
@@ -1443,8 +1534,15 @@ export function PurchasesPage() {
                             )
                           );
                         }}
-                        className="h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg text-[11px] font-bold"
+                        className={`h-8 px-2 border rounded-lg text-[11px] font-bold ${
+                          !it.linked_material_id && it.auto_create_material
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : 'bg-stoneBg border-gray-200'
+                        }`}
                       >
+                        <option value={AUTO_CREATE_MATERIAL_VALUE}>
+                          ✨ إضافة «{it.name.trim() || 'هذا الصنف'}» كمادة خام جديدة تلقائياً بالمخزون
+                        </option>
                         <option value="">-- لا تربط بمادة خام --</option>
                         {rawMaterials.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -1473,11 +1571,19 @@ export function PurchasesPage() {
                         <option value="">-- تحديث تكلفة صنف بيع (اختياري) --</option>
                         {products.map((p) => (
                           <option key={p.id} value={p.id}>
-                            🍔 {p.name_ar}
+                            🧁 {p.name_ar}
                           </option>
                         ))}
                       </select>
                     )}
+                  </div>
+                )}
+
+                {hasBomFeature && !it.linked_material_id && it.auto_create_material && (
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10px] font-extrabold text-emerald-900 flex items-center justify-between gap-2">
+                    <span>
+                      ✨ صنف جديد غير مسجّل — سيُضاف تلقائياً إلى مخزون المواد الخام بكمية ({it.qty} {it.unit}) عند اعتماد الفاتورة
+                    </span>
                   </div>
                 )}
 
@@ -1552,6 +1658,25 @@ export function PurchasesPage() {
             className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
           />
 
+          {hasBomFeature && pItems.some((x) => !x.linked_material_id && x.auto_create_material && x.name.trim()) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-extrabold text-emerald-950"
+            >
+              ✨ سيتم إنشاء وإضافة الأصناف الجديدة التالية تلقائياً إلى مخزون المعمل عند الاعتماد:{' '}
+              <span className="text-forest">
+                {Array.from(
+                  new Set(
+                    pItems
+                      .filter((x) => !x.linked_material_id && x.auto_create_material && x.name.trim())
+                      .map((x) => x.name.trim())
+                  )
+                ).join('، ')}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
@@ -1571,18 +1696,6 @@ export function PurchasesPage() {
         </form>
         </div>
       )}
-
-      {/* AI Vision Purchase Invoice OCR Scanner Modal */}
-      <PurchaseOcrModal
-        open={ocrModalOpen}
-        onClose={() => setOcrModalOpen(false)}
-        tenant={activeTenant}
-        rawMaterials={rawMaterials}
-        suppliers={suppliers}
-        purchases={purchases}
-        hasBomFeature={hasBomFeature}
-        onApplyInvoice={handleApplyOcrInvoice}
-      />
 
       {/* Supplier Inline Form Card */}
       {supModalOpen && (
