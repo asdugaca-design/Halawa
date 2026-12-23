@@ -958,19 +958,19 @@ export function getDefaultQRDesign(): QRDesignConfig {
 }
 
 export function getDefaultWalletPassConfig(
-  storeName = 'مطعم ومقهى الأصالة',
+  storeName = 'معمل وحلويات الأصالة',
   primary = '#1E4D3B',
   accent = '#D97706'
 ): WalletPassConfig {
   return {
     enabled: true,
     title: `نادي ولاء ${storeName}`,
-    rewardText: 'اجمع الأختام والنقاط لخصم فوري على طلبك القادم',
+    rewardText: 'اجمع الأختام والنقاط لخصم فوري على طلبيتك القادمة من الحلويات',
     bgColor: primary || '#1E4D3B',
     accentColor: accent || '#D97706',
     textColor: '#FFFFFF',
     stampsTarget: 8,
-    geofenceMessage: `أهلاً وسهلاً! أنت بالقرب من ${storeName} — تفضّل بخصمك وقهوتك ☕✨`,
+    geofenceMessage: `أهلاً وسهلاً! أنت بالقرب من ${storeName} — تفضّل بأطيب الحلويات الطازجة 🧁✨`,
     latitude: 26.326,
     longitude: 43.975,
     radiusMeters: 100,

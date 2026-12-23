@@ -277,10 +277,10 @@ export const ZATCA_GENESIS_PIH =
   'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 
 export const BUSINESS_TYPES = [
-  'مطعم وكافيه',
-  'مقهى مختص',
-  'مطعم وجبات سريعة',
   'مخبز وحلويات',
+  'معمل حلويات شرقية وغربية',
+  'مقهى وحلويات مختصة',
+  'مطعم وكافيه',
   'بقالة وتموينات',
   'متجر تجزئة',
 ] as const;

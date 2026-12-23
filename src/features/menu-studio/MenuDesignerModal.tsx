@@ -427,19 +427,19 @@ ${fontLinksHtml}
         {tab === 'appearance' && (
           <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
             <div className="bg-forest-soft/60 rounded-2xl p-3 border border-forest/20 space-y-2">
-              <p className="font-extrabold text-forest">⚡ قوالب مطاعم جاهزة بضغطة واحدة:</p>
+              <p className="font-extrabold text-forest">⚡ قوالب معمل ومتاجر حلويات جاهزة بضغطة واحدة:</p>
               <div className="grid grid-cols-2 gap-1.5">
                 <button type="button" onClick={() => applyPresetTemplate('burger')} className="btn btn-secondary btn-sm">
-                  🍔 مطعم برجر عصري
+                  🧁 معمل حلويات عصري
                 </button>
                 <button type="button" onClick={() => applyPresetTemplate('cafe')} className="btn btn-secondary btn-sm">
-                  ☕ مقهى مختص دافئ
+                  🍮 كنافة ومخبوزات دافئة
                 </button>
                 <button type="button" onClick={() => applyPresetTemplate('fine')} className="btn btn-secondary btn-sm">
-                  🍽️ كلاسيكي فاخر
+                  🥮 شرقي ملكي فاخر
                 </button>
                 <button type="button" onClick={() => applyPresetTemplate('fast')} className="btn btn-secondary btn-sm">
-                  ⚡ وجبات سريعة بسيط
+                  ⚡ متجر سريع وبسيط
                 </button>
               </div>
             </div>

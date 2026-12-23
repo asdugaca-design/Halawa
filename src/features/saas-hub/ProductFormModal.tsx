@@ -62,7 +62,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
   const [nameAr, setNameAr] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [emoji, setEmoji] = useState('🍔');
+  const [emoji, setEmoji] = useState('🧁');
   const [barcode, setBarcode] = useState('');
   const [price, setPrice] = useState('25');
   const [wholesalePrice, setWholesalePrice] = useState('');
@@ -89,7 +89,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
       setNameAr(product.name_ar);
       setNameEn(product.name_en || '');
       setCategoryId(product.category_id || categories[0]?.id || '');
-      setEmoji(product.emoji || '🍔');
+      setEmoji(product.emoji || '🧁');
       setBarcode(product.barcode || '');
       setPrice(String(product.price));
       setWholesalePrice(
@@ -135,7 +135,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
       setNameAr('');
       setNameEn('');
       setCategoryId(categories[0]?.id || '');
-      setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🍰' : '🍔');
+      setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🧁' : '🍰');
       setBarcode('');
       setPrice('25');
       setWholesalePrice('');
@@ -300,7 +300,7 @@ export function ProductFormModal({ open, onClose, product }: ProductFormModalPro
         name_en: nameEn.trim() || smartTranslateFoodPhraseEn(nameAr) || nameAr.trim(),
         description: description.trim(),
         barcode: barcode.trim(),
-        emoji: emoji.trim() || '🍽️',
+        emoji: emoji.trim() || '🧁',
         image_url: imageUrl,
         price: roundMoney(rawPrice, dec),
         wholesale_price:

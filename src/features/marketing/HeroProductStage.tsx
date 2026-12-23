@@ -146,25 +146,25 @@ export function HeroProductStage() {
 
                     <div className="space-y-1.5 text-xs font-medium text-[#37433E]">
                       <div className="flex justify-between gap-2">
-                        <span className="truncate">لاتيه مثلج بحليب الشوفان ×2</span>
+                        <span className="truncate">بقلاوة فستق ملكي (500 جم) ×1</span>
                         <span className="font-semibold tabular-nums text-[#131E19] shrink-0">
-                          42.00 ر.س
+                          35.00 ر.س
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="truncate">كروسان زبدة فرنسي ×1</span>
+                        <span className="truncate">كنافة نابلسية بالجبن ×1</span>
                         <span className="font-semibold tabular-nums text-[#131E19] shrink-0">
-                          16.00 ر.س
+                          36.00 ر.س
                         </span>
                       </div>
                     </div>
 
                     <div className="pt-2 pb-1 sm:pb-12 border-t border-dashed border-[#DFD9CC] flex items-center justify-between gap-2 text-xs font-semibold">
                       <span className="text-[11px] text-[#5A6560] truncate">
-                        خصم BOM: 36g بن · 360ml حليب
+                        خصم BOM: 120g فستق · 80g سمن
                       </span>
                       <span className="landing-display text-sm font-bold text-[#102E22] tabular-nums shrink-0">
-                        66.70 ر.س
+                        81.65 ر.س
                       </span>
                     </div>
                   </div>
@@ -184,27 +184,27 @@ export function HeroProductStage() {
                   {[
                     {
                       pager: 'P-48',
-                      table: 'طاولة 4',
+                      table: 'طلب صينية',
                       mins: 'منذ 3 د',
-                      items: '2× لاتيه شوفان مثلج · 1× كروسان زبدة',
+                      items: '1× بقلاوة فستق ملكي · 1× كنافة نابلسية بالجبن',
                       state: 'قيد التحضير',
                       tone: 'bg-[#FDF6EB] border-[#E7CFA6]',
                       badge: 'bg-[#B87324] text-white',
                     },
                     {
                       pager: 'P-49',
-                      table: 'طلب سفري',
+                      table: 'حجز مناسبة',
                       mins: 'منذ 1 د',
-                      items: '1× برجر كلاسيك بدون مخلل · 1× V60 إثيوبي',
+                      items: '1× صينية ضيافة 2 كجم · 2× معمول تمر بالسمن',
                       state: 'طلب جديد',
                       tone: 'bg-white border-[#E5E0D5]',
                       badge: 'bg-[#102E22] text-white',
                     },
                     {
                       pager: 'P-46',
-                      table: 'طاولة 2',
+                      table: 'استلام فوري',
                       mins: 'جاهز الآن',
-                      items: '2× إسبريسو مزدوج · 2× كيك عسل',
+                      items: '2× بسبوسة بالقشطة · 1× كيكة عسل روسية',
                       state: 'جاهز للاستلام',
                       tone: 'bg-emerald-50/75 border-emerald-200',
                       badge: 'bg-emerald-700 text-white',
@@ -213,7 +213,7 @@ export function HeroProductStage() {
                       pager: 'BOM',
                       table: 'تنبيه مخزون ذكي',
                       mins: 'تلقائي',
-                      items: 'أكواب قهوة 12oz: تبقّى 42 كوب (حد الطلب 50)',
+                      items: 'فستق حلبي أخضر: تبقّى 850 جم (حد الطلب 1 كجم)',
                       state: 'توريد مقترح',
                       tone: 'bg-rose-50/70 border-rose-200',
                       badge: 'bg-rose-700 text-white',

@@ -4055,13 +4055,13 @@ CREATE OR REPLACE FUNCTION public.provision_new_tenant_account(
   p_name_ar text,
   p_name_en text DEFAULT '',
   p_slug text DEFAULT '',
-  p_business_type text DEFAULT 'مقهى ومختص قهوة',
+  p_business_type text DEFAULT 'مخبز وحلويات',
   p_currency_code text DEFAULT 'SAR',
   p_currency_symbol text DEFAULT 'ر.س',
   p_vat_mode text DEFAULT 'exclusive',
   p_vat_rate numeric DEFAULT 15,
   p_phone text DEFAULT '',
-  p_logo_emoji text DEFAULT '☕',
+  p_logo_emoji text DEFAULT '🧁',
   p_primary_color text DEFAULT '#1E4D3B',
   p_accent_color text DEFAULT '#D97706',
   p_owner_name text DEFAULT '',
@@ -4286,16 +4286,16 @@ BEGIN
     v_clean_slug,
     v_name_ar,
     v_name_en,
-    left(coalesce(nullif(trim(p_business_type), ''), 'مقهى ومختص قهوة'), 80),
+    left(coalesce(nullif(trim(p_business_type), ''), 'مخبز وحلويات'), 80),
     '',
-    left(coalesce(nullif(trim(p_logo_emoji), ''), '☕'), 16),
+    left(coalesce(nullif(trim(p_logo_emoji), ''), '🧁'), 16),
     v_primary,
     v_accent,
     '',
     '',
     '',
     left(v_clean_phone, 32),
-    'شكراً لزيارتكم ونتمنى لكم تجربة رائعة!',
+    'شكراً لزيارتكم — حلوياتنا طازجة يومياً من المعمل!',
     left(coalesce(nullif(trim(p_currency_code), ''), 'SAR'), 8),
     left(coalesce(nullif(trim(p_currency_symbol), ''), 'ر.س'), 16),
     v_vat_mode,
@@ -4339,8 +4339,8 @@ BEGIN
 
     INSERT INTO public.categories (id, tenant_id, name_ar, name_en, emoji, sort_order, active)
     VALUES
-      (v_cat1_id, v_tenant_id, 'المشروبات والقهوة', 'Coffee & Drinks', '☕', 1, true),
-      (v_cat2_id, v_tenant_id, 'المأكولات والمخبوزات', 'Food & Bakery', '🥐', 2, true);
+      (v_cat1_id, v_tenant_id, 'حلويات شرقية', 'Oriental Sweets', '🥮', 1, true),
+      (v_cat2_id, v_tenant_id, 'كنافة وكيك ومناسبات', 'Kunafa & Cakes', '🎂', 2, true);
 
     INSERT INTO public.products (
       tenant_id, category_id, name_ar, name_en, description, barcode, emoji, image_url,
@@ -4348,32 +4348,32 @@ BEGIN
     )
     VALUES
       (
-        v_tenant_id, v_cat1_id, 'لاتيه مثلج فاخر', 'Iced Signature Latte',
-        'إسبريسو مختص مع حليب بارد ورغوة ناعمة', '1001', '🧋', '',
-        18, 5, 165, '{"spicy":false,"isNew":true,"veg":true}'::jsonb, ARRAY['dairy']::text[],
-        '[{"id":"m_oat","name_ar":"حليب شوفان","name_en":"Oat Milk","price":3,"cost":1.2},{"id":"m_shot","name_ar":"شوت إسبريسو إضافي","name_en":"Extra Espresso Shot","price":4,"cost":1.5}]'::jsonb,
-        '[{"id":"r_ice","name_ar":"ثلج أقل","name_en":"Less Ice"}]'::jsonb,
+        v_tenant_id, v_cat1_id, 'بقلاوة فستق ملكي (500 جم)', 'Royal Pistachio Baklava (500g)',
+        'رقائق بقلاوة مقرمشة بالسمن البلدي محشوة بالفستق الحلبي الفاخر', '1001', '🥮', '',
+        35, 14.5, 520, '{"spicy":false,"isNew":true,"veg":true}'::jsonb, ARRAY['gluten','dairy','nuts']::text[],
+        '[{"id":"m_pist","name_ar":"فستق حلبي إضافي","name_en":"Extra Pistachio","price":6,"cost":3},{"id":"m_wrap","name_ar":"تغليف هدايا فاخر","name_en":"Gift Wrap","price":8,"cost":2.5}]'::jsonb,
+        '[{"id":"r_syrup","name_ar":"بدون قطر (سكر خفيف)","name_en":"Less Syrup"}]'::jsonb,
         true
       ),
       (
-        v_tenant_id, v_cat1_id, 'إسبريسو مزدوج', 'Double Espresso',
-        'استخلاص غني من حبوب البن المختصة', '1002', '☕', '',
-        14, 3.5, 15, '{"spicy":false,"isNew":false,"veg":true}'::jsonb, ARRAY[]::text[],
+        v_tenant_id, v_cat1_id, 'معمول تمر بالسمن البلدي (500 جم)', 'Date Maamoul with Ghee (500g)',
+        'معمول هش محشو بتمر خلاص فاخر منكّه بالهيل واليانسون', '1002', '🍪', '',
+        34, 12, 450, '{"spicy":false,"isNew":false,"veg":true}'::jsonb, ARRAY['gluten','dairy','sesame']::text[],
         '[]'::jsonb, '[]'::jsonb, true
       ),
       (
-        v_tenant_id, v_cat2_id, 'كروسان زبدة فرنسي', 'French Butter Croissant',
-        'مخبوز طازجاً كل صباح بالزبدة الطبيعية', '1003', '🥐', '',
-        16, 5.5, 310, '{"spicy":false,"isNew":false,"veg":true}'::jsonb, ARRAY['gluten','dairy']::text[],
-        '[{"id":"m_choc","name_ar":"صوص شوكولاتة","name_en":"Chocolate Dip","price":4,"cost":1}]'::jsonb,
-        '[]'::jsonb, true
+        v_tenant_id, v_cat2_id, 'كنافة نابلسية بالجبن (وسط)', 'Nabulsi Cheese Kunafa',
+        'كنافة ساخنة ذهبية محشوة بالجبن العكاوي مع القطر والفستق', '1003', '🍮', '',
+        36, 13.5, 610, '{"spicy":false,"isNew":false,"veg":true}'::jsonb, ARRAY['gluten','dairy','nuts']::text[],
+        '[{"id":"m_syrup","name_ar":"قطر إضافي","name_en":"Extra Syrup","price":3,"cost":0.8}]'::jsonb,
+        '[{"id":"r_side","name_ar":"القطر جانبي","name_en":"Syrup on Side"}]'::jsonb, true
       ),
       (
-        v_tenant_id, v_cat2_id, 'برجر كلاسيك مشوي', 'Classic Grilled Burger',
-        'لحم طازج مشوي على اللهب مع جبن شيدر وصوص خاص', '1004', '🍔', '',
-        32, 12, 590, '{"spicy":false,"isNew":true,"veg":false}'::jsonb, ARRAY['gluten','dairy']::text[],
-        '[{"id":"m_cheese","name_ar":"جبن إضافي","name_en":"Extra Cheese","price":4,"cost":1.5}]'::jsonb,
-        '[{"id":"r_onion","name_ar":"بدون بصل","name_en":"No Onion"},{"id":"r_pickle","name_ar":"بدون مخلل","name_en":"No Pickles"}]'::jsonb,
+        v_tenant_id, v_cat2_id, 'بسبوسة بالقشطة والمكسرات', 'Cream & Nuts Basbousa',
+        'بسبوسة سميد ناعمة محشوة بالقشطة الطازجة ومزينة بالمكسرات', '1004', '🍰', '',
+        28, 9.5, 470, '{"spicy":false,"isNew":true,"veg":true}'::jsonb, ARRAY['gluten','dairy','nuts']::text[],
+        '[{"id":"m_cream","name_ar":"قشطة إضافية","name_en":"Extra Cream","price":5,"cost":2}]'::jsonb,
+        '[{"id":"r_nuts","name_ar":"بدون مكسرات","name_en":"No Nuts"}]'::jsonb,
         true
       );
   END IF;

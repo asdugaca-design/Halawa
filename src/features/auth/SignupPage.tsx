@@ -33,7 +33,7 @@ function slugifySuggestion(input: string): string {
     .slice(0, 36);
 }
 
-const EMOJI_CHOICES = ['☕', '🍔', '🍽️', '🥐', '🍕', '🌮', '🍦', '🧁', '🥤', '🥘'];
+const EMOJI_CHOICES = ['🧁', '🥮', '🎂', '🍰', '🍮', '🍪', '🍫', '🥐', '🍯', '☕'];
 
 export function SignupPage() {
   const navigate = useNavigate();
@@ -75,7 +75,7 @@ export function SignupPage() {
   const [businessType, setBusinessType] = useState<string>(BUSINESS_TYPES[0]);
   const [currencyCode, setCurrencyCode] = useState<CurrencyCode>('SAR');
   const [vatMode, setVatMode] = useState<VatMode>('exclusive');
-  const [logoEmoji, setLogoEmoji] = useState('☕');
+  const [logoEmoji, setLogoEmoji] = useState('🧁');
   const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');

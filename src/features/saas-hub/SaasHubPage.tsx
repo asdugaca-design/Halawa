@@ -64,9 +64,9 @@ export function SaasHubPage() {
   const [nameEn, setNameEn] = useState('');
   const [primaryCol, setPrimaryCol] = useState('#1E4D3B');
   const [accentCol, setAccentCol] = useState('#D97706');
-  const [logoEmoji, setLogoEmoji] = useState('🌿');
+  const [logoEmoji, setLogoEmoji] = useState('🧁');
   const [logoUrl, setLogoUrl] = useState('');
-  const [businessType, setBusinessType] = useState('مطعم وكافيه');
+  const [businessType, setBusinessType] = useState('مخبز وحلويات');
   const [vatNumber, setVatNumber] = useState('');
   const [crNumber, setCrNumber] = useState('');
   const [address, setAddress] = useState('');
@@ -87,7 +87,7 @@ export function SaasHubPage() {
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [catNameAr, setCatNameAr] = useState('');
   const [catNameEn, setCatNameEn] = useState('');
-  const [catEmoji, setCatEmoji] = useState('🍔');
+  const [catEmoji, setCatEmoji] = useState('🥮');
   const [catSort, setCatSort] = useState('1');
   const [catActive, setCatActive] = useState(true);
   const [savingCat, setSavingCat] = useState(false);
@@ -117,7 +117,7 @@ export function SaasHubPage() {
     setAccentCol(activeTenant.accent_color || '#D97706');
     setLogoEmoji(activeTenant.logo_emoji || '🌿');
     setLogoUrl(activeTenant.logo_url || '');
-    setBusinessType(activeTenant.business_type || 'مطعم وكافيه');
+    setBusinessType(activeTenant.business_type || 'مخبز وحلويات');
     setVatNumber(activeTenant.vat_number || '');
     setCrNumber(activeTenant.cr_number || '');
     setAddress(activeTenant.address || '');
@@ -151,7 +151,7 @@ export function SaasHubPage() {
     vatMode === 'none'
       ? 0
       : Math.max(0, Math.min(30, Number.isFinite(Number(vatRate)) ? Number(vatRate) : 0));
-  const sampleTax = calculateTaxBreakdown(32, vatMode, safePreviewVatRate, draftDec);
+  const sampleTax = calculateTaxBreakdown(35, vatMode, safePreviewVatRate, draftDec);
   const sampleVatAmt = sampleTax.vatAmount;
   const sampleTotal = sampleTax.grandTotal;
 
@@ -330,7 +330,7 @@ export function SaasHubPage() {
     } else {
       setCatNameAr('');
       setCatNameEn('');
-      setCatEmoji('🍔');
+      setCatEmoji('🥮');
       setCatSort(String(categories.length + 1));
       setCatActive(true);
     }
@@ -436,7 +436,7 @@ export function SaasHubPage() {
           onClick={() => setTab('products')}
           className={`segmented-item ${tab === 'products' ? 'is-active' : ''}`}
         >
-          🍔 الأصناف والأسعار ({products.length})
+          🧁 الأصناف والأسعار ({products.length})
         </button>
       </div>
 
@@ -845,8 +845,8 @@ export function SaasHubPage() {
               </p>
               <div className="border-y border-dashed border-gray-300 py-2 text-[11px] space-y-1">
                 <div className="flex justify-between">
-                  <span>برجر الأصالة × 1</span>
-                  <strong>{fmtDraft(32)}</strong>
+                  <span>بقلاوة فستق ملكي × 1</span>
+                  <strong>{fmtDraft(35)}</strong>
                 </div>
                 <div className="flex justify-between text-gray-500">
                   <span>الضريبة ({vatMode === 'none' ? '0%' : `${safePreviewVatRate}%`})</span>

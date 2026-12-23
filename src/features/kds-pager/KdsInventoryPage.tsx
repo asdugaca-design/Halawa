@@ -203,7 +203,7 @@ export function KdsInventoryPage() {
   const [matModalOpen, setMatModalOpen] = useState(false);
   const [editingMat, setEditingMat] = useState<RawMaterial | null>(null);
   const [matName, setMatName] = useState('');
-  const [matCategory, setMatCategory] = useState('لحوم ودواجن');
+  const [matCategory, setMatCategory] = useState('مكسرات وفستق');
   const [matUnit, setMatUnit] = useState('كجم');
   const [matStock, setMatStock] = useState('0');
   const [matMin, setMatMin] = useState('5');
@@ -421,7 +421,7 @@ export function KdsInventoryPage() {
     } else {
       setMatName('');
       setMatCategory(
-        isSweetsOrBakeryBusiness(activeTenant) ? 'دقيق ومخبوزات' : 'لحوم ودواجن'
+        isSweetsOrBakeryBusiness(activeTenant) ? 'دقيق ومخبوزات' : 'مكسرات وفستق'
       );
       setMatUnit('كجم');
       setMatStock('0');

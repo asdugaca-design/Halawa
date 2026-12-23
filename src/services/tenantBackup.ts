@@ -827,20 +827,20 @@ export async function resetTenantDemoDataset(params: {
   const todayIso = toLocalDateIso(now);
 
   const catMainId = generateUuidV4();
-  const catDrinkId = generateUuidV4();
-  const catSweetId = generateUuidV4();
+  const catKunafaId = generateUuidV4();
+  const catMaamoulId = generateUuidV4();
 
   const categories: Category[] = [
-    { id: catMainId, tenant_id: tid, name_ar: 'الوجبات الرئيسية', name_en: 'Main Dishes', emoji: '🍔', sort_order: 1, active: true, updated_at: nowIso },
-    { id: catDrinkId, tenant_id: tid, name_ar: 'المشروبات والقهوة', name_en: 'Drinks & Coffee', emoji: '☕', sort_order: 2, active: true, updated_at: nowIso },
-    { id: catSweetId, tenant_id: tid, name_ar: 'الحلويات والمخبوزات', name_en: 'Desserts', emoji: '🍰', sort_order: 3, active: true, updated_at: nowIso },
+    { id: catMainId, tenant_id: tid, name_ar: 'حلويات شرقية', name_en: 'Oriental Sweets', emoji: '🥮', sort_order: 1, active: true, updated_at: nowIso },
+    { id: catKunafaId, tenant_id: tid, name_ar: 'كنافة وبسبوسة', name_en: 'Kunafa & Basbousa', emoji: '🍮', sort_order: 2, active: true, updated_at: nowIso },
+    { id: catMaamoulId, tenant_id: tid, name_ar: 'معمول وصواني مناسبات', name_en: 'Maamoul & Trays', emoji: '🍪', sort_order: 3, active: true, updated_at: nowIso },
   ];
 
-  const matBeefId = generateUuidV4();
-  const matCoffeeId = generateUuidV4();
+  const matPistachioId = generateUuidV4();
+  const matGheeId = generateUuidV4();
   const materials: RawMaterial[] = [
-    { id: matBeefId, tenant_id: tid, branch_id: branchId, name: 'شرائح لحم أنجوس طازج', category: 'لحوم ودواجن', unit: 'كجم', current_stock: 12, min_threshold: 4, unit_cost: 48, updated_at: nowIso },
-    { id: matCoffeeId, tenant_id: tid, branch_id: branchId, name: 'بن مختص محمص', category: 'مشروبات', unit: 'كجم', current_stock: 5, min_threshold: 2, unit_cost: 75, updated_at: nowIso },
+    { id: matPistachioId, tenant_id: tid, branch_id: branchId, name: 'فستق حلبي أخضر فاخر', category: 'مكسرات وفستق', unit: 'كجم', current_stock: 12, min_threshold: 3, unit_cost: 95, updated_at: nowIso },
+    { id: matGheeId, tenant_id: tid, branch_id: branchId, name: 'سمن بلدي طبيعي', category: 'سمن وزبدة وزيوت', unit: 'كجم', current_stock: 8, min_threshold: 2, unit_cost: 55, updated_at: nowIso },
   ];
 
   const prod1Id = generateUuidV4();
@@ -851,57 +851,60 @@ export async function resetTenantDemoDataset(params: {
       id: prod1Id,
       tenant_id: tid,
       category_id: catMainId,
-      name_ar: 'برجر سيجنتشر المشوي',
-      name_en: 'Signature Grilled Burger',
-      description: 'لحم أنجوس طازج مع جبنة شيدر وصوص خاص',
+      name_ar: 'بقلاوة فستق ملكي (500 جم)',
+      name_en: 'Royal Pistachio Baklava (500g)',
+      description: 'رقائق بقلاوة مقرمشة بالسمن البلدي محشوة بالفستق الحلبي الفاخر',
       barcode: '1001',
-      emoji: '🍔',
+      emoji: '🥮',
       image_url: '',
-      price: 32,
-      cost: 11,
-      calories: 640,
-      tags: { spicy: false, isNew: true, veg: false },
-      allergens: ['gluten', 'dairy'],
-      modifiers: [{ id: generateUuidV4(), name_ar: 'شريحة جبنة إضافية', name_en: 'Extra Cheese', price: 4, cost: 1.2 }],
-      removals: [{ id: generateUuidV4(), name_ar: 'بدون بصل', name_en: 'No Onion' }],
+      price: 35,
+      wholesale_price: 28,
+      cost: 14.5,
+      calories: 520,
+      tags: { spicy: false, isNew: true, veg: true },
+      allergens: ['gluten', 'dairy', 'nuts'],
+      modifiers: [{ id: generateUuidV4(), name_ar: 'فستق حلبي إضافي', name_en: 'Extra Pistachio', price: 6, cost: 3 }],
+      removals: [{ id: generateUuidV4(), name_ar: 'قطر خفيف', name_en: 'Light Syrup' }],
       available: true,
       updated_at: nowIso,
     },
     {
       id: prod2Id,
       tenant_id: tid,
-      category_id: catDrinkId,
-      name_ar: 'سبانش لاتيه بارد',
-      name_en: 'Iced Spanish Latte',
-      description: 'إسبريسو مزدوج مع حليب مكثف بارد',
+      category_id: catKunafaId,
+      name_ar: 'كنافة نابلسية بالجبن',
+      name_en: 'Nabulsi Cheese Kunafa',
+      description: 'كنافة ناعمة بالجبن العكاوي الساخن والقطر الفاخر والفستق',
       barcode: '1002',
-      emoji: '🧋',
+      emoji: '🍮',
       image_url: '',
-      price: 18,
-      cost: 4.5,
-      calories: 210,
+      price: 28,
+      wholesale_price: 22,
+      cost: 10.5,
+      calories: 480,
       tags: { spicy: false, isNew: false, veg: true },
-      allergens: ['dairy'],
+      allergens: ['gluten', 'dairy', 'nuts'],
       modifiers: [],
-      removals: [{ id: generateUuidV4(), name_ar: 'بدون ثلج', name_en: 'No Ice' }],
+      removals: [{ id: generateUuidV4(), name_ar: 'بدون مكسرات', name_en: 'No Nuts' }],
       available: true,
       updated_at: nowIso,
     },
     {
       id: prod3Id,
       tenant_id: tid,
-      category_id: catSweetId,
-      name_ar: 'تشيز كيك التوت',
-      name_en: 'Berry Cheesecake',
-      description: 'تشيز كيك مخبوز مع صوص التوت الطبيعي',
+      category_id: catMaamoulId,
+      name_ar: 'معمول تمر بالسمن البلدي (500 جم)',
+      name_en: 'Date Maamoul with Ghee (500g)',
+      description: 'معمول هش بحشوة التمر الخلاص الفاخر والسمن البلدي',
       barcode: '1003',
-      emoji: '🍰',
+      emoji: '🍪',
       image_url: '',
-      price: 22,
-      cost: 6.5,
-      calories: 380,
+      price: 30,
+      wholesale_price: 24,
+      cost: 11,
+      calories: 440,
       tags: { spicy: false, isNew: false, veg: true },
-      allergens: ['gluten', 'dairy', 'eggs'],
+      allergens: ['gluten', 'dairy'],
       modifiers: [],
       removals: [],
       available: true,
@@ -910,17 +913,18 @@ export async function resetTenantDemoDataset(params: {
   ];
 
   const recipes: ProductRecipe[] = [
-    { id: generateUuidV4(), tenant_id: tid, product_id: prod1Id, material_id: matBeefId, qty_per_unit: 0.18 },
-    { id: generateUuidV4(), tenant_id: tid, product_id: prod2Id, material_id: matCoffeeId, qty_per_unit: 0.02 },
+    { id: generateUuidV4(), tenant_id: tid, product_id: prod1Id, material_id: matPistachioId, qty_per_unit: 0.12 },
+    { id: generateUuidV4(), tenant_id: tid, product_id: prod1Id, material_id: matGheeId, qty_per_unit: 0.06 },
+    { id: generateUuidV4(), tenant_id: tid, product_id: prod2Id, material_id: matGheeId, qty_per_unit: 0.05 },
   ];
 
   const supId = generateUuidV4();
   const suppliers: Supplier[] = [
-    { id: supId, tenant_id: tid, name: 'شركة الإمداد الغذائي', phone: '0501112233', vat_number: '310111222300003', notes: 'توريد أسبوعي', created_at: nowIso },
+    { id: supId, tenant_id: tid, name: 'شركة الشام للمكسرات والفستق الحلبي', phone: '0501112233', vat_number: '310111222300003', notes: 'توريد مكسرات وسمن أسبوعي', created_at: nowIso },
   ];
 
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
-  const demoTax = calculateTaxBreakdown(50, tenant.vat_mode, tenant.vat_rate, dec);
+  const demoTax = calculateTaxBreakdown(63, tenant.vat_mode, tenant.vat_rate, dec);
   const demoTotal = demoTax.grandTotal;
   const demoCashReceived = Math.ceil(demoTotal / 10) * 10;
   const demoCashChange = roundMoney(Math.max(0, demoCashReceived - demoTotal), dec);
@@ -960,8 +964,8 @@ export async function resetTenantDemoDataset(params: {
       invoice_number: 'INV-1001',
       pager_number: '#01',
       source: 'POS',
-      order_type: 'dine_in',
-      table_number: '1',
+      order_type: 'takeaway',
+      table_number: '',
       customer_name: 'أحمد العتيبي',
       customer_phone: '0551234567',
       notes: '',
@@ -969,12 +973,12 @@ export async function resetTenantDemoDataset(params: {
         {
           cart_key: prod1Id,
           product_id: prod1Id,
-          name_ar: 'برجر سيجنتشر المشوي',
-          name_en: 'Signature Grilled Burger',
-          emoji: '🍔',
+          name_ar: 'بقلاوة فستق ملكي (500 جم)',
+          name_en: 'Royal Pistachio Baklava (500g)',
+          emoji: '🥮',
           qty: 1,
-          unit_price: 32,
-          unit_cost: 11,
+          unit_price: 35,
+          unit_cost: 14.5,
           modifiers: [],
           removals: [],
           item_note: '',
@@ -982,25 +986,25 @@ export async function resetTenantDemoDataset(params: {
         {
           cart_key: prod2Id,
           product_id: prod2Id,
-          name_ar: 'سبانش لاتيه بارد',
-          name_en: 'Iced Spanish Latte',
-          emoji: '🧋',
+          name_ar: 'كنافة نابلسية بالجبن',
+          name_en: 'Nabulsi Cheese Kunafa',
+          emoji: '🍮',
           qty: 1,
-          unit_price: 18,
-          unit_cost: 4.5,
+          unit_price: 28,
+          unit_cost: 10.5,
           modifiers: [],
           removals: [],
           item_note: '',
         },
       ],
-      subtotal: 50,
+      subtotal: 63,
       discount_amount: 0,
       coupon_code: null,
       loyalty_points_redeemed: 0,
       vat_amount: demoTax.vatAmount,
       vat_mode: tenant.vat_mode,
       total: demoTotal,
-      total_cost: 15.5,
+      total_cost: 25,
       payment_method: 'cash',
       cash_paid: demoTotal,
       card_paid: 0,
@@ -1026,8 +1030,8 @@ export async function resetTenantDemoDataset(params: {
       order_id: orderId,
       invoice_number: 'INV-1001',
       pager_number: '#01',
-      order_type: 'dine_in',
-      table_number: '1',
+      order_type: 'takeaway',
+      table_number: '',
       notes: '',
       items: orders[0].items,
       status: 'preparing',
@@ -1044,7 +1048,7 @@ export async function resetTenantDemoDataset(params: {
       client_event_id: generateUuidV4(),
       tenant_id: tid,
       branch_id: branchId,
-      title: 'فاتورة كهرباء ومياه',
+      title: 'فاتورة الغاز والكهرباء لأفران المعمل',
       category: 'كهرباء ومياه',
       amount: 120,
       expense_date: todayIso,

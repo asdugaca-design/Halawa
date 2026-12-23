@@ -1,7 +1,10 @@
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { db } from '../db/dexie';
+import { db, DEMO_IDS, seedInitialDemoDataIfEmpty } from '../db/dexie';
 import { getDefaultMenuDesignConfig } from '../contracts/types';
+import { resetTenantDemoDataset } from '../services/tenantBackup';
 import {
   computeSuggestedPriceFromMargin,
   convertRecipeQtyToMaterialUnit,
@@ -110,5 +113,48 @@ describe('Batch 1: Sweets-Shop Mode, Gram Recipes, Pricing Calculator & Starter 
     expect(second.materialsAdded).toBe(0);
     expect(second.productsAdded).toBe(0);
     expect(second.recipesAdded).toBe(0);
+  });
+
+  it('seeds sweets workshop domain items (and zero burgers) across demo seed, reset dataset, and Supabase signup RPC', async () => {
+    await seedInitialDemoDataIfEmpty();
+
+    const tenant = await db.tenants.get(DEMO_IDS.TENANT_ALASALAH);
+    expect(tenant?.name_ar).toBe('معمل وحلويات الأصالة');
+    expect(tenant?.business_type).toBe('مخبز وحلويات');
+    expect(isSweetsOrBakeryBusiness(tenant)).toBe(true);
+
+    const demoProducts = await db.products.toArray();
+    expect(demoProducts.length).toBeGreaterThanOrEqual(11);
+    expect(demoProducts.some((p) => p.name_ar.includes('بقلاوة'))).toBe(true);
+    expect(demoProducts.some((p) => p.name_ar.includes('كنافة'))).toBe(true);
+    expect(demoProducts.some((p) => /برجر|بطاطس|شاورما/.test(p.name_ar))).toBe(false);
+
+    const demoMaterials = await db.raw_materials.toArray();
+    expect(demoMaterials.some((m) => m.name.includes('فستق'))).toBe(true);
+    expect(demoMaterials.some((m) => /لحم أنجوس|دجاج كريسبي/.test(m.name))).toBe(false);
+
+    await resetTenantDemoDataset({
+      tenant: tenant!,
+      branchId: DEMO_IDS.BRANCH_MAIN_1,
+      staffId: DEMO_IDS.STAFF_OWNER_1,
+      staffName: 'المدير العام',
+    });
+    const resetProducts = await db.products
+      .where('tenant_id')
+      .equals(DEMO_IDS.TENANT_ALASALAH)
+      .toArray();
+    expect(resetProducts.some((p) => p.name_ar.includes('بقلاوة'))).toBe(true);
+    expect(resetProducts.some((p) => /برجر|بطاطس|سبانش لاتيه/.test(p.name_ar))).toBe(false);
+
+    const sqlPath = resolve(process.cwd(), 'supabase/migrations/001_schema_rls_rpc.sql');
+    const sqlText = readFileSync(sqlPath, 'utf8');
+    const rpcStart = sqlText.indexOf('CREATE OR REPLACE FUNCTION public.provision_new_tenant_account');
+    const rpcEnd = sqlText.indexOf('\n$$;', rpcStart);
+    expect(rpcStart).toBeGreaterThan(-1);
+    expect(rpcEnd).toBeGreaterThan(rpcStart);
+    const rpcChunk = sqlText.slice(rpcStart, rpcEnd);
+    expect(rpcChunk).toContain('بقلاوة فستق ملكي');
+    expect(rpcChunk).toContain('كنافة نابلسية');
+    expect(rpcChunk).not.toContain('برجر');
   });
 });
