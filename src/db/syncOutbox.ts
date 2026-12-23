@@ -27,6 +27,8 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   purchase: 'purchases',
   expense: 'expenses',
   waste_log: 'waste_logs',
+  production_batch: 'production_batches',
+  pre_order: 'pre_orders',
   feedback: 'feedbacks',
   audit_log: 'audit_logs',
   table_tab: 'table_tabs',

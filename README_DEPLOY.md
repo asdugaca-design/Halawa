@@ -15,6 +15,7 @@
      - تصنيف المصروفات (`ثابت / متغير`) لحساب نقطة التعادل اليومية والشهرية وقائمة الأرباح والخسائر الشهرية P&L.
      - مصفوفة الباقات `plan_matrix` مع ربط صلاحية المساعد الذكي وماسح فواتير المشتريات (`aiAssistant`) بأعلى باقة `enterprise` مع إمكانية التفعيل لكل عميل عبر `feature_overrides`.
      - إعدادات أتمتة واتساب (`tenants.whatsapp_config` لبوابات Evolution API / WAHA / `wa.me`)، وجدول دفعات الصلاحية FEFO (`inventory_batches`) مع دعم حركة الهالك `'waste'` في `stock_movements`، وجدول سجل الهالك والضيافة (`waste_logs`) المربوط مباشرة بقائمة الأرباح والخسائر ونبض اليوم.
+     - جدول إنتاج المعمل اليومي وفاقد الفرن (`production_batches`) لمطابقة المُنتَج مقابل المُباع والهالك، وجدول حجوزات المناسبات والعربون (`pre_orders`) مع قائمة مطلوب تحضيره للمعمل.
 3. فعّل **Realtime** من Database → Replication للجداول التشغيلية:
    - `orders`, `kds_tickets`, `qr_pending_orders`, `waiter_calls`, `public_order_status`, `table_tabs`
 4. من **Connect** أو **Project Settings → API** انسخ:

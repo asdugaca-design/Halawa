@@ -683,6 +683,65 @@ export interface WasteLog {
   created_at: string;
 }
 
+export interface ProductionBatch {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  product_id: string | null;
+  product_name: string;
+  unit: string;
+  planned_qty: number;
+  actual_qty: number;
+  shrinkage_pct: number;
+  bom_cost_total: number;
+  unit_cost_actual: number;
+  deducted_bom: boolean;
+  production_date: string;
+  actor_name: string;
+  notes: string;
+  created_at: string;
+}
+
+export type PreOrderStatus = 'booked' | 'preparing' | 'ready' | 'delivered' | 'cancelled';
+
+export interface PreOrderItem {
+  product_id: string | null;
+  name_ar: string;
+  unit: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  notes?: string;
+}
+
+export interface PreOrder {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  order_number: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string;
+  occasion_label: string;
+  delivery_date: string;
+  delivery_time: string;
+  fulfillment_type: 'pickup' | 'delivery';
+  delivery_address: string;
+  items: PreOrderItem[];
+  total_amount: number;
+  deposit_amount: number;
+  deposit_method: 'cash' | 'card' | 'transfer';
+  remaining_amount: number;
+  status: PreOrderStatus;
+  settled_order_id: string | null;
+  actor_name: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Feedback {
   id: string;
   tenant_id: string;
@@ -728,6 +787,8 @@ export type SyncEntityType =
   | 'purchase'
   | 'expense'
   | 'waste_log'
+  | 'production_batch'
+  | 'pre_order'
   | 'feedback'
   | 'audit_log';
 

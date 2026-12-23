@@ -43,6 +43,7 @@ import {
   isSweetsOrBakeryBusiness,
   isTablesDisabledForTenant,
 } from '../../services/sweetsMode';
+import { summarizePreOrders } from '../../services/workshopOps';
 import {
   computeTableTabSubtotal,
   computeUnsentDeltaItems,
@@ -100,6 +101,7 @@ export function PosPage() {
   const customers = useCatalogStore((s) => s.customers);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
   const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const preOrders = useFinanceStore((s) => s.preOrders);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
   const toggleProductAvailability = useCatalogStore((s) => s.toggleProductAvailability);
   const validateCouponCode = useCatalogStore((s) => s.validateCouponCode);
@@ -407,6 +409,11 @@ export function PosPage() {
     () => selectActiveOpenShift(shifts, activeBranch?.id ?? null),
     [shifts, activeBranch?.id]
   );
+
+  const duePreOrdersBadgeCount = useMemo(() => {
+    const s = summarizePreOrders(preOrders, toLocalDateIso());
+    return s.overdueCount + s.dueTodayCount + s.dueTomorrowCount;
+  }, [preOrders]);
 
   const activeCategories = useMemo(
     () => categories.filter((c) => c.active),
@@ -1235,6 +1242,16 @@ export function PosPage() {
                 <span>طاولات مفتوحة ({tableTabs.length})</span>
               </button>
             )}
+            {duePreOrdersBadgeCount > 0 && (
+              <Link
+                to="/invoices?tab=preorders"
+                className="btn btn-sm bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300"
+                title="حجوزات المناسبات المطلوبة اليوم وغداً"
+              >
+                <span>🎂</span>
+                <span>حجوزات قريبة ({duePreOrdersBadgeCount})</span>
+              </Link>
+            )}
             {canManageShift && (
               <button
                 type="button"
@@ -1358,6 +1375,17 @@ export function PosPage() {
                   <span>{langMode === 'en' ? 'Close Z' : 'إغلاق Z'}</span>
                 </button>
               </>
+            )}
+
+            {duePreOrdersBadgeCount > 0 && (
+              <Link
+                to="/invoices?tab=preorders"
+                className="btn btn-sm bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300"
+                title="حجوزات المناسبات المطلوبة اليوم وغداً"
+              >
+                <span>🎂</span>
+                <span>حجوزات قريبة ({duePreOrdersBadgeCount})</span>
+              </Link>
             )}
           </div>
 

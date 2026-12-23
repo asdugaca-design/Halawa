@@ -10,7 +10,7 @@
 |---|---|
 | `dist/` | **البناء الإنتاجي الجاهز للرفع الفوري** (HTML + JS/CSS مقسّمة + Service Worker PWA + خط `Cairo` المتغيّر المحلي للأوفلاين + `_headers` و`_redirects`) |
 | `src/` و`public/` و`index.html` | الشيفرة المصدرية الكاملة (React 18 + TypeScript + Vite + Tailwind + Dexie IndexedDB + Zustand) |
-| `supabase/migrations/001_schema_rls_rpc.sql` | **ملف قاعدة البيانات الموحد والوحيد** والآمن لإعادة التشغيل (27 جدولاً تشمل البيع بالآجل وتحصيلات العملاء ودفعات الصلاحية FEFO `inventory_batches` وسجل الهالك `waste_logs` وإعدادات أتمتة واتساب وتصنيف المصروفات ومصفوفة الباقات و`aiAssistant`، سياسات RLS معزولة لكل منشأة، 44 دالة RPC ذرية، Realtime على `table_tabs` و5 جداول تشغيلية، فهارس المفاتيح الأجنبية، وحاوية التخزين `tenant-assets`) |
+| `supabase/migrations/001_schema_rls_rpc.sql` | **ملف قاعدة البيانات الموحد والوحيد** والآمن لإعادة التشغيل (29 جدولاً تشمل البيع بالآجل وتحصيلات العملاء ودفعات الصلاحية FEFO `inventory_batches` وسجل الهالك `waste_logs` وإنتاج المعمل اليومي `production_batches` وحجوزات المناسبات والعربون `pre_orders` وإعدادات أتمتة واتساب وتصنيف المصروفات ومصفوفة الباقات و`aiAssistant`، سياسات RLS معزولة لكل منشأة، 44 دالة RPC ذرية، Realtime على `table_tabs` و5 جداول تشغيلية، فهارس المفاتيح الأجنبية، وحاوية التخزين `tenant-assets`) |
 | `cloudflare/` | عامل Keep-Alive (`keepalive-worker.js`) لمنع إيقاف مشاريع Supabase المجانية تلقائياً + إعدادات التوجيه |
 | `.env.example` | قالب متغيرات البيئة (خالٍ من أي مفاتيح سرية) |
 | `README_DEPLOY.md` | الدليل التقني المفصّل للنشر على Supabase وCloudflare |

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
 import type { CreditNote, Order } from '../../contracts/types';
@@ -35,6 +35,8 @@ import { CreditNoteModal } from '../shifts-returns-staff/CreditNoteModal';
 import { ReturnModal } from '../shifts-returns-staff/ReturnModal';
 import { CouponsManagerModal } from './CouponsManagerModal';
 import { CustomersDirectoryModal } from './CustomersDirectoryModal';
+import { PreOrdersPanel } from './PreOrdersPanel';
+import { summarizePreOrders } from '../../services/workshopOps';
 
 type DateRangeFilter = 'today' | 'week' | 'month' | 'all';
 
@@ -59,6 +61,7 @@ function matchesDateRange(iso: string, range: DateRangeFilter): boolean {
 
 export function InvoicesPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
   const activeStaff = useAuthStore((s) => s.activeStaff);
@@ -77,13 +80,27 @@ export function InvoicesPage() {
 
   const coupons = useCatalogStore((s) => s.coupons);
   const customers = useCatalogStore((s) => s.customers);
+  const products = useCatalogStore((s) => s.products);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
 
   const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const preOrders = useFinanceStore((s) => s.preOrders);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
   const showToast = useUiStore((s) => s.showToast);
+
+  const activeSection: 'invoices' | 'preorders' =
+    searchParams.get('tab') === 'preorders' ? 'preorders' : 'invoices';
+  const setActiveSection = (next: 'invoices' | 'preorders') => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'preorders') {
+      nextParams.set('tab', 'preorders');
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const [dateRange, setDateRange] = useState<DateRangeFilter>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -131,6 +148,10 @@ export function InvoicesPage() {
   }, [searchInput]);
 
   const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
+  const preOrderSummary = useMemo(
+    () => summarizePreOrders(preOrders, toLocalDateIso(), dec),
+    [preOrders, dec]
+  );
 
   const filteredOrders = useMemo(() => {
     return orders.filter((ord) => {
@@ -387,6 +408,42 @@ export function InvoicesPage() {
 
   return (
     <div className="space-y-5">
+      {/* Top Section Switcher: Invoices vs Events Pre-Orders */}
+      <div className="segmented-group overflow-x-auto max-w-full">
+        <button
+          type="button"
+          onClick={() => setActiveSection('invoices')}
+          className={`segmented-item ${activeSection === 'invoices' ? 'is-active' : ''}`}
+        >
+          🧾 سجل الفواتير والعملاء ({filteredOrders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('preorders')}
+          className={`segmented-item ${activeSection === 'preorders' ? 'is-active' : ''}`}
+        >
+          🎂 حجوزات المناسبات والعربون ({preOrderSummary.activeCount})
+          {preOrderSummary.dueTodayCount + preOrderSummary.dueTomorrowCount > 0 && (
+            <span className="ms-1.5 px-1.5 py-0.5 rounded-full bg-amberAccent text-white text-[10px] font-extrabold">
+              {preOrderSummary.dueTodayCount + preOrderSummary.dueTomorrowCount} قريب
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeSection === 'preorders' ? (
+        <PreOrdersPanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          products={products}
+          customers={customers}
+          preOrders={preOrders}
+          canSell={canSell}
+          canManage={isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog') || hasStaffPermission(activeStaff, 'canManageShift')}
+        />
+      ) : (
+        <>
       {/* Header & Controls */}
       <div className="bg-white rounded-2xl p-4 border border-gray-200 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -938,6 +995,8 @@ export function InvoicesPage() {
           coupons={coupons}
           tenant={activeTenant}
         />
+      )}
+        </>
       )}
     </div>
   );

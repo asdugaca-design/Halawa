@@ -14,8 +14,10 @@ import type {
   InventoryBatch,
   KdsTicket,
   Order,
+  PreOrder,
   Product,
   ProductRecipe,
+  ProductionBatch,
   Purchase,
   QrPendingOrder,
   RawMaterial,
@@ -248,6 +250,8 @@ export async function pullTenantCloudData(
     purRes,
     expRes,
     wasteRes,
+    prodBatchRes,
+    preOrdersRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -408,6 +412,24 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<ProductionBatch>((from, to) =>
+      client
+        .from('production_batches')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('production_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
+    fetchPaginated<PreOrder>((from, to) =>
+      client
+        .from('pre_orders')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('delivery_date', { ascending: true })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -464,6 +486,8 @@ export async function pullTenantCloudData(
       db.purchases,
       db.expenses,
       db.waste_logs,
+      db.production_batches,
+      db.pre_orders,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -761,6 +785,28 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: wasteRes.complete,
+        });
+      }
+
+      if (!prodBatchRes.error && prodBatchRes.data) {
+        await reconcileTenantTable({
+          table: db.production_batches,
+          tenantId,
+          cloudRows: prodBatchRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: prodBatchRes.complete,
+        });
+      }
+
+      if (!preOrdersRes.error && preOrdersRes.data) {
+        await reconcileTenantTable({
+          table: db.pre_orders,
+          tenantId,
+          cloudRows: preOrdersRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: preOrdersRes.complete,
         });
       }
 

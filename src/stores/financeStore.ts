@@ -6,7 +6,11 @@ import type {
   CustomerPaymentMethod,
   Expense,
   ExpenseCostType,
+  PreOrder,
+  PreOrderItem,
+  PreOrderStatus,
   Product,
+  ProductionBatch,
   Purchase,
   PurchaseItem,
   PurchasePayment,
@@ -22,6 +26,7 @@ import { generateUuidV4 } from '../services/crypto';
 import { inferExpenseCostType } from '../services/financialAnalysis';
 import { buildSequentialNumber } from '../services/formatters';
 import { calculateTaxBreakdown, roundMoney } from '../services/mathEngine';
+import { computeProductionYieldMetrics } from '../services/workshopOps';
 import { useCatalogStore } from './catalogStore';
 import { useSyncStore } from './syncStore';
 
@@ -32,6 +37,8 @@ interface FinanceState {
   purchases: Purchase[];
   expenses: Expense[];
   wasteLogs: WasteLog[];
+  productionBatches: ProductionBatch[];
+  preOrders: PreOrder[];
   customerPayments: CustomerPayment[];
 
   loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
@@ -132,6 +139,55 @@ interface FinanceState {
   }) => Promise<WasteLog>;
 
   deleteWasteLog: (wasteId: string, tenantId: string) => Promise<void>;
+
+  saveProductionBatch: (params: {
+    tenantId: string;
+    branchId: string;
+    product_id: string | null;
+    product_name: string;
+    unit: string;
+    planned_qty: number;
+    actual_qty: number;
+    bom_cost_total: number;
+    deductBom?: boolean;
+    production_date: string;
+    actor_name: string;
+    notes?: string;
+    decimals?: number;
+  }) => Promise<{ batch: ProductionBatch; deductedMaterialsCount: number }>;
+
+  deleteProductionBatch: (batchId: string, tenantId: string) => Promise<void>;
+
+  savePreOrder: (params: {
+    id?: string;
+    tenantId: string;
+    branchId: string;
+    customer_id?: string | null;
+    customer_name: string;
+    customer_phone: string;
+    occasion_label: string;
+    delivery_date: string;
+    delivery_time: string;
+    fulfillment_type: 'pickup' | 'delivery';
+    delivery_address?: string;
+    items: PreOrderItem[];
+    deposit_amount: number;
+    deposit_method: 'cash' | 'card' | 'transfer';
+    status?: PreOrderStatus;
+    actor_name: string;
+    notes?: string;
+    decimals?: number;
+  }) => Promise<PreOrder>;
+
+  updatePreOrderStatus: (params: {
+    preOrderId: string;
+    status: PreOrderStatus;
+    settledOrderId?: string | null;
+    depositAmount?: number;
+    decimals?: number;
+  }) => Promise<PreOrder | null>;
+
+  deletePreOrder: (preOrderId: string, tenantId: string) => Promise<void>;
 }
 
 let financeLoadSeq = 0;
@@ -175,17 +231,29 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   purchases: [],
   expenses: [],
   wasteLogs: [],
+  productionBatches: [],
+  preOrders: [],
   customerPayments: [],
 
   loadFinance: async (tenantId, branchId) => {
     const seq = ++financeLoadSeq;
     set({ loading: true });
     try {
-      const [suppliers, purchases, expenses, wasteLogs, customerPayments] = await Promise.all([
+      const [
+        suppliers,
+        purchases,
+        expenses,
+        wasteLogs,
+        productionBatches,
+        preOrders,
+        customerPayments,
+      ] = await Promise.all([
         db.suppliers.where('tenant_id').equals(tenantId).toArray(),
         db.purchases.where('tenant_id').equals(tenantId).toArray(),
         db.expenses.where('tenant_id').equals(tenantId).toArray(),
         db.waste_logs.where('tenant_id').equals(tenantId).toArray(),
+        db.production_batches.where('tenant_id').equals(tenantId).toArray(),
+        db.pre_orders.where('tenant_id').equals(tenantId).toArray(),
         db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
       ]);
 
@@ -198,6 +266,23 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         .sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
       const fWaste = (branchId ? wasteLogs.filter((w) => w.branch_id === branchId) : wasteLogs)
         .sort((a, b) => b.waste_date.localeCompare(a.waste_date) || b.created_at.localeCompare(a.created_at));
+      const fBatches = (
+        branchId
+          ? productionBatches.filter((b) => b.branch_id === branchId)
+          : productionBatches
+      ).sort(
+        (a, b) =>
+          b.production_date.localeCompare(a.production_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      const fPreOrders = (
+        branchId ? preOrders.filter((p) => p.branch_id === branchId) : preOrders
+      ).sort(
+        (a, b) =>
+          a.delivery_date.localeCompare(b.delivery_date) ||
+          a.delivery_time.localeCompare(b.delivery_time) ||
+          b.created_at.localeCompare(a.created_at)
+      );
       customerPayments.sort(
         (a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at)
       );
@@ -209,6 +294,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         purchases: fPurchases,
         expenses: fExpenses,
         wasteLogs: fWaste,
+        productionBatches: fBatches,
+        preOrders: fPreOrders,
         customerPayments,
       });
     } catch {
@@ -227,6 +314,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       purchases: [],
       expenses: [],
       wasteLogs: [],
+      productionBatches: [],
+      preOrders: [],
       customerPayments: [],
     });
   },
@@ -983,6 +1072,272 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       entityType: 'waste_log',
     });
     set((state) => ({ wasteLogs: state.wasteLogs.filter((w) => w.id !== wasteId) }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveProductionBatch: async ({
+    tenantId,
+    branchId,
+    product_id,
+    product_name,
+    unit,
+    planned_qty,
+    actual_qty,
+    bom_cost_total,
+    deductBom = false,
+    production_date,
+    actor_name,
+    notes = '',
+    decimals = 2,
+  }) => {
+    const cleanPlanned = roundMoney(Math.max(0.001, Number.isFinite(planned_qty) ? planned_qty : 0), 3);
+    const cleanActual = roundMoney(Math.max(0, Number.isFinite(actual_qty) ? actual_qty : 0), 3);
+    const cleanBomCost = roundMoney(Math.max(0, Number.isFinite(bom_cost_total) ? bom_cost_total : 0), decimals);
+    const metrics = computeProductionYieldMetrics(cleanPlanned, cleanActual, cleanBomCost, decimals);
+    const nowIso = new Date().toISOString();
+
+    let deductedMaterialsCount = 0;
+    if (deductBom && product_id) {
+      const recipes = await db.product_recipes.where('product_id').equals(product_id).toArray();
+      for (const r of recipes) {
+        const mat = await db.raw_materials.get(r.material_id);
+        if (!mat || mat.tenant_id !== tenantId || mat.branch_id !== branchId) continue;
+        const neededQty = roundMoney((Number(r.qty_per_unit) || 0) * cleanPlanned, 3);
+        if (neededQty <= 0) continue;
+        const nextStock = roundMoney(Math.max(0, (Number(mat.current_stock) || 0) - neededQty), 3);
+        await useCatalogStore.getState().adjustRawMaterialStock({
+          materialId: mat.id,
+          newStock: nextStock,
+          note: `إنتاج معمل (${product_name.trim()} × ${cleanPlanned} ${unit.trim() || 'كجم'})`,
+          actorName: actor_name.trim() || 'المعمل',
+        });
+        deductedMaterialsCount += 1;
+      }
+    }
+
+    const record: ProductionBatch = {
+      id: generateUuidV4(),
+      client_event_id: generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      product_id: product_id || null,
+      product_name: product_name.trim(),
+      unit: unit.trim() || 'كجم',
+      planned_qty: cleanPlanned,
+      actual_qty: cleanActual,
+      shrinkage_pct: metrics.shrinkagePct,
+      bom_cost_total: cleanBomCost,
+      unit_cost_actual: metrics.actualUnitCost,
+      deducted_bom: deductedMaterialsCount > 0,
+      production_date,
+      actor_name: actor_name.trim() || 'المعمل',
+      notes: notes.trim(),
+      created_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.production_batches,
+      record,
+      tenantId,
+      entityType: 'production_batch',
+    });
+
+    set((state) => {
+      const next = [record, ...state.productionBatches];
+      next.sort(
+        (a, b) =>
+          b.production_date.localeCompare(a.production_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { productionBatches: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return { batch: record, deductedMaterialsCount };
+  },
+
+  deleteProductionBatch: async (batchId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.production_batches,
+      id: batchId,
+      tenantId,
+      entityType: 'production_batch',
+    });
+    set((state) => ({
+      productionBatches: state.productionBatches.filter((b) => b.id !== batchId),
+    }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  savePreOrder: async ({
+    id,
+    tenantId,
+    branchId,
+    customer_id = null,
+    customer_name,
+    customer_phone,
+    occasion_label,
+    delivery_date,
+    delivery_time,
+    fulfillment_type,
+    delivery_address = '',
+    items,
+    deposit_amount,
+    deposit_method,
+    status,
+    actor_name,
+    notes = '',
+    decimals = 2,
+  }) => {
+    const existing = id
+      ? (await db.pre_orders.get(id)) || get().preOrders.find((p) => p.id === id)
+      : undefined;
+
+    const cleanItems: PreOrderItem[] = items
+      .filter((it) => it.name_ar.trim().length > 0 && Number(it.qty) > 0)
+      .map((it) => {
+        const qty = roundMoney(Math.max(0.001, Number(it.qty) || 0), 3);
+        const unitPrice = roundMoney(Math.max(0, Number(it.unit_price) || 0), decimals);
+        return {
+          product_id: it.product_id || null,
+          name_ar: it.name_ar.trim(),
+          unit: (it.unit || 'وحدة').trim(),
+          qty,
+          unit_price: unitPrice,
+          line_total: roundMoney(qty * unitPrice, decimals),
+          ...(it.notes?.trim() ? { notes: it.notes.trim() } : {}),
+        };
+      });
+
+    if (cleanItems.length === 0) {
+      throw new Error('⚠️ يجب إضافة صنف واحد على الأقل لحجز المناسبة.');
+    }
+
+    const totalAmount = roundMoney(
+      cleanItems.reduce((s, it) => s + it.line_total, 0),
+      decimals
+    );
+    const cleanDeposit = roundMoney(
+      Math.min(totalAmount, Math.max(0, Number.isFinite(deposit_amount) ? deposit_amount : 0)),
+      decimals
+    );
+    const remainingAmount = roundMoney(Math.max(0, totalAmount - cleanDeposit), decimals);
+
+    let orderNumber = existing?.order_number;
+    if (!orderNumber) {
+      const allExisting = await db.pre_orders.where('tenant_id').equals(tenantId).toArray();
+      orderNumber = buildSequentialNumber(
+        'PRE-',
+        allExisting.map((p) => p.order_number),
+        101
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: PreOrder = {
+      id: existing?.id || id || generateUuidV4(),
+      client_event_id: existing?.client_event_id || generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      order_number: orderNumber,
+      customer_id: customer_id || null,
+      customer_name: customer_name.trim() || 'عميل حجز مناسبة',
+      customer_phone: customer_phone.trim(),
+      occasion_label: occasion_label.trim() || 'طلب خاص',
+      delivery_date,
+      delivery_time: delivery_time.trim() || '17:00',
+      fulfillment_type,
+      delivery_address: fulfillment_type === 'delivery' ? delivery_address.trim() : '',
+      items: cleanItems,
+      total_amount: totalAmount,
+      deposit_amount: cleanDeposit,
+      deposit_method,
+      remaining_amount: remainingAmount,
+      status: status || existing?.status || 'booked',
+      settled_order_id: existing?.settled_order_id ?? null,
+      actor_name: actor_name.trim() || 'الإدارة',
+      notes: notes.trim(),
+      created_at: existing?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.pre_orders,
+      record,
+      tenantId,
+      entityType: 'pre_order',
+    });
+
+    set((state) => {
+      const exists = state.preOrders.some((p) => p.id === record.id);
+      const next = exists
+        ? state.preOrders.map((p) => (p.id === record.id ? record : p))
+        : [record, ...state.preOrders];
+      next.sort(
+        (a, b) =>
+          a.delivery_date.localeCompare(b.delivery_date) ||
+          a.delivery_time.localeCompare(b.delivery_time) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { preOrders: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  updatePreOrderStatus: async ({
+    preOrderId,
+    status,
+    settledOrderId,
+    depositAmount,
+    decimals = 2,
+  }) => {
+    const existing =
+      (await db.pre_orders.get(preOrderId)) || get().preOrders.find((p) => p.id === preOrderId);
+    if (!existing) return null;
+
+    const nextDeposit =
+      depositAmount !== undefined && Number.isFinite(depositAmount)
+        ? roundMoney(Math.min(existing.total_amount, Math.max(0, depositAmount)), decimals)
+        : existing.deposit_amount;
+    const nextRemaining =
+      status === 'delivered'
+        ? 0
+        : roundMoney(Math.max(0, existing.total_amount - nextDeposit), decimals);
+
+    const updated: PreOrder = {
+      ...existing,
+      status,
+      deposit_amount: status === 'delivered' ? existing.total_amount : nextDeposit,
+      remaining_amount: nextRemaining,
+      settled_order_id:
+        settledOrderId !== undefined ? settledOrderId : existing.settled_order_id,
+      updated_at: new Date().toISOString(),
+    };
+
+    await writeWithOutbox({
+      table: db.pre_orders,
+      record: updated,
+      tenantId: updated.tenant_id,
+      entityType: 'pre_order',
+    });
+
+    set((state) => ({
+      preOrders: state.preOrders.map((p) => (p.id === preOrderId ? updated : p)),
+    }));
+    void useSyncStore.getState().refreshStats();
+    return updated;
+  },
+
+  deletePreOrder: async (preOrderId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.pre_orders,
+      id: preOrderId,
+      tenantId,
+      entityType: 'pre_order',
+    });
+    set((state) => ({
+      preOrders: state.preOrders.filter((p) => p.id !== preOrderId),
+    }));
     void useSyncStore.getState().refreshStats();
   },
 }));

@@ -42,11 +42,13 @@ import {
 import { parseTableTabRoundFromInvoice } from '../../services/tableTabHelpers';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
+import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
+import { DailyProductionTab } from './DailyProductionTab';
 
-type KdsSubTab = 'kds' | 'pager' | 'inventory' | 'batches' | 'recipes';
+type KdsSubTab = 'kds' | 'pager' | 'production' | 'inventory' | 'batches' | 'recipes';
 
 export function KdsInventoryPage() {
   const navigate = useNavigate();
@@ -72,11 +74,16 @@ export function KdsInventoryPage() {
 
   const kdsTickets = useOpsStore((s) => s.kdsTickets);
   const orders = useOpsStore((s) => s.orders);
+  const creditNotes = useOpsStore((s) => s.creditNotes);
   const opsLoadedKey = useOpsStore((s) => s.loadedKey);
   const loadOps = useOpsStore((s) => s.loadOps);
   const advanceKdsTicketStatus = useOpsStore((s) => s.advanceKdsTicketStatus);
   const ringKdsTicketPager = useOpsStore((s) => s.ringKdsTicketPager);
   const triggerManualPagerRing = useOpsStore((s) => s.triggerManualPagerRing);
+
+  const wasteLogs = useFinanceStore((s) => s.wasteLogs);
+  const productionBatches = useFinanceStore((s) => s.productionBatches);
+  const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
@@ -236,7 +243,8 @@ export function KdsInventoryPage() {
     initializedPendingRef.current = false;
     void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
     void loadOps(activeTenant.id, activeBranch?.id ?? null);
-  }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, loadCatalog, loadOps]);
+    void loadFinance(activeTenant.id, activeBranch?.id ?? null);
+  }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, loadCatalog, loadOps, loadFinance]);
 
   useEffect(() => {
     if ((tab === 'kds' || tab === 'pager') && !canShowKdsTabs && canShowInventoryTabs) {
@@ -330,6 +338,11 @@ export function KdsInventoryPage() {
     recipesPage * TABLE_PAGINATION_SIZE
   );
 
+  const todayBatchesCount = useMemo(() => {
+    const today = toLocalDateIso();
+    return productionBatches.filter((b) => b.production_date === today).length;
+  }, [productionBatches]);
+
   const switchTab = (next: KdsSubTab) => {
     if (next === 'kds' || next === 'pager') {
       if (!canViewKdsBoard) {
@@ -338,6 +351,12 @@ export function KdsInventoryPage() {
       }
       if (!hasKdsFeature) {
         openFeatureLockedModal('kdsPager');
+        return;
+      }
+    }
+    if (next === 'production') {
+      if (!canManageInventory && !canViewKdsBoard) {
+        showToast('🔒 ليست لديك صلاحية الوصول إلى إنتاج المعمل اليومي.', 'amber');
         return;
       }
     }
@@ -796,6 +815,15 @@ export function KdsInventoryPage() {
             </button>
           </>
         )}
+        {(canManageInventory || canViewKdsBoard) && (
+          <button
+            type="button"
+            onClick={() => switchTab('production')}
+            className={`segmented-item ${tab === 'production' ? 'is-active' : ''}`}
+          >
+            🔥 إنتاج المعمل اليوم ({todayBatchesCount})
+          </button>
+        )}
         {canManageInventory && (
           <>
             <button
@@ -833,6 +861,23 @@ export function KdsInventoryPage() {
             يرجى التواصل مع مدير المنشأة لترقية الباقة وتفعيل وحدة شاشة المطبخ والبيجر أو المخزون.
           </p>
         </div>
+      )}
+
+      {/* TAB: Daily Workshop Production & Reconciliation */}
+      {tab === 'production' && (canManageInventory || canViewKdsBoard) && (
+        <DailyProductionTab
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          products={products}
+          rawMaterials={rawMaterials}
+          productRecipes={productRecipes}
+          orders={orders}
+          creditNotes={creditNotes}
+          wasteLogs={wasteLogs}
+          productionBatches={productionBatches}
+          canManage={canManageInventory || canViewKdsBoard}
+        />
       )}
 
       {/* TAB 1: KDS Board */}

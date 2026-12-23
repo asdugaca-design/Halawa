@@ -13,6 +13,8 @@
 --   • WhatsApp Automation config (Evolution API / WAHA / wa.me)
 --   • Inventory Batches & FEFO Expiry Tracking (`inventory_batches` + `'waste'`)
 --   • Waste & Sampling Cost Ledger (`waste_logs` feeding Daily Pulse & P&L)
+--   • Daily Workshop Production & Oven Shrinkage (`production_batches`)
+--   • Events & Catering Pre-Orders with Deposits (`pre_orders`)
 --   • Commission-free Self-Delivery Zones & Recurring Fixed Expense templates
 --
 -- Security & Performance Principles:
@@ -747,6 +749,71 @@ CREATE INDEX IF NOT EXISTS waste_logs_tenant_date_idx
   ON public.waste_logs (tenant_id, waste_date DESC);
 CREATE INDEX IF NOT EXISTS waste_logs_tenant_branch_date_idx
   ON public.waste_logs (tenant_id, branch_id, waste_date DESC);
+CREATE INDEX IF NOT EXISTS waste_logs_branch_id_idx
+  ON public.waste_logs (branch_id);
+
+CREATE TABLE IF NOT EXISTS public.production_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  product_id uuid REFERENCES public.products(id) ON DELETE SET NULL,
+  product_name text NOT NULL,
+  unit text NOT NULL DEFAULT 'كجم',
+  planned_qty numeric(14, 3) NOT NULL CHECK (planned_qty > 0),
+  actual_qty numeric(14, 3) NOT NULL DEFAULT 0 CHECK (actual_qty >= 0),
+  shrinkage_pct numeric(7, 2) NOT NULL DEFAULT 0,
+  bom_cost_total numeric(12, 3) NOT NULL DEFAULT 0 CHECK (bom_cost_total >= 0),
+  unit_cost_actual numeric(12, 3) NOT NULL DEFAULT 0 CHECK (unit_cost_actual >= 0),
+  deducted_bom boolean NOT NULL DEFAULT false,
+  production_date date NOT NULL DEFAULT current_date,
+  actor_name text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS production_batches_tenant_branch_date_idx
+  ON public.production_batches (tenant_id, branch_id, production_date DESC);
+CREATE INDEX IF NOT EXISTS production_batches_branch_id_idx
+  ON public.production_batches (branch_id);
+CREATE INDEX IF NOT EXISTS production_batches_product_id_idx
+  ON public.production_batches (product_id);
+
+CREATE TABLE IF NOT EXISTS public.pre_orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  order_number text NOT NULL,
+  customer_id uuid REFERENCES public.customers(id) ON DELETE SET NULL,
+  customer_name text NOT NULL DEFAULT '',
+  customer_phone text NOT NULL DEFAULT '',
+  occasion_label text NOT NULL DEFAULT '',
+  delivery_date date NOT NULL DEFAULT current_date,
+  delivery_time text NOT NULL DEFAULT '17:00',
+  fulfillment_type text NOT NULL DEFAULT 'pickup' CHECK (fulfillment_type IN ('pickup', 'delivery')),
+  delivery_address text NOT NULL DEFAULT '',
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+  deposit_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (deposit_amount >= 0),
+  deposit_method text NOT NULL DEFAULT 'cash' CHECK (deposit_method IN ('cash', 'card', 'transfer')),
+  remaining_amount numeric(12, 3) NOT NULL DEFAULT 0 CHECK (remaining_amount >= 0),
+  status text NOT NULL DEFAULT 'booked' CHECK (status IN ('booked', 'preparing', 'ready', 'delivered', 'cancelled')),
+  settled_order_id uuid REFERENCES public.orders(id) ON DELETE SET NULL,
+  actor_name text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pre_orders_tenant_branch_date_idx
+  ON public.pre_orders (tenant_id, branch_id, delivery_date ASC);
+CREATE INDEX IF NOT EXISTS pre_orders_tenant_status_date_idx
+  ON public.pre_orders (tenant_id, status, delivery_date ASC);
+CREATE INDEX IF NOT EXISTS pre_orders_branch_id_idx
+  ON public.pre_orders (branch_id);
+CREATE INDEX IF NOT EXISTS pre_orders_customer_id_idx
+  ON public.pre_orders (customer_id);
+CREATE INDEX IF NOT EXISTS pre_orders_settled_order_id_idx
+  ON public.pre_orders (settled_order_id);
 
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1082,6 +1149,8 @@ ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.waste_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.production_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pre_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1507,7 +1576,8 @@ DECLARE
   fk_tbl text;
   fk_tables text[] := ARRAY[
     'products', 'raw_materials', 'product_recipes', 'stock_movements',
-    'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses', 'feedbacks'
+    'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses',
+    'production_batches', 'pre_orders', 'feedbacks'
   ];
 BEGIN
   FOREACH fk_tbl IN ARRAY fk_tables LOOP
@@ -1599,7 +1669,7 @@ DECLARE
     'branches', 'categories', 'products', 'raw_materials', 'inventory_batches', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
-    'purchases', 'expenses', 'waste_logs', 'feedbacks'
+    'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1622,6 +1692,10 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
       WHEN tbl = 'waste_logs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
+      WHEN tbl = 'production_batches' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
+      WHEN tbl = 'pre_orders' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canSell'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'shifts' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'orders' THEN
@@ -1649,6 +1723,10 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
       WHEN tbl = 'waste_logs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
+      WHEN tbl = 'production_batches' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases'')) OR (SELECT private.has_user_permission(tenant_id, ''canViewKds''))'
+      WHEN tbl = 'pre_orders' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
       WHEN tbl = 'customer_payments' THEN
