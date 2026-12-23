@@ -11,7 +11,7 @@ const {
 const { getBundleAesKey } = require('./core/bundleKey.cjs');
 const { createLocalLanServer, formatHttpBaseUrl, getLanAddresses } = require('./core/localServer.cjs');
 
-const ONLINE_APP_URL = 'https://pos-coffe.pages.dev/pos';
+const ONLINE_APP_URL = 'https://halawa-51w.pages.dev/pos';
 const ONLINE_ORIGIN = new URL(ONLINE_APP_URL).origin;
 const PREFERRED_LAN_PORTS = [80, 8787];
 const IS_SMOKE_TEST = process.env.NUZUM_SMOKE_TEST === '1';
