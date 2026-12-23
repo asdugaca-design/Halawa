@@ -37,6 +37,14 @@ export interface WhatsAppAutomationConfig {
   creditReminderFooter?: string;
 }
 
+export interface RecurringExpenseTemplate {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  active: boolean;
+}
+
 export interface MenuDesignConfig {
   themePreset: 'modern-light' | 'warm-cafe' | 'luxury-dark' | 'minimal-editorial';
   layout: 'cards' | 'hero-photo' | 'grid' | 'editorial' | 'compact';
@@ -82,6 +90,8 @@ export interface MenuDesignConfig {
   monthlyFixedOverheadOverride?: number | null;
   /** Commission-free self-delivery zones & fees for Public QR Menu */
   deliveryConfig?: DeliveryZonesConfig;
+  /** Recurring monthly fixed expenses templates (rent, salaries, internet) for 1-click posting */
+  recurringExpenses?: RecurringExpenseTemplate[];
   wifiInfo: string;
   workingHours: string;
   instagramHandle: string;
@@ -651,6 +661,28 @@ export interface Expense {
   created_at: string;
 }
 
+export type WasteLogKind = 'product' | 'material';
+export type WasteReason = 'expired' | 'damaged' | 'sampling' | 'overproduction' | 'other';
+
+export interface WasteLog {
+  id: string;
+  client_event_id: string;
+  tenant_id: string;
+  branch_id: string;
+  kind: WasteLogKind;
+  item_id: string | null;
+  item_name: string;
+  unit: string;
+  qty: number;
+  unit_cost: number;
+  total_cost: number;
+  reason: WasteReason;
+  waste_date: string;
+  actor_name: string;
+  notes: string;
+  created_at: string;
+}
+
 export interface Feedback {
   id: string;
   tenant_id: string;
@@ -695,6 +727,7 @@ export type SyncEntityType =
   | 'supplier'
   | 'purchase'
   | 'expense'
+  | 'waste_log'
   | 'feedback'
   | 'audit_log';
 

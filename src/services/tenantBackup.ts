@@ -18,6 +18,7 @@ import type {
   StockMovement,
   Supplier,
   Tenant,
+  WasteLog,
 } from '../contracts/types';
 import { db } from '../db/dexie';
 import { generateUuidV4 } from './crypto';
@@ -43,6 +44,7 @@ export interface TenantBackupBundle {
   suppliers: Supplier[];
   purchases: Purchase[];
   expenses: Expense[];
+  waste_logs?: WasteLog[];
   feedbacks: Feedback[];
 }
 
@@ -94,6 +96,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     suppliers,
     purchases,
     expenses,
+    waste_logs,
     feedbacks,
   } = await db.transaction(
     'r',
@@ -114,6 +117,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.suppliers,
       db.purchases,
       db.expenses,
+      db.waste_logs,
       db.feedbacks,
     ],
     async () => {
@@ -134,6 +138,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         sups,
         purs,
         exps,
+        wastes,
         fbs,
       ] = await Promise.all([
         db.tenants.get(tid),
@@ -152,6 +157,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.suppliers.where('tenant_id').equals(tid).toArray(),
         db.purchases.where('tenant_id').equals(tid).toArray(),
         db.expenses.where('tenant_id').equals(tid).toArray(),
+        db.waste_logs.where('tenant_id').equals(tid).toArray(),
         db.feedbacks.where('tenant_id').equals(tid).toArray(),
       ]);
       return {
@@ -171,6 +177,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         suppliers: sups,
         purchases: purs,
         expenses: exps,
+        waste_logs: wastes,
         feedbacks: fbs,
       };
     }
@@ -195,6 +202,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     suppliers,
     purchases,
     expenses,
+    waste_logs,
     feedbacks,
   };
 
@@ -599,6 +607,14 @@ export async function restoreTenantBackupBundle(
     tenant_id: tid,
     branch_id: mapBranch(ex.branch_id),
   }));
+  const wasteLogs: WasteLog[] = (bundle.waste_logs || []).map((w) => ({
+    ...w,
+    id: mapId(w.id),
+    client_event_id: mapClientEvent(w.client_event_id),
+    tenant_id: tid,
+    branch_id: mapBranch(w.branch_id),
+    item_id: w.item_id ? mapId(w.item_id) : null,
+  }));
   const feedbacks: Feedback[] = (bundle.feedbacks || []).map((fb) => ({
     ...fb,
     id: mapId(fb.id),
@@ -643,6 +659,7 @@ export async function restoreTenantBackupBundle(
       db.suppliers,
       db.purchases,
       db.expenses,
+      db.waste_logs,
       db.feedbacks,
       db.sync_outbox,
     ],
@@ -667,6 +684,7 @@ export async function restoreTenantBackupBundle(
       await db.suppliers.where('tenant_id').equals(tid).delete();
       await db.purchases.where('tenant_id').equals(tid).delete();
       await db.expenses.where('tenant_id').equals(tid).delete();
+      await db.waste_logs.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
       await db.sync_outbox.where('tenant_id').equals(tid).delete();
 
@@ -685,6 +703,7 @@ export async function restoreTenantBackupBundle(
       if (suppliers.length) await db.suppliers.bulkPut(suppliers);
       if (purchases.length) await db.purchases.bulkPut(purchases);
       if (expenses.length) await db.expenses.bulkPut(expenses);
+      if (wasteLogs.length) await db.waste_logs.bulkPut(wasteLogs);
       if (feedbacks.length) await db.feedbacks.bulkPut(feedbacks);
 
       const freshTenant = await db.tenants.get(tid);
@@ -1019,6 +1038,7 @@ export async function resetTenantDemoDataset(params: {
       db.suppliers,
       db.purchases,
       db.expenses,
+      db.waste_logs,
       db.feedbacks,
       db.sync_outbox,
     ],

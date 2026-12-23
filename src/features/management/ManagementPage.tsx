@@ -10,7 +10,11 @@ import {
   hasStaffPermission,
   hasSubscriptionFeature,
 } from '../../services/entitlements';
-import { computeMonthlyPnlAndBreakEven } from '../../services/financialAnalysis';
+import {
+  computeCashFlowSummary,
+  computeMonthlyPnlAndBreakEven,
+  computeProductProfitabilityReport,
+} from '../../services/financialAnalysis';
 import {
   exportCsvFile,
   formatDateTime,
@@ -41,6 +45,7 @@ import { WalletPassStudioModal } from '../qr-studio/WalletPassStudioModal';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { OpenShiftModal } from '../shifts-returns-staff/OpenShiftModal';
 import { BreakEvenDashboardCard, MonthlyPnlReportTab } from './BreakEvenAndPnlSection';
+import { QuickWasteModal } from './QuickWasteModal';
 
 type PeriodKey = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
 type SubTab = 'breakdown' | 'pnl' | 'insights' | 'catalog';
@@ -74,6 +79,7 @@ export function ManagementPage() {
   const categories = useCatalogStore((s) => s.categories);
   const products = useCatalogStore((s) => s.products);
   const rawMaterials = useCatalogStore((s) => s.rawMaterials);
+  const customers = useCatalogStore((s) => s.customers);
   const coupons = useCatalogStore((s) => s.coupons);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
   const updateProductPriceOrCost = useCatalogStore((s) => s.updateProductPriceOrCost);
@@ -93,6 +99,9 @@ export function ManagementPage() {
 
   const purchases = useFinanceStore((s) => s.purchases);
   const expenses = useFinanceStore((s) => s.expenses);
+  const wasteLogs = useFinanceStore((s) => s.wasteLogs);
+  const customerPayments = useFinanceStore((s) => s.customerPayments);
+  const deleteWasteLog = useFinanceStore((s) => s.deleteWasteLog);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const showToast = useUiStore((s) => s.showToast);
@@ -109,6 +118,7 @@ export function ManagementPage() {
   const [previewFixedOverride, setPreviewFixedOverride] = useState<number | null | undefined>(
     undefined
   );
+  const [wasteModalOpen, setWasteModalOpen] = useState(false);
 
   const [subTab, setSubTab] = useState<SubTab>('breakdown');
   const [searchInput, setSearchInput] = useState('');
@@ -221,6 +231,7 @@ export function ManagementPage() {
         creditNotes,
         expenses,
         purchases,
+        wasteLogs,
         products,
         vatMode: activeTenant?.vat_mode || 'exclusive',
         vatRate: activeTenant?.vat_rate ?? 0,
@@ -234,6 +245,7 @@ export function ManagementPage() {
       creditNotes,
       expenses,
       purchases,
+      wasteLogs,
       products,
       activeTenant?.vat_mode,
       activeTenant?.vat_rate,
@@ -254,6 +266,7 @@ export function ManagementPage() {
             creditNotes,
             expenses,
             purchases,
+            wasteLogs,
             products,
             vatMode: activeTenant?.vat_mode || 'exclusive',
             vatRate: activeTenant?.vat_rate ?? 0,
@@ -269,6 +282,7 @@ export function ManagementPage() {
       creditNotes,
       expenses,
       purchases,
+      wasteLogs,
       products,
       activeTenant?.vat_mode,
       activeTenant?.vat_rate,
@@ -276,6 +290,68 @@ export function ManagementPage() {
       effectiveFixedOverride,
       dec,
     ]
+  );
+
+  const currentMonthCashFlow = useMemo(
+    () =>
+      computeCashFlowSummary({
+        monthKey: todayIso.slice(0, 7),
+        todayIso,
+        orders,
+        creditNotes,
+        expenses,
+        purchases,
+        customers,
+        customerPayments,
+        decimals: dec,
+      }),
+    [todayIso, orders, creditNotes, expenses, purchases, customers, customerPayments, dec]
+  );
+
+  const selectedMonthCashFlow = useMemo(
+    () =>
+      pnlMonthKey === todayIso.slice(0, 7)
+        ? currentMonthCashFlow
+        : computeCashFlowSummary({
+            monthKey: pnlMonthKey,
+            todayIso,
+            orders,
+            creditNotes,
+            expenses,
+            purchases,
+            customers,
+            customerPayments,
+            decimals: dec,
+          }),
+    [
+      pnlMonthKey,
+      todayIso,
+      currentMonthCashFlow,
+      orders,
+      creditNotes,
+      expenses,
+      purchases,
+      customers,
+      customerPayments,
+      dec,
+    ]
+  );
+
+  const selectedMonthProfitability = useMemo(
+    () =>
+      computeProductProfitabilityReport({
+        monthKey: pnlMonthKey,
+        orders,
+        creditNotes,
+        products,
+        decimals: dec,
+      }),
+    [pnlMonthKey, orders, creditNotes, products, dec]
+  );
+
+  const selectedMonthWasteLogs = useMemo(
+    () => wasteLogs.filter((w) => (w.waste_date || '').slice(0, 7) === pnlMonthKey),
+    [wasteLogs, pnlMonthKey]
   );
 
   const kpis = useMemo(
@@ -1063,13 +1139,16 @@ export function ManagementPage() {
         </div>
       </div>
 
-      {/* Daily & Monthly Break-Even Point Card */}
+      {/* Daily & Monthly Break-Even Point & Owner Daily Pulse Card */}
       <BreakEvenDashboardCard
         tenant={activeTenant}
+        pnl={currentMonthBreakEvenPnl}
         breakEven={currentMonthBreakEvenPnl.breakEven}
+        cashFlow={currentMonthCashFlow}
         canEditConfig={isSuperAdmin || activeStaff?.role === 'owner'}
         canOpenExpenses={canOpenExpenses}
         onOpenPnlTab={() => setSubTab('pnl')}
+        onOpenWasteModal={() => setWasteModalOpen(true)}
         onPreviewConfigChange={(days, fixedBudget) => {
           setPreviewWorkingDays(days);
           setPreviewFixedOverride(fixedBudget);
@@ -1334,8 +1413,24 @@ export function ManagementPage() {
           tenant={activeTenant}
           branch={activeBranch}
           pnl={selectedMonthPnl}
+          cashFlow={selectedMonthCashFlow}
+          profitability={selectedMonthProfitability}
+          monthWasteLogs={selectedMonthWasteLogs}
           monthKey={pnlMonthKey}
           onChangeMonthKey={setPnlMonthKey}
+          onOpenWasteModal={() => setWasteModalOpen(true)}
+          onDeleteWasteLog={(wasteId) =>
+            openConfirm({
+              title: 'حذف حركة الهالك',
+              message: 'هل تريد حذف حركة الهالك هذه من سجل الأرباح والخسائر؟',
+              confirmLabel: 'حذف',
+              danger: true,
+              onConfirm: async () => {
+                await deleteWasteLog(wasteId, activeTenant.id);
+                showToast('تم حذف حركة الهالك', 'forest');
+              },
+            })
+          }
         />
       )}
 
@@ -1711,6 +1806,18 @@ export function ManagementPage() {
         open={walletStudioOpen}
         onClose={() => setWalletStudioOpen(false)}
       />
+
+      {activeBranch && activeStaff && (
+        <QuickWasteModal
+          open={wasteModalOpen}
+          onClose={() => setWasteModalOpen(false)}
+          tenant={activeTenant}
+          branchId={activeBranch.id}
+          actorName={activeStaff.name}
+          products={products}
+          rawMaterials={rawMaterials}
+        />
+      )}
 
       {activeBranch && activeStaff && canManageShift && (
         <OpenShiftModal

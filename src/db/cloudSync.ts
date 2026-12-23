@@ -27,6 +27,7 @@ import type {
   TableTab,
   Tenant,
   WaiterCall,
+  WasteLog,
 } from '../contracts/types';
 import { db, DEMO_IDS } from './dexie';
 
@@ -246,6 +247,7 @@ export async function pullTenantCloudData(
     supRes,
     purRes,
     expRes,
+    wasteRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -397,6 +399,15 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<WasteLog>((from, to) =>
+      client
+        .from('waste_logs')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -452,6 +463,7 @@ export async function pullTenantCloudData(
       db.suppliers,
       db.purchases,
       db.expenses,
+      db.waste_logs,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -738,6 +750,17 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: expRes.complete,
+        });
+      }
+
+      if (!wasteRes.error && wasteRes.data) {
+        await reconcileTenantTable({
+          table: db.waste_logs,
+          tenantId,
+          cloudRows: wasteRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: wasteRes.complete,
         });
       }
 

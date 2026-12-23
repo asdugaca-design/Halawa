@@ -13,6 +13,9 @@ import type {
   RawMaterial,
   StockMovement,
   Supplier,
+  WasteLog,
+  WasteLogKind,
+  WasteReason,
 } from '../contracts/types';
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { generateUuidV4 } from '../services/crypto';
@@ -28,6 +31,7 @@ interface FinanceState {
   suppliers: Supplier[];
   purchases: Purchase[];
   expenses: Expense[];
+  wasteLogs: WasteLog[];
   customerPayments: CustomerPayment[];
 
   loadFinance: (tenantId: string, branchId: string | null) => Promise<void>;
@@ -109,6 +113,25 @@ interface FinanceState {
   }) => Promise<Expense>;
 
   deleteExpense: (expenseId: string, tenantId: string) => Promise<void>;
+
+  saveWasteLog: (params: {
+    tenantId: string;
+    branchId: string;
+    kind: WasteLogKind;
+    item_id: string | null;
+    item_name: string;
+    unit: string;
+    qty: number;
+    unit_cost: number;
+    reason: WasteReason;
+    waste_date: string;
+    actor_name: string;
+    notes?: string;
+    deductStock?: boolean;
+    decimals?: number;
+  }) => Promise<WasteLog>;
+
+  deleteWasteLog: (wasteId: string, tenantId: string) => Promise<void>;
 }
 
 let financeLoadSeq = 0;
@@ -151,16 +174,18 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   suppliers: [],
   purchases: [],
   expenses: [],
+  wasteLogs: [],
   customerPayments: [],
 
   loadFinance: async (tenantId, branchId) => {
     const seq = ++financeLoadSeq;
     set({ loading: true });
     try {
-      const [suppliers, purchases, expenses, customerPayments] = await Promise.all([
+      const [suppliers, purchases, expenses, wasteLogs, customerPayments] = await Promise.all([
         db.suppliers.where('tenant_id').equals(tenantId).toArray(),
         db.purchases.where('tenant_id').equals(tenantId).toArray(),
         db.expenses.where('tenant_id').equals(tenantId).toArray(),
+        db.waste_logs.where('tenant_id').equals(tenantId).toArray(),
         db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
       ]);
 
@@ -171,6 +196,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         .sort((a, b) => b.purchase_date.localeCompare(a.purchase_date) || b.created_at.localeCompare(a.created_at));
       const fExpenses = (branchId ? expenses.filter((e) => e.branch_id === branchId) : expenses)
         .sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+      const fWaste = (branchId ? wasteLogs.filter((w) => w.branch_id === branchId) : wasteLogs)
+        .sort((a, b) => b.waste_date.localeCompare(a.waste_date) || b.created_at.localeCompare(a.created_at));
       customerPayments.sort(
         (a, b) => b.payment_date.localeCompare(a.payment_date) || b.created_at.localeCompare(a.created_at)
       );
@@ -181,6 +208,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         suppliers,
         purchases: fPurchases,
         expenses: fExpenses,
+        wasteLogs: fWaste,
         customerPayments,
       });
     } catch {
@@ -198,6 +226,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       suppliers: [],
       purchases: [],
       expenses: [],
+      wasteLogs: [],
       customerPayments: [],
     });
   },
@@ -870,6 +899,90 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       entityType: 'expense',
     });
     set((state) => ({ expenses: state.expenses.filter((e) => e.id !== expenseId) }));
+    void useSyncStore.getState().refreshStats();
+  },
+
+  saveWasteLog: async ({
+    tenantId,
+    branchId,
+    kind,
+    item_id,
+    item_name,
+    unit,
+    qty,
+    unit_cost,
+    reason,
+    waste_date,
+    actor_name,
+    notes = '',
+    deductStock = false,
+    decimals = 2,
+  }) => {
+    const cleanQty = roundMoney(Math.max(0.001, Number.isFinite(qty) ? qty : 0), 3);
+    const cleanUnitCost = roundMoney(Math.max(0, Number.isFinite(unit_cost) ? unit_cost : 0), 3);
+    const totalCost = roundMoney(cleanQty * cleanUnitCost, decimals);
+    const nowIso = new Date().toISOString();
+    const record: WasteLog = {
+      id: generateUuidV4(),
+      client_event_id: generateUuidV4(),
+      tenant_id: tenantId,
+      branch_id: branchId,
+      kind,
+      item_id: item_id || null,
+      item_name: item_name.trim(),
+      unit: unit.trim() || 'كجم',
+      qty: cleanQty,
+      unit_cost: cleanUnitCost,
+      total_cost: totalCost,
+      reason,
+      waste_date,
+      actor_name: actor_name.trim() || 'الإدارة',
+      notes: notes.trim(),
+      created_at: nowIso,
+    };
+
+    await writeWithOutbox({
+      table: db.waste_logs,
+      record,
+      tenantId,
+      entityType: 'waste_log',
+    });
+
+    // Optional stock deduction when logging raw material waste directly
+    if (deductStock && kind === 'material' && item_id) {
+      const mat = await db.raw_materials.get(item_id);
+      if (mat && mat.tenant_id === tenantId) {
+        const nextStock = roundMoney(Math.max(0, (Number(mat.current_stock) || 0) - cleanQty), 3);
+        await useCatalogStore.getState().adjustRawMaterialStock({
+          materialId: mat.id,
+          newStock: nextStock,
+          note: `هالك (${reason}): ${notes.trim() || item_name.trim()}`,
+          actorName: record.actor_name,
+        });
+      }
+    }
+
+    set((state) => {
+      const next = [record, ...state.wasteLogs];
+      next.sort(
+        (a, b) =>
+          b.waste_date.localeCompare(a.waste_date) ||
+          b.created_at.localeCompare(a.created_at)
+      );
+      return { wasteLogs: next };
+    });
+    void useSyncStore.getState().refreshStats();
+    return record;
+  },
+
+  deleteWasteLog: async (wasteId, tenantId) => {
+    await deleteWithOutbox({
+      table: db.waste_logs,
+      id: wasteId,
+      tenantId,
+      entityType: 'waste_log',
+    });
+    set((state) => ({ wasteLogs: state.wasteLogs.filter((w) => w.id !== wasteId) }));
     void useSyncStore.getState().refreshStats();
   },
 }));

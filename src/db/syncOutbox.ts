@@ -26,6 +26,7 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   supplier: 'suppliers',
   purchase: 'purchases',
   expense: 'expenses',
+  waste_log: 'waste_logs',
   feedback: 'feedbacks',
   audit_log: 'audit_logs',
   table_tab: 'table_tabs',
@@ -116,6 +117,7 @@ const NULLABLE_UUID_COLUMNS = new Set([
   'zatca_uuid',
   'settled_order_id',
   'table_tab_id',
+  'item_id',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

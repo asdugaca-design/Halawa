@@ -3,8 +3,13 @@ import { useSearchParams } from 'react-router-dom';
 import { Modal, PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE, type VatMode } from '../../contracts/constants';
 import type { Purchase, PurchaseItem, Supplier } from '../../contracts/types';
+import { db } from '../../db/dexie';
 import { generateUuidV4 } from '../../services/crypto';
 import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
+import {
+  detectBomCostDrift,
+  type BomCostDriftItem,
+} from '../../services/financialAnalysis';
 import { exportCsvFile, toLocalDateIso, triggerElementPrint } from '../../services/formatters';
 import {
   calculateTaxBreakdown,
@@ -47,6 +52,8 @@ export function PurchasesPage() {
 
   const rawMaterials = useCatalogStore((s) => s.rawMaterials);
   const products = useCatalogStore((s) => s.products);
+  const productRecipes = useCatalogStore((s) => s.productRecipes);
+  const updateProductPriceOrCost = useCatalogStore((s) => s.updateProductPriceOrCost);
   const catalogLoadedKey = useCatalogStore((s) => s.loadedKey);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
 
@@ -79,6 +86,8 @@ export function PurchasesPage() {
   // Purchase Modal & OCR Modal
   const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
   const [ocrModalOpen, setOcrModalOpen] = useState(false);
+  const [costDriftItems, setCostDriftItems] = useState<BomCostDriftItem[]>([]);
+  const [applyingDrift, setApplyingDrift] = useState(false);
   const [pDate, setPDate] = useState(todayIso);
   const [pSupplierId, setPSupplierId] = useState('');
   const [pCategory, setPCategory] = useState(PURCHASE_CATEGORIES[0]);
@@ -452,6 +461,27 @@ export function PurchasesPage() {
       });
       setPurchaseModalOpen(false);
       showToast(`🛒 تم اعتماد فاتورة المشتريات ${pur.reference_number}`, 'forest');
+
+      // Detect BOM cost drift on products using any updated raw material from this purchase
+      const affectedMaterialIds = sanitizedItems
+        .map((it) => it.linked_material_id)
+        .filter((id): id is string => Boolean(id));
+      if (affectedMaterialIds.length > 0 && productRecipes.length > 0) {
+        const freshMats = await db.raw_materials
+          .where('tenant_id')
+          .equals(activeTenant.id)
+          .toArray();
+        const drifts = detectBomCostDrift({
+          products,
+          productRecipes,
+          rawMaterials: freshMats,
+          onlyMaterialIds: affectedMaterialIds,
+          decimals: dec,
+        });
+        if (drifts.length > 0) {
+          setCostDriftItems(drifts);
+        }
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر اعتماد فاتورة المشتريات', 'rose');
     } finally {
@@ -1510,6 +1540,90 @@ export function PurchasesPage() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* BOM Cost Drift Alert Modal — warns owner when rising material prices squeeze product margins */}
+      <Modal
+        open={costDriftItems.length > 0}
+        onClose={() => setCostDriftItems([])}
+        title="⚠️ تنبيه تغيّر تكلفة الوصفات (BOM Cost Drift)"
+        subtitle="تحديث أسعار المواد الخام في فاتورة المشتريات أثّر على تكلفة وهوامش ربح الأصناف التالية"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {costDriftItems.map((item) => {
+              const rose = item.costDelta > 0;
+              return (
+                <div
+                  key={item.productId}
+                  className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-2 ${
+                    rose
+                      ? 'bg-rose-50/70 border-rose-200'
+                      : 'bg-emerald-50/70 border-emerald-200'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-extrabold text-gray-900">{item.productName}</p>
+                    <p className="text-[11px] text-gray-700">
+                      التكلفة: <span className="line-through opacity-75">{fmt(item.storedCost)}</span>{' '}
+                      ← <strong className={rose ? 'text-rose-700' : 'text-emerald-800'}>{fmt(item.newBomCost)}</strong>{' '}
+                      ({rose ? '+' : ''}
+                      {fmt(item.costDelta)})
+                    </p>
+                  </div>
+                  <div className="text-left">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                        item.newMarginPct <= 20
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-white border border-gray-200 text-gray-800'
+                      }`}
+                    >
+                      الهامش: {item.oldMarginPct}% ← {item.newMarginPct}%
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {canManageCatalog && (
+              <button
+                type="button"
+                disabled={applyingDrift}
+                onClick={async () => {
+                  setApplyingDrift(true);
+                  try {
+                    for (const item of costDriftItems) {
+                      await updateProductPriceOrCost(item.productId, 'cost', item.newBomCost, dec);
+                    }
+                    showToast(
+                      `✅ تم تحديث تكلفة ${costDriftItems.length} صنفاً تلقائياً وفق أسعار المشتريات الجديدة`,
+                      'forest'
+                    );
+                    setCostDriftItems([]);
+                  } finally {
+                    setApplyingDrift(false);
+                  }
+                }}
+                className="btn btn-primary btn-md flex-1"
+              >
+                {applyingDrift
+                  ? '⏳ جاري التحديث...'
+                  : `🔄 تحديث تكلفة (${costDriftItems.length}) أصناف تلقائياً`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCostDriftItems([])}
+              className="btn btn-ghost btn-md"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -1,9 +1,26 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
-import type { Expense, ExpenseCostType } from '../../contracts/types';
-import { canStaffAccessSection, checkSectionSubscriptionAccess } from '../../services/entitlements';
+import type {
+  Expense,
+  ExpenseCostType,
+  RecurringExpenseTemplate,
+  Tenant,
+} from '../../contracts/types';
+import { db, writeWithOutbox } from '../../db/dexie';
+import { generateUuidV4 } from '../../services/crypto';
+import {
+  canStaffAccessSection,
+  checkSectionSubscriptionAccess,
+  hasSubscriptionFeature,
+} from '../../services/entitlements';
+import {
+  getMissingRecurringTemplatesForMonth,
+  mapOcrInvoiceToExpenseDraft,
+  QUICK_SWEETS_EXPENSE_PRESETS,
+  STARTER_RECURRING_EXPENSES,
+} from '../../services/expenseHelpers';
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   getExpenseCostType,
@@ -11,9 +28,16 @@ import {
 } from '../../services/financialAnalysis';
 import { exportCsvFile, toLocalDateIso } from '../../services/formatters';
 import { formatAmountNumber, formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
+import {
+  compressInvoiceImageToDataUrl,
+  scanPurchaseInvoiceWithAi,
+} from '../../services/purchaseOcr';
 import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
+import { useSyncStore } from '../../stores/syncStore';
 import { useUiStore } from '../../stores/uiStore';
+import { QuickWasteModal } from '../management/QuickWasteModal';
 
 const EXPENSE_CATEGORY_NAMES = DEFAULT_EXPENSE_CATEGORIES.map((c) => c.name);
 
@@ -23,6 +47,10 @@ export function ExpensesPage() {
   const activeStaff = useAuthStore((s) => s.activeStaff);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const openFeatureLockedModal = useAuthStore((s) => s.openFeatureLockedModal);
+  const products = useCatalogStore((s) => s.products);
+  const rawMaterials = useCatalogStore((s) => s.rawMaterials);
+  const loadCatalog = useCatalogStore((s) => s.loadCatalog);
   const expenses = useFinanceStore((s) => s.expenses);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
   const saveExpense = useFinanceStore((s) => s.saveExpense);
@@ -32,7 +60,10 @@ export function ExpensesPage() {
   const openConfirm = useUiStore((s) => s.openConfirm);
 
   const tableCaptionId = useId();
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  const ocrFileInputRef = useRef<HTMLInputElement>(null);
   const todayIso = toLocalDateIso();
+  const currentMonthKey = todayIso.slice(0, 7);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('إيجار');
@@ -41,6 +72,15 @@ export function ExpensesPage() {
   const [expenseDate, setExpenseDate] = useState(todayIso);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [scanningOcr, setScanningOcr] = useState(false);
+  const [wasteModalOpen, setWasteModalOpen] = useState(false);
+
+  // Recurring Fixed Expenses manager state
+  const [recurringEditorOpen, setRecurringEditorOpen] = useState(false);
+  const [postingRecurring, setPostingRecurring] = useState(false);
+  const [newRecTitle, setNewRecTitle] = useState('');
+  const [newRecCat, setNewRecCat] = useState('إيجار');
+  const [newRecAmt, setNewRecAmt] = useState('');
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -63,8 +103,9 @@ export function ExpensesPage() {
     setNotes('');
     if (activeTenant) {
       void loadFinance(activeTenant.id, activeBranch?.id ?? null);
+      void loadCatalog(activeTenant.id, activeBranch?.id ?? null);
     }
-  }, [activeTenant?.id, activeBranch?.id, loadFinance]);
+  }, [activeTenant?.id, activeBranch?.id, loadFinance, loadCatalog]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -134,6 +175,111 @@ export function ExpensesPage() {
     canStaffAccessSection('purchases', isSuperAdmin, activeStaff) &&
     checkSectionSubscriptionAccess('purchases', isSuperAdmin, activeTenant, planMatrix).allowed;
   const canOpenManagement = canStaffAccessSection('management', isSuperAdmin, activeStaff);
+
+  const hasAiOcrFeature =
+    isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'aiAssistant');
+  const canEditRecurring = isSuperAdmin || activeStaff?.role === 'owner' || activeStaff?.role === 'manager';
+  const recurringTemplates = activeTenant.menu_design?.recurringExpenses || [];
+  const missingThisMonthTemplates = getMissingRecurringTemplatesForMonth(
+    recurringTemplates,
+    expenses,
+    currentMonthKey
+  );
+
+  const persistRecurringTemplates = async (nextTemplates: RecurringExpenseTemplate[]) => {
+    const updatedTenant: Tenant = {
+      ...activeTenant,
+      menu_design: {
+        ...activeTenant.menu_design,
+        recurringExpenses: nextTemplates,
+      },
+      updated_at: new Date().toISOString(),
+    };
+    await writeWithOutbox({
+      table: db.tenants,
+      record: updatedTenant,
+      tenantId: activeTenant.id,
+      entityType: 'tenant',
+      outboxPayload: {
+        id: updatedTenant.id,
+        menu_design: updatedTenant.menu_design,
+        updated_at: updatedTenant.updated_at,
+      },
+    });
+    useAuthStore.setState((prev) => ({
+      activeTenant: prev.activeTenant?.id === updatedTenant.id ? updatedTenant : prev.activeTenant,
+      tenants: prev.tenants.map((t) => (t.id === updatedTenant.id ? updatedTenant : t)),
+    }));
+    void useSyncStore.getState().refreshStats();
+  };
+
+  const handlePostRecurringForMonth = async () => {
+    if (postingRecurring || missingThisMonthTemplates.length === 0) return;
+    setPostingRecurring(true);
+    try {
+      const postDate = `${currentMonthKey}-01`;
+      let posted = 0;
+      for (const tpl of missingThisMonthTemplates) {
+        await saveExpense({
+          tenantId: activeTenant.id,
+          branchId: activeBranch.id,
+          title: tpl.title,
+          category: tpl.category,
+          cost_type: 'fixed',
+          amount: tpl.amount,
+          expense_date: postDate,
+          notes: `اعتماد تلقائي من المصروفات الشهرية الثابتة (${currentMonthKey})`,
+          decimals: dec,
+        });
+        posted++;
+      }
+      showToast(
+        `✅ تم اعتماد ${posted} مصروف ثابت لشهر ${currentMonthKey} بضغطة واحدة`,
+        'forest'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر اعتماد المصروفات الشهرية', 'rose');
+    } finally {
+      setPostingRecurring(false);
+    }
+  };
+
+  const handleExpenseOcrFile = async (ev: ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file || scanningOcr) return;
+    setScanningOcr(true);
+    try {
+      const dataUrl = await compressInvoiceImageToDataUrl(file);
+      const res = await scanPurchaseInvoiceWithAi({
+        imageDataUrl: dataUrl,
+        currencyCode: activeTenant.currency_code,
+        vatMode: activeTenant.vat_mode,
+        vatRate: activeTenant.vat_rate,
+        todayIso,
+        rawMaterials: [],
+        suppliers: [],
+      });
+      if (!res.ok) {
+        showToast(`⚠️ ${res.error}`, 'amber');
+        return;
+      }
+      const draft = mapOcrInvoiceToExpenseDraft(res.invoice, todayIso);
+      setEditingId(null);
+      setTitle(draft.title);
+      setCategory(draft.category);
+      setCostType(draft.costType);
+      setAmount(draft.amount > 0 ? String(draft.amount) : '');
+      setExpenseDate(draft.expenseDate);
+      setNotes(draft.notes);
+      showToast('✨ تمت قراءة فاتورة المصروف بالذكاء الاصطناعي — راجع المبلغ واضغط حفظ', 'forest');
+      window.setTimeout(() => amountInputRef.current?.focus(), 60);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر مسح صورة المصروف', 'rose');
+    } finally {
+      setScanningOcr(false);
+    }
+  };
 
   const paged = filtered.slice(
     (page - 1) * TABLE_PAGINATION_SIZE,
@@ -242,29 +388,56 @@ export function ExpensesPage() {
           )}
         </div>
 
+        {/* AI Expense OCR + Quick Waste Actions */}
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            ref={ocrFileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => void handleExpenseOcrFile(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={scanningOcr}
+            onClick={() => {
+              if (!hasAiOcrFeature) {
+                openFeatureLockedModal('aiAssistant');
+                return;
+              }
+              ocrFileInputRef.current?.click();
+            }}
+            className="btn btn-accent btn-sm"
+            title="تصوير فاتورة كهرباء أو غاز أو صيانة لتعبئة المصروف تلقائياً بالذكاء الاصطناعي"
+          >
+            {scanningOcr ? '⏳ جاري القراءة...' : hasAiOcrFeature ? '📸 تصوير فاتورة OCR' : '🔒 تصوير OCR'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setWasteModalOpen(true)}
+            className="btn btn-danger btn-sm"
+            title="تسجيل هالك أو تالف أو ضيافة ليُخصم من الربح"
+          >
+            🗑️ تسجيل هالك سريع
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['🏠 إيجار', 'إيجار المحل', 'إيجار', 'fixed'],
-                ['👥 رواتب', 'رواتب الموظفين', 'رواتب', 'fixed'],
-                ['⚡ كهرباء ومياه', 'فاتورة كهرباء ومياه', 'كهرباء ومياه', 'variable'],
-                ['📦 تغليف وعبوات', 'علب وأكياس تغليف حلويات', 'تغليف وعبوات', 'variable'],
-                ['🚚 توصيل', 'مصاريف توصيل وشحن', 'توصيل وشحن', 'variable'],
-                ['🔧 صيانة', 'صيانة وإصلاحات', 'صيانة', 'variable'],
-              ] as const
-            ).map(([btnLbl, tVal, cVal, ctVal]) => (
+            {QUICK_SWEETS_EXPENSE_PRESETS.map((preset) => (
               <button
-                key={cVal}
+                key={preset.label}
                 type="button"
                 onClick={() => {
-                  setTitle(tVal);
-                  setCategory(cVal);
-                  setCostType(ctVal);
+                  setTitle(preset.title);
+                  setCategory(preset.category);
+                  setCostType(preset.costType);
+                  window.setTimeout(() => amountInputRef.current?.focus(), 30);
                 }}
                 className="btn btn-secondary btn-sm !h-7"
               >
-                {btnLbl}
+                {preset.label}
               </button>
             ))}
           </div>
@@ -360,6 +533,7 @@ export function ExpensesPage() {
                 المبلغ ({activeTenant.currency_symbol}) *
               </label>
               <input
+                ref={amountInputRef}
                 id="exp-amt-inp"
                 name="amount"
                 type="number"
@@ -444,6 +618,220 @@ export function ExpensesPage() {
               </Link>
             )}
           </div>
+        </div>
+
+        {/* Recurring Monthly Fixed Expenses — 1-Click Monthly Posting */}
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-indigo-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-extrabold text-sm sm:text-base text-indigo-950">
+                📅 المصروفات الشهرية الثابتة المتكررة (إيجار، رواتب، إنترنت...)
+              </h2>
+              <p className="text-[11px] text-gray-600">
+                سجّل مصاريفك الثابتة مرة واحدة واعتمدها بداية كل شهر بضغطة زر دون تكرار الإدخال
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {missingThisMonthTemplates.length > 0 && (
+                <button
+                  type="button"
+                  disabled={postingRecurring}
+                  onClick={() => void handlePostRecurringForMonth()}
+                  className="btn btn-primary btn-sm"
+                >
+                  {postingRecurring
+                    ? '⏳ جاري الاعتماد...'
+                    : `⚡ اعتماد ${missingThisMonthTemplates.length} مصروف لشهر ${currentMonthKey}`}
+                </button>
+              )}
+              {recurringTemplates.length === 0 && canEditRecurring && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const seeded: RecurringExpenseTemplate[] = STARTER_RECURRING_EXPENSES.map((t) => ({
+                      ...t,
+                      id: generateUuidV4(),
+                    }));
+                    await persistRecurringTemplates(seeded);
+                    setRecurringEditorOpen(true);
+                    showToast('✨ تم تجهيز قوالب المصروفات الثابتة — عدّل المبالغ حسب محلك', 'forest');
+                  }}
+                  className="btn btn-soft btn-sm"
+                >
+                  ✨ قوالب معمل جاهزة
+                </button>
+              )}
+              {canEditRecurring && (
+                <button
+                  type="button"
+                  aria-expanded={recurringEditorOpen}
+                  onClick={() => setRecurringEditorOpen((v) => !v)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {recurringEditorOpen ? 'إخفاء الإدارة' : `⚙️ إدارة القوالب (${recurringTemplates.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {recurringTemplates.length > 0 && !recurringEditorOpen && (
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {recurringTemplates
+                .filter((t) => t.active)
+                .map((t) => {
+                  const isMissing = missingThisMonthTemplates.some((m) => m.id === t.id);
+                  return (
+                    <span
+                      key={t.id}
+                      className={`px-2.5 py-1 rounded-xl border font-bold ${
+                        isMissing
+                          ? 'bg-amber-50 border-amber-300 text-amber-950'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      }`}
+                    >
+                      {isMissing ? '⏳' : '✅'} {t.title}: {fmt(t.amount)}
+                    </span>
+                  );
+                })}
+            </div>
+          )}
+
+          {recurringEditorOpen && canEditRecurring && (
+            <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 space-y-3 text-xs">
+              {recurringTemplates.length > 0 && (
+                <div className="space-y-1.5">
+                  {recurringTemplates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="flex flex-wrap items-center gap-2 bg-white rounded-xl p-2 border border-gray-200"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={tpl.active}
+                        aria-label={`تفعيل ${tpl.title}`}
+                        onChange={(e) =>
+                          void persistRecurringTemplates(
+                            recurringTemplates.map((x) =>
+                              x.id === tpl.id ? { ...x, active: e.target.checked } : x
+                            )
+                          )
+                        }
+                        className="w-4 h-4 accent-forest rounded"
+                      />
+                      <span className="font-extrabold text-gray-900 flex-1 min-w-[120px]">
+                        {tpl.title}{' '}
+                        <span className="text-[10px] font-semibold text-gray-500">({tpl.category})</span>
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        dir="ltr"
+                        aria-label={`مبلغ ${tpl.title}`}
+                        value={tpl.amount}
+                        onChange={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          void persistRecurringTemplates(
+                            recurringTemplates.map((x) => (x.id === tpl.id ? { ...x, amount: v } : x))
+                          );
+                        }}
+                        className="w-24 h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg font-mono font-bold text-center"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void persistRecurringTemplates(
+                            recurringTemplates.filter((x) => x.id !== tpl.id)
+                          )
+                        }
+                        className="btn btn-danger btn-icon-sm !w-7 !h-7"
+                        title="حذف القالب"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-2 border-t border-gray-200">
+                <div className="sm:col-span-5">
+                  <label htmlFor="rec-new-title" className="block font-bold text-gray-700 mb-1">
+                    اسم المصروف الشهري الثابت
+                  </label>
+                  <input
+                    id="rec-new-title"
+                    type="text"
+                    value={newRecTitle}
+                    onChange={(e) => setNewRecTitle(e.target.value)}
+                    placeholder="مثال: إيجار المعمل"
+                    className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-bold"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="rec-new-cat" className="block font-bold text-gray-700 mb-1">
+                    التصنيف
+                  </label>
+                  <select
+                    id="rec-new-cat"
+                    value={newRecCat}
+                    onChange={(e) => setNewRecCat(e.target.value)}
+                    className="w-full h-9 px-2 bg-white border border-gray-200 rounded-xl font-bold"
+                  >
+                    {availableCategories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="rec-new-amt" className="block font-bold text-gray-700 mb-1">
+                    المبلغ
+                  </label>
+                  <input
+                    id="rec-new-amt"
+                    type="number"
+                    min="1"
+                    step="any"
+                    dir="ltr"
+                    value={newRecAmt}
+                    onChange={(e) => setNewRecAmt(e.target.value)}
+                    placeholder="0"
+                    className="w-full h-9 px-2 bg-white border border-gray-200 rounded-xl font-mono font-bold text-center"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const amtVal = Number(newRecAmt);
+                      if (!newRecTitle.trim() || !Number.isFinite(amtVal) || amtVal <= 0) {
+                        showToast('⚠️ أدخل اسم المصروف ومبلغاً أكبر من صفر', 'amber');
+                        return;
+                      }
+                      await persistRecurringTemplates([
+                        ...recurringTemplates,
+                        {
+                          id: generateUuidV4(),
+                          title: newRecTitle.trim(),
+                          category: newRecCat,
+                          amount: roundMoney(amtVal, dec),
+                          active: true,
+                        },
+                      ]);
+                      setNewRecTitle('');
+                      setNewRecAmt('');
+                      showToast('✅ تمت إضافة المصروف الشهري المتكرر', 'forest');
+                    }}
+                    className="btn btn-primary btn-sm w-full h-9"
+                  >
+                    + إضافة
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 space-y-3">
@@ -660,6 +1048,16 @@ export function ExpensesPage() {
           <PaginationBar page={page} totalItems={filtered.length} onPageChange={setPage} />
         </div>
       </div>
+
+      <QuickWasteModal
+        open={wasteModalOpen}
+        onClose={() => setWasteModalOpen(false)}
+        tenant={activeTenant}
+        branchId={activeBranch.id}
+        actorName={activeStaff?.name || 'الإدارة'}
+        products={products}
+        rawMaterials={rawMaterials}
+      />
     </div>
   );
 }

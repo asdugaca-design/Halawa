@@ -8,6 +8,7 @@ import type {
   ProductRecipe,
   RawMaterial,
   StockMovement,
+  WasteLog,
 } from '../contracts/types';
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { smartTranslateFoodPhraseEn } from '../services/bilingual';
@@ -821,7 +822,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
     await db.transaction(
       'rw',
-      [db.inventory_batches, db.raw_materials, db.stock_movements, db.sync_outbox],
+      [db.inventory_batches, db.raw_materials, db.stock_movements, db.waste_logs, db.sync_outbox],
       async () => {
         await db.inventory_batches.put(updatedBatch);
         if (!skipOutbox) {
@@ -840,6 +841,39 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
         }
 
         if (disposedQty > 0) {
+          const wasteEntry: WasteLog = {
+            id: generateUuidV4(),
+            client_event_id: generateUuidV4(),
+            tenant_id: batch.tenant_id,
+            branch_id: batch.branch_id,
+            kind: 'material',
+            item_id: batch.material_id,
+            item_name: batch.material_name,
+            unit: batch.unit,
+            qty: disposedQty,
+            unit_cost: roundMoney(Math.max(0, Number(batch.unit_cost) || 0), 3),
+            total_cost: roundMoney(disposedQty * Math.max(0, Number(batch.unit_cost) || 0), 3),
+            reason: 'expired',
+            waste_date: nowIso.slice(0, 10),
+            actor_name: actorName || 'مدير المخزون',
+            notes: note?.trim() || `إتلاف دفعة منتهية #${batch.batch_code}`,
+            created_at: nowIso,
+          };
+          await db.waste_logs.put(wasteEntry);
+          if (!skipOutbox) {
+            await db.sync_outbox.put({
+              client_event_id: wasteEntry.client_event_id,
+              tenant_id: batch.tenant_id,
+              entity_type: 'waste_log',
+              operation: 'upsert',
+              payload: wasteEntry as unknown as Record<string, unknown>,
+              status: 'pending',
+              retry_count: 0,
+              last_error: null,
+              next_retry_at: Date.now(),
+              created_at: nowIso,
+            });
+          }
           const mat = await db.raw_materials.get(batch.material_id);
           if (mat) {
             const nextStock = roundMoney(Math.max(0, (Number(mat.current_stock) || 0) - disposedQty), 3);

@@ -12,7 +12,8 @@
 --   • Subscription Plan Matrix with Enterprise AI Assistant & Vision OCR gate
 --   • WhatsApp Automation config (Evolution API / WAHA / wa.me)
 --   • Inventory Batches & FEFO Expiry Tracking (`inventory_batches` + `'waste'`)
---   • Commission-free Self-Delivery Zones (`menu_design.deliveryConfig`)
+--   • Waste & Sampling Cost Ledger (`waste_logs` feeding Daily Pulse & P&L)
+--   • Commission-free Self-Delivery Zones & Recurring Fixed Expense templates
 --
 -- Security & Performance Principles:
 -- 1. Zero USING (true) on internal/operational tables.
@@ -724,6 +725,29 @@ WHERE cost_type = 'variable'
 CREATE INDEX IF NOT EXISTS expenses_tenant_date_idx ON public.expenses (tenant_id, expense_date DESC);
 CREATE INDEX IF NOT EXISTS expenses_tenant_cost_type_date_idx ON public.expenses (tenant_id, cost_type, expense_date DESC);
 
+CREATE TABLE IF NOT EXISTS public.waste_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid NOT NULL UNIQUE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  kind text NOT NULL DEFAULT 'product' CHECK (kind IN ('product', 'material')),
+  item_id uuid,
+  item_name text NOT NULL,
+  unit text NOT NULL DEFAULT 'كجم',
+  qty numeric(14, 3) NOT NULL CHECK (qty > 0),
+  unit_cost numeric(12, 3) NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+  total_cost numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_cost >= 0),
+  reason text NOT NULL DEFAULT 'overproduction' CHECK (reason IN ('expired', 'damaged', 'sampling', 'overproduction', 'other')),
+  waste_date date NOT NULL DEFAULT current_date,
+  actor_name text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS waste_logs_tenant_date_idx
+  ON public.waste_logs (tenant_id, waste_date DESC);
+CREATE INDEX IF NOT EXISTS waste_logs_tenant_branch_date_idx
+  ON public.waste_logs (tenant_id, branch_id, waste_date DESC);
+
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
@@ -1057,6 +1081,7 @@ ALTER TABLE public.customer_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.waste_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1574,7 +1599,7 @@ DECLARE
     'branches', 'categories', 'products', 'raw_materials', 'inventory_batches', 'product_recipes',
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
-    'purchases', 'expenses', 'feedbacks'
+    'purchases', 'expenses', 'waste_logs', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1595,6 +1620,8 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'expenses' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
+      WHEN tbl = 'waste_logs' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'shifts' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'orders' THEN
@@ -1620,6 +1647,8 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'expenses' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
+      WHEN tbl = 'waste_logs' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
       WHEN tbl = 'customer_payments' THEN

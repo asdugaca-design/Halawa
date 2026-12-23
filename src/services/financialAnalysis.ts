@@ -1,15 +1,26 @@
 import type {
   CreditNote,
+  Customer,
+  CustomerPayment,
   Expense,
   ExpenseCostType,
   Order,
   Product,
+  ProductRecipe,
   Purchase,
+  RawMaterial,
   Tenant,
+  WasteLog,
 } from '../contracts/types';
-import { getOrderCreditPortion } from './creditLedger';
+import { computeCustomerBalanceSummary, getOrderCreditPortion } from './creditLedger';
 import { toLocalDateIso } from './formatters';
-import { formatAmountNumber, getCurrencyInfo, roundMoney } from './mathEngine';
+import {
+  calculateRecipeBomCost,
+  formatAmountNumber,
+  formatMoney,
+  getCurrencyInfo,
+  roundMoney,
+} from './mathEngine';
 
 export const FIXED_EXPENSE_CATEGORY_HINTS = [
   'إيجار',
@@ -112,6 +123,7 @@ export interface BreakEvenMetrics {
   todayNetSalesExVat: number;
   todayCogs: number;
   todayVariableExpenses: number;
+  todayWasteCost: number;
   todayNetProfit: number;
   todayAchievedPct: number;
   todayGapToBreakEven: number;
@@ -140,6 +152,8 @@ export interface MonthlyPnlReport {
   grossMarginPct: number;
   fixedExpenses: number;
   variableExpenses: number;
+  wasteCost: number;
+  wasteCount: number;
   totalExpenses: number;
   fixedBreakdown: CategoryBreakdownItem[];
   variableBreakdown: CategoryBreakdownItem[];
@@ -201,6 +215,7 @@ export function computeMonthlyPnlAndBreakEven(params: {
   creditNotes: CreditNote[];
   expenses: Expense[];
   purchases: Purchase[];
+  wasteLogs?: WasteLog[];
   products?: Product[];
   vatMode?: Tenant['vat_mode'];
   vatRate?: number;
@@ -221,6 +236,8 @@ export function computeMonthlyPnlAndBreakEven(params: {
   const monthReturns = params.creditNotes.filter((r) => getLocalDateKey(r.created_at).slice(0, 7) === monthKey);
   const monthExpenses = params.expenses.filter((e) => getLocalDateKey(e.expense_date).slice(0, 7) === monthKey);
   const monthPurchases = params.purchases.filter((p) => getLocalDateKey(p.purchase_date).slice(0, 7) === monthKey);
+  const allWasteLogs = params.wasteLogs || [];
+  const monthWasteLogs = allWasteLogs.filter((w) => getLocalDateKey(w.waste_date).slice(0, 7) === monthKey);
 
   // 1. Revenue & Channel Breakdown
   let grossSalesExVat = 0;
@@ -322,8 +339,14 @@ export function computeMonthlyPnlAndBreakEven(params: {
     .map(([category, info]) => ({ category, amount: info.amount, count: info.count, costType: 'variable' as const }))
     .sort((a, b) => b.amount - a.amount);
 
+  const wasteCost = roundMoney(
+    monthWasteLogs.reduce((s, w) => s + Math.max(0, Number(w.total_cost) || 0), 0),
+    dec
+  );
+  const wasteCount = monthWasteLogs.length;
+
   const totalExpenses = roundMoney(fixedExpenses + variableExpenses, dec);
-  const operatingNetProfit = roundMoney(grossProfit - totalExpenses, dec);
+  const operatingNetProfit = roundMoney(grossProfit - totalExpenses - wasteCost, dec);
   const netProfitMarginPct =
     netRevenueExVat > 0 ? roundMoney((operatingNetProfit / netRevenueExVat) * 100, 1) : 0;
 
@@ -348,7 +371,7 @@ export function computeMonthlyPnlAndBreakEven(params: {
   const usedFixedOverride = Number.isFinite(rawOverride) && rawOverride > 0;
   const effectiveFixedCosts = usedFixedOverride ? roundMoney(rawOverride, dec) : fixedExpenses;
 
-  const totalVariableCosts = roundMoney(totalCogs + variableExpenses, dec);
+  const totalVariableCosts = roundMoney(totalCogs + variableExpenses + wasteCost, dec);
   const contributionMargin = roundMoney(netRevenueExVat - totalVariableCosts, dec);
 
   let cmRatio = 0;
@@ -437,8 +460,14 @@ export function computeMonthlyPnlAndBreakEven(params: {
       .reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0),
     dec
   );
+  const todayWasteCost = roundMoney(
+    allWasteLogs
+      .filter((w) => getLocalDateKey(w.waste_date) === todayIso)
+      .reduce((s, w) => s + Math.max(0, Number(w.total_cost) || 0), 0),
+    dec
+  );
   const todayNetProfit = roundMoney(
-    todayNetSalesExVat - todayCogs - todayVariableExpenses - dailyFixedShare,
+    todayNetSalesExVat - todayCogs - todayVariableExpenses - todayWasteCost - dailyFixedShare,
     dec
   );
 
@@ -491,6 +520,8 @@ export function computeMonthlyPnlAndBreakEven(params: {
     grossMarginPct,
     fixedExpenses,
     variableExpenses,
+    wasteCost,
+    wasteCount,
     totalExpenses,
     fixedBreakdown,
     variableBreakdown,
@@ -528,6 +559,7 @@ export function computeMonthlyPnlAndBreakEven(params: {
       todayNetSalesExVat,
       todayCogs,
       todayVariableExpenses,
+      todayWasteCost,
       todayNetProfit,
       todayAchievedPct,
       todayGapToBreakEven,
@@ -549,6 +581,9 @@ export function buildMonthlyPnlCsvRows(
     ['الإيرادات', '(-) المرتجعات وإشعارات الدائن (قبل الضريبة)', f(-pnl.returnsExVat), ''],
     ['الإيرادات', 'صافي الإيرادات (Net Revenue)', f(pnl.netRevenueExVat), '100%'],
     ['التكاليف المباشرة', '(-) تكلفة البضاعة والمكونات (COGS)', f(-pnl.totalCogs), pct(pnl.totalCogs)],
+    ...(pnl.wasteCost > 0
+      ? [['التكاليف المباشرة', `(-) تكلفة الهالك والتالف والضيافة (${pnl.wasteCount})`, f(-pnl.wasteCost), pct(pnl.wasteCost)]]
+      : []),
     ['الربح الإجمالي', 'مجمل الربح (Gross Profit)', f(pnl.grossProfit), `${pnl.grossMarginPct}%`],
     ...pnl.fixedBreakdown.map((item) => [
       'مصروفات ثابتة',
@@ -589,4 +624,409 @@ export function buildMonthlyPnlCsvRows(
     headers: ['القسم', 'البند', `المبلغ (${curr.symbol})`, 'النسبة من المبيعات'],
     rows,
   };
+}
+
+// ============================================================================
+// REAL CASH FLOW (LIQUIDITY) ENGINE — Cash In Hand vs Paper Profit
+// ============================================================================
+
+export interface CashFlowSummary {
+  monthKey: string;
+  todayIso: string;
+  // Monthly actual cash inflows (with VAT, actual money received)
+  salesCashAndCardIn: number;
+  creditCollectionsIn: number;
+  totalCashIn: number;
+  // Monthly actual cash outflows
+  purchasesPaidOut: number;
+  expensesPaidOut: number;
+  refundsPaidOut: number;
+  totalCashOut: number;
+  netCashFlow: number;
+  // Today's real cash pulse
+  todayCashIn: number;
+  todayCashOut: number;
+  todayNetCash: number;
+  // Balance-sheet working capital snapshot (all-time open balances)
+  totalReceivablesFromCustomers: number;
+  overdueReceivablesFromCustomers: number;
+  totalPayablesToSuppliers: number;
+}
+
+export function computeCashFlowSummary(params: {
+  monthKey: string;
+  todayIso?: string;
+  orders: Order[];
+  creditNotes: CreditNote[];
+  expenses: Expense[];
+  purchases: Purchase[];
+  customers: Customer[];
+  customerPayments: CustomerPayment[];
+  decimals?: number;
+}): CashFlowSummary {
+  const dec = params.decimals ?? 2;
+  const monthKey = /^\d{4}-\d{2}$/.test(params.monthKey)
+    ? params.monthKey
+    : toLocalDateIso().slice(0, 7);
+  const todayIso =
+    params.todayIso && /^\d{4}-\d{2}-\d{2}$/.test(params.todayIso)
+      ? params.todayIso
+      : toLocalDateIso();
+
+  const orderPaidNow = (o: Order): number => {
+    if (o.payment_method === 'credit') {
+      return roundMoney((Number(o.cash_paid) || 0) + (Number(o.card_paid) || 0), dec);
+    }
+    if (o.payment_method === 'split') {
+      return roundMoney((Number(o.cash_paid) || 0) + (Number(o.card_paid) || 0), dec);
+    }
+    return roundMoney(Math.max(0, Number(o.total) || 0), dec);
+  };
+
+  let salesCashAndCardIn = 0;
+  let todayCashIn = 0;
+  for (const o of params.orders) {
+    const d = getLocalDateKey(o.created_at);
+    const paid = orderPaidNow(o);
+    if (d.slice(0, 7) === monthKey) {
+      salesCashAndCardIn = roundMoney(salesCashAndCardIn + paid, dec);
+    }
+    if (d === todayIso) {
+      todayCashIn = roundMoney(todayCashIn + paid, dec);
+    }
+  }
+
+  let creditCollectionsIn = 0;
+  for (const cp of params.customerPayments) {
+    const d = getLocalDateKey(cp.payment_date || cp.created_at);
+    const amt = Math.max(0, Number(cp.amount) || 0);
+    if (d.slice(0, 7) === monthKey) {
+      creditCollectionsIn = roundMoney(creditCollectionsIn + amt, dec);
+    }
+    if (d === todayIso) {
+      todayCashIn = roundMoney(todayCashIn + amt, dec);
+    }
+  }
+
+  let purchasesPaidOut = 0;
+  let todayCashOut = 0;
+  for (const p of params.purchases) {
+    const payments = Array.isArray(p.payments) ? p.payments : [];
+    if (payments.length > 0) {
+      for (const pay of payments) {
+        const d = getLocalDateKey(pay.date || p.purchase_date);
+        const amt = Math.max(0, Number(pay.amount) || 0);
+        if (d.slice(0, 7) === monthKey) {
+          purchasesPaidOut = roundMoney(purchasesPaidOut + amt, dec);
+        }
+        if (d === todayIso) {
+          todayCashOut = roundMoney(todayCashOut + amt, dec);
+        }
+      }
+    } else if ((Number(p.paid_amount) || 0) > 0) {
+      const d = getLocalDateKey(p.purchase_date);
+      const amt = Math.max(0, Number(p.paid_amount) || 0);
+      if (d.slice(0, 7) === monthKey) {
+        purchasesPaidOut = roundMoney(purchasesPaidOut + amt, dec);
+      }
+      if (d === todayIso) {
+        todayCashOut = roundMoney(todayCashOut + amt, dec);
+      }
+    }
+  }
+
+  let expensesPaidOut = 0;
+  for (const e of params.expenses) {
+    const d = getLocalDateKey(e.expense_date);
+    const amt = Math.max(0, Number(e.amount) || 0);
+    if (d.slice(0, 7) === monthKey) {
+      expensesPaidOut = roundMoney(expensesPaidOut + amt, dec);
+    }
+    if (d === todayIso) {
+      todayCashOut = roundMoney(todayCashOut + amt, dec);
+    }
+  }
+
+  let refundsPaidOut = 0;
+  for (const r of params.creditNotes) {
+    const d = getLocalDateKey(r.created_at);
+    const amt = Math.max(0, Number(r.total) || 0);
+    if (d.slice(0, 7) === monthKey) {
+      refundsPaidOut = roundMoney(refundsPaidOut + amt, dec);
+    }
+    if (d === todayIso) {
+      todayCashOut = roundMoney(todayCashOut + amt, dec);
+    }
+  }
+
+  let totalReceivablesFromCustomers = 0;
+  let overdueReceivablesFromCustomers = 0;
+  for (const cust of params.customers) {
+    const summary = computeCustomerBalanceSummary({
+      customer: cust,
+      orders: params.orders,
+      creditNotes: params.creditNotes,
+      payments: params.customerPayments,
+      decimals: dec,
+      todayIso,
+    });
+    if (summary.currentBalance > 0) {
+      totalReceivablesFromCustomers = roundMoney(
+        totalReceivablesFromCustomers + summary.currentBalance,
+        dec
+      );
+    }
+    if (summary.overdueAmount > 0) {
+      overdueReceivablesFromCustomers = roundMoney(
+        overdueReceivablesFromCustomers + summary.overdueAmount,
+        dec
+      );
+    }
+  }
+
+  const totalPayablesToSuppliers = roundMoney(
+    params.purchases.reduce((s, p) => s + Math.max(0, Number(p.remaining_amount) || 0), 0),
+    dec
+  );
+
+  const totalCashIn = roundMoney(salesCashAndCardIn + creditCollectionsIn, dec);
+  const totalCashOut = roundMoney(purchasesPaidOut + expensesPaidOut + refundsPaidOut, dec);
+
+  return {
+    monthKey,
+    todayIso,
+    salesCashAndCardIn,
+    creditCollectionsIn,
+    totalCashIn,
+    purchasesPaidOut,
+    expensesPaidOut,
+    refundsPaidOut,
+    totalCashOut,
+    netCashFlow: roundMoney(totalCashIn - totalCashOut, dec),
+    todayCashIn,
+    todayCashOut,
+    todayNetCash: roundMoney(todayCashIn - todayCashOut, dec),
+    totalReceivablesFromCustomers,
+    overdueReceivablesFromCustomers,
+    totalPayablesToSuppliers,
+  };
+}
+
+// ============================================================================
+// PRODUCT PROFITABILITY & MENU ENGINEERING ENGINE
+// ============================================================================
+
+export type ProductProfitClass = 'star' | 'plowhorse' | 'puzzle' | 'dog' | 'loss';
+
+export interface ProductProfitabilityItem {
+  productId: string;
+  nameAr: string;
+  emoji: string;
+  qtySold: number;
+  revenue: number;
+  totalCost: number;
+  grossProfit: number;
+  marginPct: number;
+  classification: ProductProfitClass;
+  classificationLabel: string;
+}
+
+export function computeProductProfitabilityReport(params: {
+  monthKey: string;
+  orders: Order[];
+  creditNotes: CreditNote[];
+  products: Product[];
+  decimals?: number;
+}): ProductProfitabilityItem[] {
+  const dec = params.decimals ?? 2;
+  const prodMap = new Map(params.products.map((p) => [p.id, p]));
+  const acc = new Map<
+    string,
+    { productId: string; nameAr: string; emoji: string; qtySold: number; revenue: number; totalCost: number }
+  >();
+
+  const monthOrders = params.orders.filter(
+    (o) => getLocalDateKey(o.created_at).slice(0, 7) === params.monthKey
+  );
+  const monthReturns = params.creditNotes.filter(
+    (r) => getLocalDateKey(r.created_at).slice(0, 7) === params.monthKey
+  );
+
+  for (const o of monthOrders) {
+    for (const it of o.items || []) {
+      const pid = it.product_id || it.name_ar;
+      const qty = Math.max(0, Number(it.qty) || 0);
+      const rev = roundMoney(qty * Math.max(0, Number(it.unit_price) || 0), dec);
+      const cost = roundMoney(qty * Math.max(0, Number(it.unit_cost) || 0), dec);
+      const prev = acc.get(pid) || {
+        productId: pid,
+        nameAr: prodMap.get(pid)?.name_ar || it.name_ar,
+        emoji: prodMap.get(pid)?.emoji || it.emoji || '🧁',
+        qtySold: 0,
+        revenue: 0,
+        totalCost: 0,
+      };
+      prev.qtySold = Number((prev.qtySold + qty).toFixed(3));
+      prev.revenue = roundMoney(prev.revenue + rev, dec);
+      prev.totalCost = roundMoney(prev.totalCost + cost, dec);
+      acc.set(pid, prev);
+    }
+  }
+
+  for (const r of monthReturns) {
+    for (const it of r.items || []) {
+      const pid = it.product_id || it.name_ar;
+      const prev = acc.get(pid);
+      if (!prev) continue;
+      const qty = Math.max(0, Number(it.qty) || 0);
+      prev.qtySold = Math.max(0, Number((prev.qtySold - qty).toFixed(3)));
+      prev.revenue = Math.max(0, roundMoney(prev.revenue - qty * (Number(it.unit_price) || 0), dec));
+      prev.totalCost = Math.max(0, roundMoney(prev.totalCost - qty * (Number(it.unit_cost) || 0), dec));
+    }
+  }
+
+  const rows = Array.from(acc.values()).filter((x) => x.qtySold > 0 || x.revenue > 0);
+  if (rows.length === 0) return [];
+
+  const avgQty = rows.reduce((s, r) => s + r.qtySold, 0) / rows.length;
+  const avgMarginPct =
+    rows.reduce((s, r) => s + (r.revenue > 0 ? ((r.revenue - r.totalCost) / r.revenue) * 100 : 0), 0) /
+    rows.length;
+
+  return rows
+    .map((r) => {
+      const grossProfit = roundMoney(r.revenue - r.totalCost, dec);
+      const marginPct = r.revenue > 0 ? roundMoney((grossProfit / r.revenue) * 100, 1) : 0;
+      let classification: ProductProfitClass;
+      let classificationLabel: string;
+      if (marginPct <= 0) {
+        classification = 'loss';
+        classificationLabel = '🚨 خاسر (ارفع السعر)';
+      } else if (r.qtySold >= avgQty && marginPct >= avgMarginPct) {
+        classification = 'star';
+        classificationLabel = '🌟 صنف ذهبي';
+      } else if (r.qtySold >= avgQty && marginPct < avgMarginPct) {
+        classification = 'plowhorse';
+        classificationLabel = '⚠️ مبيع عالٍ وهامش ضعيف';
+      } else if (r.qtySold < avgQty && marginPct >= avgMarginPct) {
+        classification = 'puzzle';
+        classificationLabel = '💎 هامش ممتاز (روّج له)';
+      } else {
+        classification = 'dog';
+        classificationLabel = '🧊 مبيع ضعيف (راكد)';
+      }
+      return {
+        productId: r.productId,
+        nameAr: r.nameAr,
+        emoji: r.emoji,
+        qtySold: r.qtySold,
+        revenue: r.revenue,
+        totalCost: r.totalCost,
+        grossProfit,
+        marginPct,
+        classification,
+        classificationLabel,
+      };
+    })
+    .sort((a, b) => b.grossProfit - a.grossProfit);
+}
+
+// ============================================================================
+// BOM COST DRIFT DETECTOR (Alerts owner when raw material inflation squeezes margins)
+// ============================================================================
+
+export interface BomCostDriftItem {
+  productId: string;
+  productName: string;
+  sellingPrice: number;
+  storedCost: number;
+  newBomCost: number;
+  costDelta: number;
+  oldMarginPct: number;
+  newMarginPct: number;
+}
+
+export function detectBomCostDrift(params: {
+  products: Product[];
+  productRecipes: ProductRecipe[];
+  rawMaterials: RawMaterial[];
+  onlyMaterialIds?: string[];
+  decimals?: number;
+}): BomCostDriftItem[] {
+  const dec = params.decimals ?? 2;
+  const filterMatSet =
+    params.onlyMaterialIds && params.onlyMaterialIds.length > 0
+      ? new Set(params.onlyMaterialIds)
+      : null;
+
+  const driftItems: BomCostDriftItem[] = [];
+  for (const prod of params.products) {
+    const recipes = params.productRecipes.filter((r) => r.product_id === prod.id);
+    if (recipes.length === 0) continue;
+    if (filterMatSet && !recipes.some((r) => filterMatSet.has(r.material_id))) continue;
+
+    const newBomCost = calculateRecipeBomCost(recipes, params.rawMaterials, dec);
+    const storedCost = roundMoney(Math.max(0, Number(prod.cost) || 0), dec);
+    const delta = roundMoney(newBomCost - storedCost, dec);
+    if (Math.abs(delta) < 0.05) continue;
+
+    const price = Math.max(0, Number(prod.price) || 0);
+    const oldMarginPct = price > 0 ? roundMoney(((price - storedCost) / price) * 100, 1) : 0;
+    const newMarginPct = price > 0 ? roundMoney(((price - newBomCost) / price) * 100, 1) : 0;
+
+    driftItems.push({
+      productId: prod.id,
+      productName: prod.name_ar,
+      sellingPrice: price,
+      storedCost,
+      newBomCost,
+      costDelta: delta,
+      oldMarginPct,
+      newMarginPct,
+    });
+  }
+
+  return driftItems.sort((a, b) => b.costDelta - a.costDelta);
+}
+
+// ============================================================================
+// OWNER DAILY PULSE WHATSAPP SUMMARY
+// ============================================================================
+
+export function buildOwnerDailyPulseWhatsAppMessage(params: {
+  tenant: Tenant;
+  pnl: MonthlyPnlReport;
+  cashFlow: CashFlowSummary;
+}): string {
+  const { tenant, pnl, cashFlow } = params;
+  const be = pnl.breakEven;
+  const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
+  const verdict =
+    be.todayNetProfit >= 0
+      ? `✅ يوم رابح: +${fmt(be.todayNetProfit)}`
+      : `⚠️ يوم بخسارة تقديرية: ${fmt(be.todayNetProfit)}`;
+  const beLine =
+    be.dailyBreakEvenSales !== null && be.dailyBreakEvenSales > 0
+      ? be.todayStatus === 'above'
+        ? `🎯 التعادل اليومي: تحقق! (+${fmt(be.todaySafetyMargin)} فوق الهدف)`
+        : `🎯 التعادل اليومي: متبقي ${fmt(be.todayGapToBreakEven)} (الهدف ${fmt(be.dailyBreakEvenSales)})`
+      : `🎯 التعادل اليومي: لم تُسجّل مصروفات ثابتة بعد`;
+
+  return [
+    `📊 *ملخص نبض اليوم — ${tenant.name_ar}*`,
+    `📅 التاريخ: ${be.todayIso}`,
+    '━━━━━━━━━━━━',
+    `*${verdict}*`,
+    beLine,
+    `• صافي مبيعات اليوم (قبل الضريبة): ${fmt(be.todayNetSalesExVat)}`,
+    `• تكلفة المكونات: ${fmt(be.todayCogs)}`,
+    ...(be.todayWasteCost > 0 ? [`• 🗑️ الهالك والتالف اليوم: ${fmt(be.todayWasteCost)}`] : []),
+    `• نصيب اليوم من الثابتة: ${fmt(be.dailyFixedShare)} • متغيرة اليوم: ${fmt(be.todayVariableExpenses)}`,
+    '━━━━━━━━━━━━',
+    `💵 *السيولة اليوم:* داخل ${fmt(cashFlow.todayCashIn)} | خارج ${fmt(cashFlow.todayCashOut)} | الصافي ${fmt(cashFlow.todayNetCash)}`,
+    `📈 *الشهر حتى الآن (${pnl.monthLabelAr}):* صافي الربح ${fmt(pnl.operatingNetProfit)} (${pnl.netProfitMarginPct}%)`,
+    ...(cashFlow.overdueReceivablesFromCustomers > 0
+      ? [`⚠️ ذمم آجل متأخرة عند العملاء: ${fmt(cashFlow.overdueReceivablesFromCustomers)}`]
+      : []),
+  ].join('\n');
 }
