@@ -30,21 +30,17 @@
 
 ---
 
-## 2) النشر المجاني على Cloudflare (Workers Static Assets / Pages)
+## 2) النشر على Cloudflare Pages
 
-تم تهيئة المشروع بالاعتماد الرسمي الحديث من Cloudflare (`wrangler.jsonc` + `@cloudflare/vite-plugin`):
+الموقع مربوط بمستودع GitHub من Cloudflare Pages: أي رفع على فرع `main` يُبنى ويُنشر تلقائياً على https://halawa-51w.pages.dev
 
-1. ارفع المشروع إلى GitHub / GitLab أو انشر مباشرة من سطر الأوامر:
-   ```bash
-   npm run deploy
-   ```
-2. أو من **Cloudflare Dashboard → Workers & Pages → Create**:
+1. إعدادات البناء في **Cloudflare Dashboard → Workers & Pages → مشروع halawa → Settings → Builds**:
    - **Build command**: `npm run build`
-   - **Deploy command**: `npx wrangler deploy` *(أو `dist` عند استخدام Classic Pages مع `cloudflare/_redirects`)*
-3. أضف متغيرات البيئة في **Settings → Variables and Secrets** أثناء البناء (أو في `.env` محلياً قبل `npm run deploy`):
+   - **Build output directory**: `dist`
+2. متغيرات البيئة في **Settings → Variables and Secrets** (أو في `.env` للبناء المحلي):
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_PUBLISHABLE_KEY` *(أو `VITE_SUPABASE_ANON_KEY`)*
-4. مسارات SPA (`/pos`, `/m/:slug`, `/kds-screen/:slug`, `/tv-pager/:slug`, إلخ) مُفعّلة تلقائياً عبر `"not_found_handling": "single-page-application"` داخل `wrangler.jsonc` (مع بقاء `cloudflare/_redirects` كنسخة مرجعية لوضع Classic Pages).
+3. مسارات SPA (`/pos`, `/m/:slug`, `/kds-screen/:slug`, `/tv-pager/:slug`, إلخ) مُفعّلة عبر `public/_redirects`.
 
 ---
 
