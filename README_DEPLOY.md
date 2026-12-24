@@ -66,11 +66,9 @@
    ```bash
    cd cloudflare
    npx wrangler deploy -c wrangler.toml
-   npx wrangler secret put SUPABASE_URL -c wrangler.toml
    npx wrangler secret put SUPABASE_PUBLISHABLE_KEY -c wrangler.toml
-   # أو SUPABASE_ANON_KEY
    ```
-2. يقوم `cloudflare/keepalive-worker.js` حسب جدول `cloudflare/wrangler.toml` (`0 3 */4 * *`) بتنفيذ استعلام خفيف على `/rest/v1/public_order_status?select=id&limit=1` كل 4 أيام.
+2. يقوم `cloudflare/keepalive-worker.js` حسب جدول `cloudflare/wrangler.toml` (`0 3 * * *`) باستدعاء `/rest/v1/rpc/ping_health` مرة كل يوم. الفشل يظهر في Cloudflare ← halawa-keepalive ← Cron Events.
 
 ---
 

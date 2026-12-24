@@ -1,13 +1,17 @@
-name = "nuzum-pos-keepalive"
+name = "halawa-keepalive"
 main = "keepalive-worker.js"
 compatibility_date = "2026-11-27"
+# The Cloudflare account that hosts the halawa Pages site
+account_id = "fa8f61edcf89810e1bdc85025b973ccf"
 
 [observability]
 enabled = true
 
 [triggers]
-crons = ["0 3 */4 * *"]
+crons = ["0 3 * * *"]
 
-# Set secrets before deploying:
-# wrangler secret put SUPABASE_URL
-# wrangler secret put SUPABASE_ANON_KEY
+[vars]
+SUPABASE_URL = "https://vooikrobvobwdzjnwvga.supabase.co"
+
+# Set once after the first deploy:
+# wrangler secret put SUPABASE_PUBLISHABLE_KEY
