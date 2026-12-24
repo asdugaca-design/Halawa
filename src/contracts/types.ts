@@ -167,6 +167,8 @@ export interface AppPrefs {
   pos_view: 'simple' | 'pro';
   /** Keys from FEATURE_SWITCHES that the shop switched off */
   off: string[];
+  /** Staff whose screens differ from pos_view, by staff id */
+  staff_view?: Record<string, 'simple' | 'pro'>;
 }
 
 export interface AttendancePersonConfig {

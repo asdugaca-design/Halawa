@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { AppPrefs } from '../../contracts/types';
 import {
   FEATURE_GROUPS,
@@ -37,8 +38,8 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle:
 }
 
 const VIEWS: ReadonlyArray<{ id: PosView; icon: string; name: string; hint: string }> = [
-  { id: 'simple', icon: '👌', name: 'مبسّطة', hint: 'أصناف كبيرة، نقدي أو شبكة، وزر بيع. الباقي داخل «أدوات أكثر».' },
-  { id: 'pro', icon: '🧮', name: 'احترافية', hint: 'كل الأدوات ظاهرة أمام الكاشير.' },
+  { id: 'simple', icon: '👌', name: 'مبتدئ', hint: 'كلام بسيط وخطوات واضحة وأزرار أقل. الباقي داخل «أدوات أكثر».' },
+  { id: 'pro', icon: '🧮', name: 'محترف', hint: 'كل الأدوات والمصطلحات المحاسبية ظاهرة.' },
 ];
 
 export function FeatureSettingsPage() {
@@ -101,7 +102,7 @@ export function FeatureSettingsPage() {
                     message: 'سيتم تغيير كل أزرار التشغيل والإيقاف حسب هذا الاختيار. بياناتك لا تتأثر، وتقدر تعدل أي زر بعدها.',
                     confirmLabel: 'تطبيق',
                     onConfirm: () =>
-                      void change(() => ({ ...p.prefs, off: [...p.prefs.off] }), `✅ تم تطبيق «${p.name}»`),
+                      void change((prev) => ({ ...prev, ...p.prefs, off: [...p.prefs.off] }), `✅ تم تطبيق «${p.name}»`),
                   });
                 }}
                 className={`text-right rounded-2xl border p-4 space-y-1 transition-colors ${
@@ -119,7 +120,7 @@ export function FeatureSettingsPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-base font-extrabold text-gray-900">شكل شاشة المبيعات</h2>
+        <h2 className="text-base font-extrabold text-gray-900">شكل النظام</h2>
         <div className="grid gap-2 sm:grid-cols-2">
           {VIEWS.map((v) => (
             <button
@@ -139,7 +140,8 @@ export function FeatureSettingsPage() {
           ))}
         </div>
         <p className="text-xs text-gray-500">
-          هذا الشكل لكل الأجهزة. وأي كاشير يقدر يبدّل على جهازه من أعلى شاشة المبيعات.
+          هذا الشكل لكل الموظفين. ولو موظف يحتاج شكلًا مختلفًا، غيّره له من{' '}
+          <Link to="/shifts?tab=staff" className="font-extrabold text-forest underline">صفحة الموظفين</Link>.
         </p>
       </section>
 

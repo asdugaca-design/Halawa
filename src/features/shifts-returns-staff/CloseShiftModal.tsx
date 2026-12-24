@@ -5,6 +5,7 @@ import type { Shift, ShiftSnapshot, TableTab } from '../../contracts/types';
 import { formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
 import { computeTableTabSubtotal } from '../../services/tableTabHelpers';
 import { useUiStore } from '../../stores/uiStore';
+import { useViewLevel } from '../../stores/viewLevel';
 
 interface CloseShiftModalProps {
   open: boolean;
@@ -28,9 +29,13 @@ export function CloseShiftModal({
   onSubmit,
 }: CloseShiftModalProps) {
   const [actualCash, setActualCash] = useState('');
+  const { simple } = useViewLevel();
+  // A beginner counts first, then sees the result. A professional sees both together.
+  const [counted, setCounted] = useState(false);
   const [notes, setNotes] = useState('');
   const [showDenoms, setShowDenoms] = useState(false);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
+  const [coins, setCoins] = useState('');
   const [ackOpenTabs, setAckOpenTabs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const wasOpenRef = useRef(false);
@@ -49,10 +54,12 @@ export function CloseShiftModal({
     // Starts empty on purpose: a prefilled figure would report a match nobody counted
     setActualCash('');
     setNotes('');
-    setShowDenoms(false);
+    setShowDenoms(simple);
+    setCounted(false);
     setDenomCounts({});
+    setCoins('');
     setAckOpenTabs(false);
-  }, [open, metrics]);
+  }, [open, metrics, simple]);
 
   if (!shift || !metrics) return null;
 
@@ -67,17 +74,22 @@ export function CloseShiftModal({
   const diff = roundMoney(actualNum - metrics.expected_cash, dec);
   const absZero = Math.abs(diff) < varianceTolerance;
 
+  const showCount = !simple || !counted;
+  const showResult = !simple || counted;
+
+  const addUp = (counts: Record<number, number>, coinsText: string) => {
+    const loose = Number(coinsText);
+    const total = denoms.reduce((sum, d) => sum + d * (counts[d] || 0), 0) + (loose > 0 ? loose : 0);
+    setActualCash(String(roundMoney(Math.min(999_999_999, total), dec)));
+  };
+
   const handleDenomChange = (denom: number, countVal: number) => {
     const safeCount = Number.isFinite(countVal)
       ? Math.max(0, Math.min(1_000_000, Math.floor(countVal)))
       : 0;
     const next = { ...denomCounts, [denom]: safeCount };
     setDenomCounts(next);
-    const totalFromDenoms = Math.min(
-      999_999_999,
-      denoms.reduce((s, d) => s + d * (next[d] || 0), 0)
-    );
-    setActualCash(String(roundMoney(totalFromDenoms, dec)));
+    addUp(next, coins);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -87,6 +99,10 @@ export function CloseShiftModal({
       useUiStore
         .getState()
         .showToast('⚠️ أدخل مبلغ جرد نقدي صحيحاً (من 0 حتى 999,999,999)', 'amber');
+      return;
+    }
+    if (!showResult) {
+      setCounted(true);
       return;
     }
     if (openTableTabs.length > 0 && !ackOpenTabs) {
@@ -114,18 +130,32 @@ export function CloseShiftModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="🔒 إغلاق الوردية وجرد الصندوق (Z-Report)"
+      title={
+        !simple
+          ? '🔒 إغلاق الوردية وجرد الصندوق (Z-Report)'
+          : counted
+          ? '🔒 قفل الوردية: 2 من 2'
+          : '🔒 قفل الوردية: 1 من 2'
+      }
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <p className="text-sm font-bold text-gray-800">
-          عُدّ النقد في الدرج واكتب العدد الفعلي للوردية {shift.shift_number}. المبلغ المتوقع يظهر بعد الكتابة.
-        </p>
+        {!simple && (
+          <p className="text-sm font-bold text-gray-800">
+            عُدّ النقد في الدرج واكتب العدد الفعلي للوردية {shift.shift_number}. المبلغ المتوقع يظهر بعد الكتابة.
+          </p>
+        )}
+        {simple && !counted && (
+          <p className="text-sm font-bold text-gray-800">
+            اكتب كم ورقة عندك من كل فئة وسنجمعها لك. أو اكتب المجموع مباشرة.
+          </p>
+        )}
 
+        {showCount && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="close-shift-actual-input" className="text-xs font-extrabold text-gray-800">
-              المبلغ النقدي المعدود فعلياً في الدرج ({currencySymbol}) *
+              {simple ? 'مجموع الفلوس في الدرج' : 'المبلغ النقدي المعدود فعلياً في الدرج'} ({currencySymbol}) *
             </label>
             <button
               type="button"
@@ -156,6 +186,7 @@ export function CloseShiftModal({
                   type="button"
                   onClick={() => {
                     setDenomCounts({});
+    setCoins('');
                     setActualCash('');
                   }}
                   className="text-rose-600 font-bold hover:underline"
@@ -179,12 +210,30 @@ export function CloseShiftModal({
                     />
                   </label>
                 ))}
+                <label className="col-span-2 bg-white rounded-xl p-2 border border-gray-200 flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-gray-700">فكة ومعدن (المبلغ)</span>
+                  <input
+                    name="close_shift_coins"
+                    type="number"
+                    min="0"
+                    step="any"
+                    dir="ltr"
+                    value={coins}
+                    onChange={(e) => {
+                      setCoins(e.target.value);
+                      addUp(denomCounts, e.target.value);
+                    }}
+                    placeholder="0"
+                    className="w-20 h-8 px-2 bg-stoneBg border border-gray-200 rounded-lg text-center font-bold"
+                  />
+                </label>
               </div>
             </div>
           )}
         </div>
+        )}
 
-        {isActualValid && (
+        {showResult && isActualValid && (
           <>
             <div
               className={`rounded-2xl p-3.5 border text-center space-y-0.5 ${
@@ -197,16 +246,58 @@ export function CloseShiftModal({
             >
               <p className="text-xs font-extrabold">
                 {absZero
-                  ? '✅ الصندوق مطابق تماماً (بدون عجز أو زيادة)'
+                  ? simple
+                    ? '✅ ممتاز، الفلوس مضبوطة'
+                    : '✅ الصندوق مطابق تماماً (بدون عجز أو زيادة)'
                   : diff < 0
-                  ? '⚠️ يوجد عجز نقدي في الصندوق (Shortage)'
+                  ? simple
+                    ? '⚠️ الدرج ناقص'
+                    : '⚠️ يوجد عجز نقدي في الصندوق (Shortage)'
+                  : simple
+                  ? 'ℹ️ الدرج زايد'
                   : 'ℹ️ توجد زيادة نقدية في الصندوق (Surplus)'}
               </p>
               <p className="text-lg font-extrabold">
-                {absZero ? fmt(0) : diff > 0 ? `+${fmt(diff)}` : fmt(diff)}
+                {simple ? fmt(absZero ? actualNum : Math.abs(diff)) : absZero ? fmt(0) : diff > 0 ? `+${fmt(diff)}` : fmt(diff)}
               </p>
             </div>
 
+            {simple && (
+              <dl className="bg-stoneBg rounded-2xl p-4 border border-gray-200 space-y-2 text-sm">
+                {(
+                  [
+                    ['كان في الدرج أول الوردية', metrics.opening_cash],
+                    ['بعت نقدًا', metrics.cash_sales],
+                    ['فلوس حطيتها في الدرج', metrics.total_cash_in],
+                    ['عملاء سددوا دينًا نقدًا', metrics.credit_cash_collections || 0],
+                    ['رجّعت للعملاء', -metrics.cash_refunds],
+                    ['فلوس أخذتها من الدرج', -metrics.total_cash_out],
+                  ] as const
+                )
+                  .filter(([, amount], i) => i < 2 || amount !== 0)
+                  .map(([label, amount]) => (
+                    <div key={label} className="flex justify-between gap-3">
+                      <dt className="text-gray-700">{label}</dt>
+                      <dd className="font-extrabold">{fmt(amount)}</dd>
+                    </div>
+                  ))}
+                <div className="flex justify-between gap-3 pt-2 border-t border-gray-300 font-extrabold text-forest">
+                  <dt>المفروض يكون في الدرج</dt>
+                  <dd>{fmt(metrics.expected_cash)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 font-extrabold text-gray-900">
+                  <dt>أنت عدّيت</dt>
+                  <dd>{fmt(actualNum)}</dd>
+                </div>
+              </dl>
+            )}
+            {simple && (
+              <button type="button" onClick={() => setCounted(false)} className="btn btn-soft btn-md w-full">
+                عدّ مرة ثانية
+              </button>
+            )}
+
+            {!simple && (
             <div className="bg-stoneBg rounded-2xl p-4 border border-gray-200 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-gray-600">رقم الوردية:</span>
@@ -259,24 +350,27 @@ export function CloseShiftModal({
                 </div>
               )}
             </div>
+            )}
           </>
         )}
 
+        {(!simple || (counted && !absZero)) && (
         <div>
           <label htmlFor="close-shift-notes-input" className="block text-xs font-bold text-gray-700 mb-1">
-            ملاحظات الإغلاق وتبرير الفروقات (اختياري)
+            {simple ? 'تعرف السبب؟ اكتبه هنا (اختياري)' : 'ملاحظات الإغلاق وتبرير الفروقات (اختياري)'}
           </label>
           <input
             id="close-shift-notes-input"
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="مثال: تم تسليم العهدة للإدارة..."
+            placeholder={simple ? 'مثال: اشتريت أكياس بـ 10' : 'مثال: تم تسليم العهدة للإدارة...'}
             className="w-full h-10 px-3.5 bg-stoneBg border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-forest focus:bg-white"
           />
         </div>
+        )}
 
-        {openTableTabs.length > 0 && (
+        {showResult && openTableTabs.length > 0 && (
           <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3 space-y-2 text-xs">
             <div className="flex items-start justify-between gap-2">
               <p className="font-extrabold text-amber-950">
@@ -314,10 +408,16 @@ export function CloseShiftModal({
         <div className="flex items-center gap-2.5 pt-1">
           <button
             type="submit"
-            disabled={submitting || (openTableTabs.length > 0 && !ackOpenTabs)}
+            disabled={submitting || (showResult && openTableTabs.length > 0 && !ackOpenTabs)}
             className="btn btn-primary btn-md flex-1 disabled:opacity-50"
           >
-            {submitting ? '⏳ جاري الإغلاق...' : '🔒 اعتماد الإغلاق وإصدار Z-Report'}
+            {submitting
+              ? '⏳ جاري الإغلاق...'
+              : !simple
+              ? '🔒 اعتماد الإغلاق وإصدار Z-Report'
+              : counted
+              ? '🔒 اقفل الوردية'
+              : 'التالي'}
           </button>
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md min-w-[90px]">
             إلغاء

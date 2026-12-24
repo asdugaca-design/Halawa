@@ -31,6 +31,7 @@ import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { usePosStore } from '../../stores/posStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useWords } from '../../stores/viewLevel';
 import { SupervisorPinModal } from '../auth/SupervisorPinModal';
 import { ReceiptModal } from '../pos/ReceiptModal';
 import { CreditNoteModal } from '../shifts-returns-staff/CreditNoteModal';
@@ -98,6 +99,7 @@ export function InvoicesPage() {
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
   const loadOrderForReorder = usePosStore((s) => s.loadOrderForReorder);
+  const w = useWords();
   const showToast = useUiStore((s) => s.showToast);
 
   const tabParam = searchParams.get('tab');
@@ -724,7 +726,7 @@ export function InvoicesPage() {
                 <option value="cash">💵 نقدي (Cash)</option>
                 <option value="card">💳 شبكة / مدى</option>
                 <option value="split">🔀 مقسّم</option>
-                <option value="credit">📋 آجل (ذمم)</option>
+                <option value="credit">📋 {w('creditMethod')}</option>
               </select>
             </div>
 
@@ -1037,7 +1039,7 @@ export function InvoicesPage() {
               `إصدار إشعار دائن ${res.creditNote.credit_note_number} للفاتورة ${order.invoice_number}`,
               activeTenant.id
             );
-            showToast(`↩️ تم إصدار إشعار الدائن ${res.creditNote.credit_note_number}`, 'forest');
+            showToast(`↩️ ${w('returnDone')} ${res.creditNote.credit_note_number}`, 'forest');
             setReturnAuthorizedBySupOrderId(null);
             setPreviewCreditNote(res.creditNote);
             return true;

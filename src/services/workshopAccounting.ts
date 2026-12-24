@@ -121,10 +121,20 @@ export function computeReceivablesAging(params: {
     totalOverdue: 0,
   };
 
+  // Most invoices are paid on the spot; only the credit ones matter to any customer below
+  const creditInvoices = params.orders.filter((o) => getOrderCreditPortion(o, dec) > 0);
+  const returnsByOrder = new Map<string, number>();
+  for (const cn of params.creditNotes) {
+    returnsByOrder.set(
+      cn.original_order_id,
+      roundMoney((returnsByOrder.get(cn.original_order_id) || 0) + (Number(cn.total) || 0), dec)
+    );
+  }
+
   for (const cust of params.customers) {
     const summary = computeCustomerBalanceSummary({
       customer: cust,
-      orders: params.orders,
+      orders: creditInvoices,
       creditNotes: params.creditNotes,
       payments: params.payments,
       decimals: dec,
@@ -133,17 +143,9 @@ export function computeReceivablesAging(params: {
     if (summary.currentBalance <= 0) continue;
 
     // FIFO bucket assignment using opening balance + credit orders
-    const creditOrders = params.orders
-      .filter((o) => doesOrderBelongToCustomer(o, cust) && getOrderCreditPortion(o, dec) > 0)
+    const creditOrders = creditInvoices
+      .filter((o) => doesOrderBelongToCustomer(o, cust))
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
-    const returnsByOrder = new Map<string, number>();
-    for (const cn of params.creditNotes) {
-      returnsByOrder.set(
-        cn.original_order_id,
-        roundMoney((returnsByOrder.get(cn.original_order_id) || 0) + (Number(cn.total) || 0), dec)
-      );
-    }
-
     let pool = summary.totalCollected;
     const row: PartyAgingRow = {
       id: cust.id,

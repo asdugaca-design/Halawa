@@ -36,7 +36,8 @@ import {
   normalizeQty,
   roundMoney,
 } from '../../services/mathEngine';
-import { getAppPrefs, isFeatureOn, readDevicePosView, saveDevicePosView, type PosView } from '../../services/appPrefs';
+import { isFeatureOn, type PosView } from '../../services/appPrefs';
+import { useViewLevel, useWords } from '../../stores/viewLevel';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -288,7 +289,6 @@ export function PosPage() {
   const [manualWeightKg, setManualWeightKg] = useState('');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [cartMoreOpen, setCartMoreOpen] = useState(false);
-  const [, refreshPosView] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [cartPanelEl, setCartPanelEl] = useState<HTMLDivElement | null>(null);
@@ -520,7 +520,8 @@ export function PosPage() {
 
   const popularProductIds = useMemo(() => {
     const qtyMap = new Map<string, number>();
-    for (const o of orders) {
+    // Newest first: what sells now matters, and old years of invoices would only slow the screen
+    for (const o of orders.slice(0, 1000)) {
       for (const it of o.items || []) {
         qtyMap.set(it.product_id, (qtyMap.get(it.product_id) || 0) + (it.qty || 0));
       }
@@ -548,17 +549,14 @@ export function PosPage() {
   }, [products, selectedCatId, popularProductIds, debouncedQuery]);
 
   const tablesDisabled = isTablesDisabledForTenant(activeTenant);
-  const shopPosView = getAppPrefs(activeTenant).pos_view;
-  const posView = readDevicePosView(activeTenant?.id || '', shopPosView);
-  const simpleView = posView === 'simple';
+  const { view: posView, simple: simpleView, choose: chooseLevel } = useViewLevel();
+  const w = useWords();
   const showTools = !simpleView || toolsOpen;
   const showCartMore = !simpleView || cartMoreOpen;
   const choosePosView = (view: PosView) => {
-    if (!activeTenant) return;
-    saveDevicePosView(activeTenant.id, shopPosView, view);
+    chooseLevel(view);
     setToolsOpen(false);
     setCartMoreOpen(false);
-    refreshPosView((n) => n + 1);
   };
   const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
   const autoPrintPrep = isAutoPrintPrepEnabled(activeTenant);
@@ -1595,11 +1593,11 @@ export function PosPage() {
                 {toolsOpen ? 'إخفاء الأدوات' : 'أدوات أكثر'}
               </button>
             )}
-            <div className="segmented-group" role="group" aria-label="شكل شاشة المبيعات">
+            <div className="segmented-group" role="group" aria-label="مستوى الاستخدام">
               {(
                 [
-                  ['simple', 'مبسّط'],
-                  ['pro', 'احترافي'],
+                  ['simple', 'مبتدئ'],
+                  ['pro', 'محترف'],
                 ] as const
               ).map(([view, label]) => (
                 <button
@@ -3056,7 +3054,7 @@ export function PosPage() {
             {paymentMethod === 'credit' && (
               <div className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-300 space-y-2 text-xs lg:max-h-[26vh] lg:overflow-y-auto">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-amber-950">📋 بيع بالآجل (ذمم عملاء):</span>
+                  <span className="font-extrabold text-amber-950">📋 {w('creditSale')}</span>
                   <Link
                     to="/invoices"
                     className="text-[10px] font-extrabold text-forest hover:underline"
@@ -3757,7 +3755,7 @@ export function PosPage() {
           setReturnTargetOrder(null);
           setReturnAuthorizedBySupOrderId(null);
           setPreviewCreditNote(res.creditNote);
-          showToast(`↩️ تم إصدار إشعار الدائن ${res.creditNote.credit_note_number}`, 'forest');
+          showToast(`↩️ ${w('returnDone')} ${res.creditNote.credit_note_number}`, 'forest');
           return true;
         }}
       />

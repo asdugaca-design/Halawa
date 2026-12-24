@@ -9,6 +9,8 @@ import {
 } from '../../contracts/constants';
 import type { StaffMember } from '../../contracts/types';
 import { db, deleteWithOutbox, writeWithOutbox } from '../../db/dexie';
+import { getStaffView, type PosView } from '../../services/appPrefs';
+import { updateAppPrefs } from '../../services/appPrefsRepo';
 import { generateUuidV4, hashPin } from '../../services/crypto';
 import {
   canManageSpecificStaff,
@@ -557,6 +559,19 @@ export function StaffManagerPanel() {
     });
   };
 
+  const chooseLevel = async (target: StaffMember, view: PosView) => {
+    if (getStaffView(activeTenant, target.id) === view) return;
+    try {
+      await updateAppPrefs(activeTenant, (p) => ({
+        ...p,
+        staff_view: { ...p.staff_view, [target.id]: view },
+      }));
+      showToast(`✅ ${target.name}: ${view === 'simple' ? 'مبتدئ' : 'محترف'}`, 'forest');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر حفظ مستوى الموظف', 'rose');
+    }
+  };
+
   const handleCopyUsername = async (target: StaffMember) => {
     const roleTitle = isKdsOnlyStaff(target) ? 'مطبخ فقط (KDS)' : getRoleLabelAr(target.role);
     const txt = `بيانات الدخول إلى ${activeTenant.name_ar} (حلويات POS):\n• الموظف: ${target.name} (${roleTitle})\n• اسم المستخدم: ${target.username}\n• ملاحظة: رمز PIN محفوظ بتشفير آمن`;
@@ -601,6 +616,13 @@ export function StaffManagerPanel() {
         )}
       </div>
 
+      {isOwner && (
+        <p className="text-xs text-gray-600">
+          <strong>مبتدئ:</strong> كلام بسيط وأزرار أقل. <strong>محترف:</strong> كل الأدوات والمصطلحات.
+          الشكل يتغيّر وحده عندما يدخل الموظف برمزه.
+        </p>
+      )}
+
       <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
         <table className="w-full text-right border-collapse text-xs sm:text-sm">
           <thead>
@@ -608,6 +630,7 @@ export function StaffManagerPanel() {
               <th scope="col" className="py-3 px-4">الموظف</th>
               <th scope="col" className="py-3 px-3">اسم المستخدم</th>
               <th scope="col" className="py-3 px-3">الدور</th>
+              {isOwner && <th scope="col" className="py-3 px-3 text-center">مستوى الاستخدام</th>}
               <th scope="col" className="py-3 px-3 text-center">الحالة</th>
               <th scope="col" className="py-3 px-4 text-center">إجراءات</th>
             </tr>
@@ -638,6 +661,31 @@ export function StaffManagerPanel() {
                       getRoleLabelAr(s.role)
                     )}
                   </td>
+                  {isOwner && (
+                    <td className="py-3 px-3 text-center">
+                      <div className="segmented-group inline-flex" role="group" aria-label={`مستوى ${s.name}`}>
+                        {(
+                          [
+                            ['simple', 'مبتدئ'],
+                            ['pro', 'محترف'],
+                          ] as const
+                        ).map(([view, label]) => {
+                          const on = getStaffView(activeTenant, s.id) === view;
+                          return (
+                            <button
+                              key={view}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => void chooseLevel(s, view)}
+                              className={`segmented-item ${on ? 'is-active' : ''}`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </td>
+                  )}
                   <td className="py-3 px-3 text-center">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${

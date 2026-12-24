@@ -16,7 +16,7 @@ import type {
 import { getCardAmount, isComputedCardFee } from './cardFees';
 import { addDaysIso } from './creditLedger';
 import { detectBomCostDrift } from './financialAnalysis';
-import { toLocalDateIso } from './formatters';
+import { localDayKey, toLocalDateIso } from './formatters';
 import { computeManagementKpis, computeShiftMetrics, refundCashByNote, roundMoney } from './mathEngine';
 import { doesPurchaseBelongToSupplier, getEffectivePurchaseDueDate } from './supplierLedger';
 import {
@@ -51,13 +51,7 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-export function dayKey(value: string | null | undefined): string {
-  const s = String(value || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (!s) return '';
-  const d = new Date(s);
-  return Number.isNaN(d.getTime()) ? s.slice(0, 10) : toLocalDateIso(d);
-}
+export const dayKey = localDayKey;
 
 function shiftDay(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);

@@ -15,6 +15,7 @@ import {
 } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useWords } from '../../stores/viewLevel';
 
 interface ReturnModalProps {
   open: boolean;
@@ -54,6 +55,7 @@ export function ReturnModal({
   const [submitting, setSubmitting] = useState(false);
   const initOrderIdRef = useRef<string | null>(null);
 
+  const w = useWords();
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
   const planMatrix = useAuthStore((s) => s.planMatrix);
   const hasBomFeature = isSuperAdmin || hasSubscriptionFeature(tenant, planMatrix, 'inventoryBom');
@@ -155,20 +157,20 @@ export function ReturnModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="↩️ إصدار مرتجع وإشعار دائن ضريبي"
+      title={`↩️ ${w('returnTitle')}`}
       subtitle={`للفاتورة #${order.invoice_number} • الإجمالي الأصلي: ${fmt(order.total)}`}
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-gray-800">حدد الكميات المراد استرجاعها:</span>
+            <span className="text-xs font-extrabold text-gray-800">{w('returnPick')}</span>
             <button
               type="button"
               onClick={handleSelectAll}
               className="text-[11px] font-extrabold text-rose-600 hover:underline"
             >
-              تحديد كامل الفاتورة
+              {w('returnAll')}
             </button>
           </div>
 
@@ -206,7 +208,7 @@ export function ReturnModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="ret-refund-method-select" className="block text-xs font-bold text-gray-700 mb-1">
-              وسيلة رد المبلغ للعميل *
+              {w('returnHow')}
             </label>
             <select
               id="ret-refund-method-select"
@@ -214,8 +216,8 @@ export function ReturnModal({
               onChange={(e) => setRefundMethod(e.target.value as 'cash' | 'card')}
               className="w-full h-10 px-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold focus:outline-none focus:border-forest"
             >
-              <option value="cash">💵 نقدي من صندوق الكاشير</option>
-              <option value="card">💳 عكس عملية شبكة / مدى</option>
+              <option value="cash">💵 {w('returnCash')}</option>
+              <option value="card">💳 {w('returnCard')}</option>
             </select>
           </div>
           <div>
@@ -246,7 +248,7 @@ export function ReturnModal({
               className="w-4 h-4 rounded"
             />
             <span className="font-bold text-gray-700">
-              إعادة مكونات الوصفة (BOM) إلى المخزون (فعّلها فقط إذا لم يتم تحضير الطلب)
+              {w('returnRestock')}
             </span>
           </label>
         )}
@@ -290,7 +292,7 @@ export function ReturnModal({
             disabled={submitting || totalSelected <= 0}
             className="btn btn-danger-solid btn-md flex-1"
           >
-            {submitting ? '⏳ جاري الاعتماد...' : 'اعتماد المرتجع وإصدار إشعار دائن'}
+            {submitting ? '⏳ جاري الاعتماد...' : w('returnSubmit')}
           </button>
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md min-w-[90px]">
             إلغاء

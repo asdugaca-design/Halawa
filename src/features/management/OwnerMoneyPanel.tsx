@@ -27,6 +27,8 @@ interface OwnerMoneyPanelProps {
   tenant: Tenant;
   /** New identity whenever sales, purchases, or payments change, so figures reload */
   refreshToken: object;
+  /** Records are still arriving; wait and read them once */
+  busy: boolean;
   onEditProduct: (productId: string) => void;
 }
 
@@ -70,7 +72,7 @@ const TONE_LABEL: Record<MoneyDecision['tone'], { text: string; cls: string }> =
   review: { text: 'للمراجعة', cls: 'bg-blue-50 text-blue-900' },
 };
 
-export function OwnerMoneyPanel({ tenant, refreshToken, onEditProduct }: OwnerMoneyPanelProps) {
+export function OwnerMoneyPanel({ tenant, refreshToken, busy, onEditProduct }: OwnerMoneyPanelProps) {
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
   const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
   const todayIso = toLocalDateIso();
@@ -91,13 +93,14 @@ export function OwnerMoneyPanel({ tenant, refreshToken, onEditProduct }: OwnerMo
   }, [tenant.id]);
 
   useEffect(() => {
+    if (busy) return;
     let cancelled = false;
-    loadMoneyData(tenant.id)
+    const read = () => loadMoneyData(tenant.id)
       .then((next) => {
         if (cancelled) return;
         setRecords(next);
         setLoadError(false);
-        return loadDailyCloseData(tenant.id).then((daily) => {
+        return loadDailyCloseData(tenant.id, next).then((daily) => {
           if (cancelled) return;
           setOpenDays(
             next.branches
@@ -109,10 +112,12 @@ export function OwnerMoneyPanel({ tenant, refreshToken, onEditProduct }: OwnerMo
       .catch(() => {
         if (!cancelled) setLoadError(true);
       });
+    const timer = window.setTimeout(() => void read(), 120);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [tenant.id, refreshToken, dec]);
+  }, [tenant.id, refreshToken, busy, dec]);
 
   const feeConfig = getCardFeeConfig(tenant);
   const cardFeesSet = feeConfig !== null;

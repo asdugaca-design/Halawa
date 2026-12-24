@@ -5,6 +5,7 @@ import { db } from '../db/dexie';
 import {
   FEATURE_SWITCHES,
   getAppPrefs,
+  getStaffView,
   isFeatureOn,
   isSectionOn,
   PRESETS,
@@ -63,12 +64,23 @@ describe('feature switches', () => {
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => void store.set(k, v),
     } as unknown as Storage;
-    saveDevicePosView(ID, 'pro', 'simple');
-    expect(readDevicePosView(ID, 'pro')).toBe('simple');
-    expect(readDevicePosView(ID, 'simple')).toBe('simple');
-    saveDevicePosView(ID, 'simple', 'pro');
-    expect(readDevicePosView(ID, 'simple')).toBe('pro');
-    expect(readDevicePosView(ID, 'pro')).toBe('pro');
-    expect(readDevicePosView('other', 'simple')).toBe('simple');
+    saveDevicePosView(ID, 'ali', 'pro', 'simple');
+    expect(readDevicePosView(ID, 'ali', 'pro')).toBe('simple');
+    expect(readDevicePosView(ID, 'ali', 'simple')).toBe('simple');
+    saveDevicePosView(ID, 'ali', 'simple', 'pro');
+    expect(readDevicePosView(ID, 'ali', 'simple')).toBe('pro');
+    expect(readDevicePosView(ID, 'ali', 'pro')).toBe('pro');
+    expect(readDevicePosView('other', 'ali', 'simple')).toBe('simple');
+    // Two people sharing one device keep their own screens
+    expect(readDevicePosView(ID, 'sara', 'simple')).toBe('simple');
+  });
+
+  it('gives each person their own level, kept when a switch changes', async () => {
+    const t = shop({ app_prefs: { pos_view: 'pro', off: [], staff_view: { ali: 'simple' } } });
+    await db.tenants.put(t);
+    await updateAppPrefs(t, flip('trays'));
+    const saved = (await db.tenants.get(ID))!;
+    expect(getStaffView(saved, 'ali')).toBe('simple');
+    expect(getStaffView(saved, 'sara')).toBe('pro');
   });
 });

@@ -3,20 +3,33 @@ import { db, writeWithOutbox } from '../db/dexie';
 import { computeDailyClose, dailyClosingId, type DailyClose, type DailyCloseData } from './dailyClose';
 import { roundMoney } from './mathEngine';
 
-export async function loadDailyCloseData(tenantId: string): Promise<DailyCloseData> {
-  const [orders, creditNotes, customerPayments, shifts, expenses, purchases, tableTabs, closings, unsyncedCount] =
-    await Promise.all([
-      db.orders.where('tenant_id').equals(tenantId).toArray(),
-      db.credit_notes.where('tenant_id').equals(tenantId).toArray(),
-      db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
-      db.shifts.where('tenant_id').equals(tenantId).toArray(),
-      db.expenses.where('tenant_id').equals(tenantId).toArray(),
-      db.purchases.where('tenant_id').equals(tenantId).toArray(),
-      db.table_tabs.where('tenant_id').equals(tenantId).toArray(),
-      db.daily_closings.where('tenant_id').equals(tenantId).toArray(),
-      db.sync_outbox.where('tenant_id').equals(tenantId).count(),
-    ]);
+type SharedRecords = Pick<
+  DailyCloseData,
+  'orders' | 'creditNotes' | 'customerPayments' | 'shifts' | 'expenses' | 'purchases'
+>;
+
+/** Pass records just read from this device to avoid reading every invoice twice */
+export async function loadDailyCloseData(tenantId: string, known?: SharedRecords): Promise<DailyCloseData> {
+  const [shared, tableTabs, closings, unsyncedCount] = await Promise.all([
+    known || readShared(tenantId),
+    db.table_tabs.where('tenant_id').equals(tenantId).toArray(),
+    db.daily_closings.where('tenant_id').equals(tenantId).toArray(),
+    db.sync_outbox.where('tenant_id').equals(tenantId).count(),
+  ]);
+  const { orders, creditNotes, customerPayments, shifts, expenses, purchases } = shared;
   return { orders, creditNotes, customerPayments, shifts, expenses, purchases, tableTabs, closings, unsyncedCount };
+}
+
+async function readShared(tenantId: string): Promise<SharedRecords> {
+  const [orders, creditNotes, customerPayments, shifts, expenses, purchases] = await Promise.all([
+    db.orders.where('tenant_id').equals(tenantId).toArray(),
+    db.credit_notes.where('tenant_id').equals(tenantId).toArray(),
+    db.customer_payments.where('tenant_id').equals(tenantId).toArray(),
+    db.shifts.where('tenant_id').equals(tenantId).toArray(),
+    db.expenses.where('tenant_id').equals(tenantId).toArray(),
+    db.purchases.where('tenant_id').equals(tenantId).toArray(),
+  ]);
+  return { orders, creditNotes, customerPayments, shifts, expenses, purchases };
 }
 
 export interface CloseDayInput {

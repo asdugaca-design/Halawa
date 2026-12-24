@@ -13,7 +13,7 @@ import type {
   WasteLog,
 } from '../contracts/types';
 import { computeCustomerBalanceSummary, getOrderCreditPortion } from './creditLedger';
-import { toLocalDateIso } from './formatters';
+import { localDayKey, toLocalDateIso } from './formatters';
 import {
   calculateRecipeBomCost,
   formatAmountNumber,
@@ -70,15 +70,6 @@ export function inferExpenseCostType(
 
 export function getExpenseCostType(expense: Pick<Expense, 'category' | 'cost_type'>): ExpenseCostType {
   return inferExpenseCostType(expense.category, expense.cost_type);
-}
-
-function getLocalDateKey(isoOrDate: string | null | undefined): string {
-  const s = String(isoOrDate || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (!s) return '';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
-  return toLocalDateIso(d);
 }
 
 export function formatMonthLabelAr(monthKey: string): string {
@@ -232,12 +223,12 @@ export function computeMonthlyPnlAndBreakEven(params: {
     : toLocalDateIso();
   const workingDays = Math.min(31, Math.max(1, Math.round(Number(params.workingDays) || 30)));
 
-  const monthOrders = params.orders.filter((o) => getLocalDateKey(o.created_at).slice(0, 7) === monthKey);
-  const monthReturns = params.creditNotes.filter((r) => getLocalDateKey(r.created_at).slice(0, 7) === monthKey);
-  const monthExpenses = params.expenses.filter((e) => getLocalDateKey(e.expense_date).slice(0, 7) === monthKey);
-  const monthPurchases = params.purchases.filter((p) => getLocalDateKey(p.purchase_date).slice(0, 7) === monthKey);
+  const monthOrders = params.orders.filter((o) => localDayKey(o.created_at).slice(0, 7) === monthKey);
+  const monthReturns = params.creditNotes.filter((r) => localDayKey(r.created_at).slice(0, 7) === monthKey);
+  const monthExpenses = params.expenses.filter((e) => localDayKey(e.expense_date).slice(0, 7) === monthKey);
+  const monthPurchases = params.purchases.filter((p) => localDayKey(p.purchase_date).slice(0, 7) === monthKey);
   const allWasteLogs = params.wasteLogs || [];
-  const monthWasteLogs = allWasteLogs.filter((w) => getLocalDateKey(w.waste_date).slice(0, 7) === monthKey);
+  const monthWasteLogs = allWasteLogs.filter((w) => localDayKey(w.waste_date).slice(0, 7) === monthKey);
 
   // 1. Revenue & Channel Breakdown
   let grossSalesExVat = 0;
@@ -432,9 +423,9 @@ export function computeMonthlyPnlAndBreakEven(params: {
           : 'below';
 
   // 5. Today's Daily Break-Even & Live Net Profit/Loss
-  const todayOrders = params.orders.filter((o) => getLocalDateKey(o.created_at) === todayIso);
-  const todayReturns = params.creditNotes.filter((r) => getLocalDateKey(r.created_at) === todayIso);
-  const todayExpenses = params.expenses.filter((e) => getLocalDateKey(e.expense_date) === todayIso);
+  const todayOrders = params.orders.filter((o) => localDayKey(o.created_at) === todayIso);
+  const todayReturns = params.creditNotes.filter((r) => localDayKey(r.created_at) === todayIso);
+  const todayExpenses = params.expenses.filter((e) => localDayKey(e.expense_date) === todayIso);
 
   const todaySalesOrders = todayOrders.reduce(
     (s, o) => s + Math.max(0, roundMoney((Number(o.total) || 0) - (Number(o.vat_amount) || 0), dec)),
@@ -462,7 +453,7 @@ export function computeMonthlyPnlAndBreakEven(params: {
   );
   const todayWasteCost = roundMoney(
     allWasteLogs
-      .filter((w) => getLocalDateKey(w.waste_date) === todayIso)
+      .filter((w) => localDayKey(w.waste_date) === todayIso)
       .reduce((s, w) => s + Math.max(0, Number(w.total_cost) || 0), 0),
     dec
   );
@@ -686,7 +677,7 @@ export function computeCashFlowSummary(params: {
   let salesCashAndCardIn = 0;
   let todayCashIn = 0;
   for (const o of params.orders) {
-    const d = getLocalDateKey(o.created_at);
+    const d = localDayKey(o.created_at);
     const paid = orderPaidNow(o);
     if (d.slice(0, 7) === monthKey) {
       salesCashAndCardIn = roundMoney(salesCashAndCardIn + paid, dec);
@@ -698,7 +689,7 @@ export function computeCashFlowSummary(params: {
 
   let creditCollectionsIn = 0;
   for (const cp of params.customerPayments) {
-    const d = getLocalDateKey(cp.payment_date || cp.created_at);
+    const d = localDayKey(cp.payment_date || cp.created_at);
     const amt = Math.max(0, Number(cp.amount) || 0);
     if (d.slice(0, 7) === monthKey) {
       creditCollectionsIn = roundMoney(creditCollectionsIn + amt, dec);
@@ -714,7 +705,7 @@ export function computeCashFlowSummary(params: {
     const payments = Array.isArray(p.payments) ? p.payments : [];
     if (payments.length > 0) {
       for (const pay of payments) {
-        const d = getLocalDateKey(pay.date || p.purchase_date);
+        const d = localDayKey(pay.date || p.purchase_date);
         const amt = Math.max(0, Number(pay.amount) || 0);
         if (d.slice(0, 7) === monthKey) {
           purchasesPaidOut = roundMoney(purchasesPaidOut + amt, dec);
@@ -724,7 +715,7 @@ export function computeCashFlowSummary(params: {
         }
       }
     } else if ((Number(p.paid_amount) || 0) > 0) {
-      const d = getLocalDateKey(p.purchase_date);
+      const d = localDayKey(p.purchase_date);
       const amt = Math.max(0, Number(p.paid_amount) || 0);
       if (d.slice(0, 7) === monthKey) {
         purchasesPaidOut = roundMoney(purchasesPaidOut + amt, dec);
@@ -737,7 +728,7 @@ export function computeCashFlowSummary(params: {
 
   let expensesPaidOut = 0;
   for (const e of params.expenses) {
-    const d = getLocalDateKey(e.expense_date);
+    const d = localDayKey(e.expense_date);
     const amt = Math.max(0, Number(e.amount) || 0);
     if (d.slice(0, 7) === monthKey) {
       expensesPaidOut = roundMoney(expensesPaidOut + amt, dec);
@@ -749,7 +740,7 @@ export function computeCashFlowSummary(params: {
 
   let refundsPaidOut = 0;
   for (const r of params.creditNotes) {
-    const d = getLocalDateKey(r.created_at);
+    const d = localDayKey(r.created_at);
     const amt = Math.max(0, Number(r.total) || 0);
     if (d.slice(0, 7) === monthKey) {
       refundsPaidOut = roundMoney(refundsPaidOut + amt, dec);
@@ -846,10 +837,10 @@ export function computeProductProfitabilityReport(params: {
   >();
 
   const monthOrders = params.orders.filter(
-    (o) => getLocalDateKey(o.created_at).slice(0, 7) === params.monthKey
+    (o) => localDayKey(o.created_at).slice(0, 7) === params.monthKey
   );
   const monthReturns = params.creditNotes.filter(
-    (r) => getLocalDateKey(r.created_at).slice(0, 7) === params.monthKey
+    (r) => localDayKey(r.created_at).slice(0, 7) === params.monthKey
   );
 
   for (const o of monthOrders) {

@@ -23,6 +23,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useWords } from '../../stores/viewLevel';
 import { StaffPinModal } from '../auth/StaffPinModal';
 import { SupervisorPinModal } from '../auth/SupervisorPinModal';
 import { AttendancePanel } from './AttendancePanel';
@@ -65,6 +66,7 @@ export function ShiftsPage() {
   const payrollEntries = useFinanceStore((s) => s.payrollEntries);
   const loadFinance = useFinanceStore((s) => s.loadFinance);
 
+  const w = useWords();
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -349,7 +351,7 @@ export function ShiftsPage() {
             🔐 الورديات وصندوق الكاشير والصلاحيات والمرتجعات
           </h1>
           <p className="text-xs text-gray-500">
-            إدارة فتح وإغلاق الورديات (Z-Report)، مطابقة العجز والزيادة النقدية، صلاحيات الموظفين، وإصدار إشعارات الدائن الضريبية
+            {w('shiftsHint')}
           </p>
         </div>
 
@@ -371,7 +373,7 @@ export function ShiftsPage() {
                 className="btn btn-danger btn-md"
               >
                 <span>🔒</span>
-                <span>إغلاق الوردية (Z)</span>
+                <span>{w('closeShift')}</span>
               </button>
             )
           ) : (
@@ -413,8 +415,8 @@ export function ShiftsPage() {
           className={`segmented-item ${tab === 'returns' ? 'is-active' : ''}`}
         >
           {hasShiftsReturnsFeature
-            ? `↩️ المرتجعات وإشعارات الدائن (${creditNotes.length})`
-            : '🔒 المرتجعات وإشعارات الدائن'}
+            ? `↩️ ${w('returnsTab')} (${creditNotes.length})`
+            : `🔒 ${w('returnsTab')}`}
         </button>
         {canManageStaff && (
           <button
@@ -489,7 +491,7 @@ export function ShiftsPage() {
                       onClick={() => setZReportShift(activeOpenShift)}
                       className="btn btn-secondary btn-sm"
                     >
-                      📊 معاينة Z-Report
+                      📊 معاينة {w('shiftReport')}
                     </button>
                     {canManageShift && (
                       <button
@@ -514,7 +516,7 @@ export function ShiftsPage() {
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
                   <div className="bg-stoneBg rounded-xl p-3 border border-gray-200">
-                    <span className="text-gray-600 font-bold">العهدة الافتتاحية</span>
+                    <span className="text-gray-600 font-bold">{w('openingCash')}</span>
                     <p className="text-sm font-extrabold text-gray-900 mt-1">
                       {fmt(openMetrics.opening_cash)}
                     </p>
@@ -630,7 +632,7 @@ export function ShiftsPage() {
                   🔴 لا توجد وردية مفتوحة في فرع {activeBranch.name} حالياً
                 </p>
                 <p className="text-xs text-gray-500">
-                  افتح وردية وحدد العهدة الافتتاحية لتبدأ باستقبال المبيعات ومتابعة الصندوق.
+                  {w('shiftsStart')}
                 </p>
                 {canManageShift ? (
                   <button
@@ -657,7 +659,7 @@ export function ShiftsPage() {
                   📜 سجل الورديات وتقارير إغلاق الصندوق
                 </h3>
                 <p className="text-xs text-gray-500">
-                  يُحفظ سجل كل وردية مع العهدة الافتتاحية، المبيعات النقدية والشبكة، المرتجعات، والعجز أو الزيادة
+                  يُحفظ سجل كل وردية مع {w('openingCash')}، المبيعات النقدية والشبكة، المرتجعات، والعجز أو الزيادة
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -680,7 +682,7 @@ export function ShiftsPage() {
                   <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
                     <th className="py-3 px-4">رقم الوردية</th>
                     <th className="py-3 px-3">الكاشير / الفتح والإغلاق</th>
-                    <th className="py-3 px-3">العهدة الافتتاحية</th>
+                    <th className="py-3 px-3">{w('openingCash')}</th>
                     <th className="py-3 px-3">مبيعات كاش / مدى</th>
                     <th className="py-3 px-3">المتوقع بالصندوق</th>
                     <th className="py-3 px-3">الجرد الفعلي</th>
@@ -785,7 +787,7 @@ export function ShiftsPage() {
             <div className="bg-white rounded-2xl p-4 border border-gray-200">
               <span className="text-xs font-bold text-gray-500">إجمالي المرتجعات (شامل الضريبة)</span>
               <p className="text-xl font-extrabold text-rose-600 mt-1">{fmt(totalReturnsAmt)}</p>
-              <p className="text-[11px] text-gray-600 mt-0.5">{creditNotes.length} إشعار دائن صادر</p>
+              <p className="text-[11px] text-gray-600 mt-0.5">عددها {creditNotes.length}</p>
             </div>
             <div className="bg-white rounded-2xl p-4 border border-gray-200">
               <span className="text-xs font-bold text-gray-500">ضريبة المرتجعات المستردة</span>
@@ -832,10 +834,10 @@ export function ShiftsPage() {
             <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-extrabold text-base text-gray-900">
-                  🧾 سجل المرتجعات وإشعارات الدائن الضريبية (Credit Notes)
+                  🧾 {w('returnsLog')}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  كل إشعار دائن يرتبط بالفاتورة الأصلية ويُعدّل المبيعات والضريبة وصندوق الوردية آلياً
+                  {w('returnsLogHint')}
                 </p>
               </div>
               <button
@@ -851,21 +853,21 @@ export function ShiftsPage() {
               <table className="w-full text-right border-collapse">
                 <thead>
                   <tr className="bg-stoneBg text-gray-600 text-xs font-extrabold border-b border-gray-200">
-                    <th className="py-3 px-4">رقم الإشعار</th>
+                    <th className="py-3 px-4">{w('returnNumber')}</th>
                     <th className="py-3 px-3">الفاتورة الأصلية</th>
                     <th className="py-3 px-3">التاريخ والموظف</th>
                     <th className="py-3 px-3">السبب</th>
                     <th className="py-3 px-3">الاسترداد</th>
                     <th className="py-3 px-3">ضريبة مستردة</th>
                     <th className="py-3 px-3">إجمالي المرتجع</th>
-                    <th className="py-3 px-4 text-center">إشعار الدائن</th>
+                    <th className="py-3 px-4 text-center">{w('returnPaper')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs sm:text-sm">
                   {pagedCreditNotes.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-gray-600 font-bold">
-                        لا توجد مرتجعات أو إشعارات دائن حتى الآن
+                        {w('returnsEmpty')}
                       </td>
                     </tr>
                   ) : (
@@ -1094,7 +1096,7 @@ export function ShiftsPage() {
                 `إصدار إشعار دائن ${res.creditNote.credit_note_number} للفاتورة ${order.invoice_number}`,
                 activeTenant.id
               );
-              showToast(`↩️ تم إصدار إشعار الدائن ${res.creditNote.credit_note_number}`, 'forest');
+              showToast(`↩️ ${w('returnDone')} ${res.creditNote.credit_note_number}`, 'forest');
               setPreviewCreditNote(res.creditNote);
               return true;
             }

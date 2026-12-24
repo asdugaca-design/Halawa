@@ -82,7 +82,7 @@ export function computeCustomerBalanceSummary(params: {
   const openingBalance = roundMoney(Math.max(0, Number(customer.opening_balance) || 0), dec);
 
   const creditOrders = params.orders
-    .filter((o) => doesOrderBelongToCustomer(o, customer) && getOrderCreditPortion(o, dec) > 0)
+    .filter((o) => getOrderCreditPortion(o, dec) > 0 && doesOrderBelongToCustomer(o, customer))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const creditOrderIds = new Set(creditOrders.map((o) => o.id));

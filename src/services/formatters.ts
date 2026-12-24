@@ -49,6 +49,21 @@ export function toLocalDateIso(dateOrIso?: Date | string | number | null): strin
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const dayKeyCache = new Map<string, string>();
+
+/** Local calendar day of a stored date. Reports ask for the same invoices many times, so answers are kept. */
+export function localDayKey(value: string | null | undefined): string {
+  const s = String(value || '').trim();
+  if (!s || /^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const known = dayKeyCache.get(s);
+  if (known !== undefined) return known;
+  const d = new Date(s);
+  const key = Number.isNaN(d.getTime()) ? s.slice(0, 10) : toLocalDateIso(d);
+  if (dayKeyCache.size >= 50_000) dayKeyCache.clear();
+  dayKeyCache.set(s, key);
+  return key;
+}
+
 export function normalizePhoneKey(phone: string): string {
   const translated = String(phone || '').replace(/[٠-٩۰-۹]/g, (ch) => {
     const code = ch.charCodeAt(0);

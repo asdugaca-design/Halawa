@@ -93,7 +93,15 @@ export function getAppPrefs(tenant: PrefsTenant): AppPrefs {
   return {
     pos_view: raw?.pos_view === 'simple' ? 'simple' : 'pro',
     off: Array.isArray(raw?.off) ? raw.off : [],
+    ...(raw?.staff_view ? { staff_view: raw.staff_view } : {}),
   };
+}
+
+/** The owner's choice for this person, or the shop's choice when none was made */
+export function getStaffView(tenant: PrefsTenant, staffId: string): PosView {
+  const prefs = getAppPrefs(tenant);
+  const own = prefs.staff_view?.[staffId];
+  return own === 'simple' || own === 'pro' ? own : prefs.pos_view;
 }
 
 export function isFeatureOn(tenant: PrefsTenant, key: FeatureSwitchKey): boolean {
@@ -119,20 +127,20 @@ export function getSectionSwitches(section: AppSectionKey): readonly FeatureSwit
 
 const POS_VIEW_KEY = 'halawa_pos_view';
 
-/** One device may differ from the shop's choice, until the owner changes that choice */
-export function readDevicePosView(tenantId: string, shopView: PosView): PosView {
+/** A person may switch on this device, until the owner changes the choice made for them */
+export function readDevicePosView(tenantId: string, staffId: string, ownerView: PosView): PosView {
   try {
-    const [tid, base, view] = (localStorage.getItem(POS_VIEW_KEY) || '').split('|');
-    if (tid === tenantId && base === shopView && (view === 'simple' || view === 'pro')) return view;
+    const [base, view] = (localStorage.getItem(`${POS_VIEW_KEY}:${tenantId}:${staffId}`) || '').split('|');
+    if (base === ownerView && (view === 'simple' || view === 'pro')) return view;
   } catch {
-    // Restricted storage: use the shop's choice
+    // Restricted storage: use the owner's choice
   }
-  return shopView;
+  return ownerView;
 }
 
-export function saveDevicePosView(tenantId: string, shopView: PosView, view: PosView): void {
+export function saveDevicePosView(tenantId: string, staffId: string, ownerView: PosView, view: PosView): void {
   try {
-    localStorage.setItem(POS_VIEW_KEY, `${tenantId}|${shopView}|${view}`);
+    localStorage.setItem(`${POS_VIEW_KEY}:${tenantId}:${staffId}`, `${ownerView}|${view}`);
   } catch {
     // The choice lasts until the page is closed
   }

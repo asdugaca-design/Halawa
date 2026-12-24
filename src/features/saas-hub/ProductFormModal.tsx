@@ -25,6 +25,7 @@ import { isFeatureOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useViewLevel } from '../../stores/viewLevel';
 
 interface ProductFormModalProps {
   open: boolean;
@@ -86,9 +87,13 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
   const [targetMarginPct, setTargetMarginPct] = useState<number>(60);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { simple } = useViewLevel();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const full = !simple || moreOpen || boxMode;
 
   useEffect(() => {
     if (!open) return;
+    setMoreOpen(false);
     const branchMaterialIds = new Set(rawMaterials.map((m) => m.id));
     if (product) {
       setNameAr(product.name_ar);
@@ -154,9 +159,9 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       setCategoryId(categories[0]?.id || '');
       setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🧁' : '🍰');
       setBarcode('');
-      setPrice('25');
+      setPrice(simple ? '' : '25');
       setWholesalePrice('');
-      setCost('10');
+      setCost(simple ? '' : '10');
       setCalories('');
       setDescription('');
       setImageUrl('');
@@ -392,7 +397,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               )}
             </div>
             <label className="text-[10px] font-extrabold text-forest cursor-pointer underline">
-              {uploading ? '...' : 'صورة WebP'}
+              {uploading ? '...' : simple ? 'أضف صورة' : 'صورة WebP'}
               <input name="product_form_modal_file_1"
                 type="file"
                 accept="image/*"
@@ -403,9 +408,9 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             </label>
           </div>
 
-          <div className="col-span-9 sm:col-span-10 grid grid-cols-2 gap-2">
+          <div className={`col-span-9 sm:col-span-10 grid gap-2 ${full ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <div>
-              <label htmlFor="prod-name-ar-inp" className="font-bold text-gray-700 block mb-1">اسم الصنف (عربي) *</label>
+              <label htmlFor="prod-name-ar-inp" className="font-bold text-gray-700 block mb-1">{full ? 'اسم الصنف (عربي) *' : 'اسم الصنف *'}</label>
               <input
                 id="prod-name-ar-inp"
                 type="text"
@@ -415,6 +420,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-bold"
               />
             </div>
+            {full && (
             <div>
               <label htmlFor="prod-name-en-inp" className="font-bold text-gray-700 block mb-1">الاسم (English)</label>
               <input
@@ -426,11 +432,12 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-semibold"
               />
             </div>
+            )}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div className="col-span-2 sm:col-span-1">
+        <div className={`grid grid-cols-2 gap-2 ${full ? 'sm:grid-cols-4' : ''}`}>
+          <div className={full ? 'col-span-2 sm:col-span-1' : ''}>
             <label htmlFor="prod-cat-sel" className="font-bold text-gray-700 block mb-1">القسم *</label>
             <select
               id="prod-cat-sel"
@@ -446,7 +453,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             </select>
           </div>
           <div>
-            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">السعر (قطاعي) *</label>
+            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">{full ? 'السعر (قطاعي) *' : 'سعر البيع *'}</label>
             <input
               id="prod-price-inp"
               type="number"
@@ -459,6 +466,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
             />
           </div>
+          {full && (
+          <>
           <div>
             <label htmlFor="prod-wholesale-inp" className="font-bold text-gray-700 block mb-1">سعر الجملة (محلات)</label>
             <input
@@ -511,8 +520,32 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               />
             </div>
           </div>
+          </>
+          )}
         </div>
 
+        {simple && !boxMode && (
+          <div className="space-y-1">
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+              className="btn btn-soft btn-md w-full"
+            >
+              {moreOpen ? 'إخفاء التفاصيل' : 'تفاصيل أكثر'}
+            </button>
+            {!moreOpen && (
+              <p className="text-xs text-gray-600">
+                {numericCost > 0
+                  ? 'التكلفة والباركود والإضافات داخل «تفاصيل أكثر».'
+                  : 'لو تعرف تكلفة الصنف عليك، اكتبها داخل «تفاصيل أكثر» ليكون حساب ربحك صحيحًا.'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {full && (
+        <>
         {/* Live Unit Profit & Margin Preview + Margin Pricing Calculator */}
         <div className="rounded-xl px-3 py-2.5 bg-stoneBg border border-gray-200 space-y-2 text-[11px]">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1122,9 +1155,12 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           </div>
         )}
 
+        </>
+        )}
+
         <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
           <button type="submit" disabled={saving || uploading} className="btn btn-primary btn-md flex-1">
-            {saving ? '⏳ جاري الحفظ...' : '💾 حفظ الصنف والوصفة'}
+            {saving ? '⏳ جاري الحفظ...' : full ? '💾 حفظ الصنف والوصفة' : '💾 حفظ الصنف'}
           </button>
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md min-w-[88px]">
             إلغاء

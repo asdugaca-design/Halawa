@@ -6,6 +6,7 @@ import { formatDateTime, shareZReportWhatsApp, triggerElementPrint } from '../..
 import { computeShiftMetrics, formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useWords } from '../../stores/viewLevel';
 
 interface ZReportModalProps {
   open: boolean;
@@ -26,6 +27,7 @@ export function ZReportModal({
   customerPayments = [],
   tenant,
 }: ZReportModalProps) {
+  const w = useWords();
   const [printingEscPos, setPrintingEscPos] = useState(false);
 
   if (!shift) return null;
@@ -36,7 +38,7 @@ export function ZReportModal({
   const diff = shift.status === 'closed' && shift.variance !== null ? roundMoney(shift.variance, dec) : null;
 
   return (
-    <Modal open={open} onClose={onClose} title="📊 تقرير إغلاق الوردية (Z-Report)" maxWidthClass="max-w-sm">
+    <Modal open={open} onClose={onClose} title={`📊 ${w('shiftReport')}`} maxWidthClass="max-w-sm">
       <div className="space-y-3">
         <div
           id="printable-zreport-area"

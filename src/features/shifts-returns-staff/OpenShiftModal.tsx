@@ -3,6 +3,7 @@ import { Modal } from '../../components/ui';
 import type { CurrencyCode } from '../../contracts/constants';
 import { formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
 import { useUiStore } from '../../stores/uiStore';
+import { useViewLevel } from '../../stores/viewLevel';
 
 interface OpenShiftModalProps {
   open: boolean;
@@ -21,13 +22,14 @@ export function OpenShiftModal({
   currencySymbol,
   onSubmit,
 }: OpenShiftModalProps) {
-  const [openingCash, setOpeningCash] = useState('200');
+  const [openingCash, setOpeningCash] = useState('');
+  const { simple } = useViewLevel();
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) {
-      setOpeningCash('200');
+      setOpeningCash('');
       setNotes('');
     }
   }, [open]);
@@ -44,7 +46,7 @@ export function OpenShiftModal({
     ) {
       useUiStore
         .getState()
-        .showToast('⚠️ أدخل عهدة افتتاحية صحيحة (من 0 حتى 999,999,999)', 'amber');
+        .showToast('⚠️ عدّ الدرج واكتب المبلغ. لو فاضي اكتب 0', 'amber');
       return;
     }
     const dec = getCurrencyInfo(currencyCode).decimals;
@@ -68,7 +70,7 @@ export function OpenShiftModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="🟢 فتح وردية كاشير جديدة" maxWidthClass="max-w-md">
+    <Modal open={open} onClose={onClose} title={simple ? '🟢 ابدأ الوردية' : '🟢 فتح وردية كاشير جديدة'} maxWidthClass="max-w-md">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="bg-stoneBg rounded-2xl p-3.5 border border-gray-200 text-xs space-y-1">
           <p className="text-gray-600">الموظف المسؤول عن الوردية:</p>
@@ -77,7 +79,7 @@ export function OpenShiftModal({
 
         <div>
           <label htmlFor="open-shift-cash-input" className="block text-xs font-bold text-gray-700 mb-1">
-            العهدة النقدية الافتتاحية في الدرج ({currencySymbol}) *
+            {simple ? 'عدّ الفلوس التي في الدرج الآن. كم طلعت؟' : 'العهدة النقدية الافتتاحية في الدرج'} ({currencySymbol}) *
           </label>
           <input
             id="open-shift-cash-input"
@@ -91,18 +93,32 @@ export function OpenShiftModal({
             onChange={(e) => setOpeningCash(e.target.value)}
             className="w-full h-11 px-4 bg-stoneBg border border-gray-200 rounded-xl text-base font-extrabold text-forest focus:outline-none focus:border-forest focus:bg-white"
           />
-          <p className="text-[11px] text-gray-500 mt-1">
-            معاينة العهدة:{' '}
-            <strong>
-              {formatMoney(
-                Number.isFinite(Number(openingCash)) ? Math.max(0, Number(openingCash)) : 0,
-                currencyCode,
-                currencySymbol
-              )}
-            </strong>
-          </p>
+          {simple ? (
+            <button
+              type="button"
+              aria-pressed={openingCash === '0'}
+              onClick={() => setOpeningCash('0')}
+              className="btn btn-soft btn-md w-full mt-2"
+            >
+              الدرج فاضي
+            </button>
+          ) : (
+            openingCash.trim() !== '' && (
+              <p className="text-[11px] text-gray-500 mt-1">
+                معاينة العهدة:{' '}
+                <strong>
+                  {formatMoney(
+                    Number.isFinite(Number(openingCash)) ? Math.max(0, Number(openingCash)) : 0,
+                    currencyCode,
+                    currencySymbol
+                  )}
+                </strong>
+              </p>
+            )
+          )}
         </div>
 
+        {!simple && (
         <div>
           <label htmlFor="open-shift-notes-input" className="block text-xs font-bold text-gray-700 mb-1">
             ملاحظات الفتح (اختياري)
@@ -116,10 +132,11 @@ export function OpenShiftModal({
             className="w-full h-10 px-3.5 bg-stoneBg border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-forest focus:bg-white"
           />
         </div>
+        )}
 
         <div className="flex items-center gap-2.5 pt-1">
           <button type="submit" disabled={submitting} className="btn btn-primary btn-md flex-1">
-            فتح الوردية الآن
+            {simple ? 'ابدأ البيع' : 'فتح الوردية الآن'}
           </button>
           <button type="button" onClick={onClose} className="btn btn-ghost btn-md min-w-[90px]">
             إلغاء

@@ -3,6 +3,7 @@ import { Modal } from '../../components/ui';
 import type { CurrencyCode } from '../../contracts/constants';
 import { getCurrencyInfo, roundMoney } from '../../services/mathEngine';
 import { useUiStore } from '../../stores/uiStore';
+import { useWords } from '../../stores/viewLevel';
 import { SupervisorPinModal } from '../auth/SupervisorPinModal';
 
 interface CashMovementModalProps {
@@ -27,6 +28,7 @@ export function CashMovementModal({
   requireSupervisorOnCashOut,
   onSubmit,
 }: CashMovementModalProps) {
+  const w = useWords();
   const [type, setType] = useState<'in' | 'out'>('in');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -113,7 +115,7 @@ export function CashMovementModal({
       <Modal
         open={open}
         onClose={onClose}
-        title="💵 تسجيل حركة صندوق الكاشير (إيداع / سحب)"
+        title={`💵 ${w('cashMoveTitle')}`}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -127,8 +129,8 @@ export function CashMovementModal({
               onChange={(e) => setType(e.target.value as 'in' | 'out')}
               className="w-full h-10 px-3.5 bg-stoneBg border border-gray-200 rounded-xl text-xs font-extrabold focus:outline-none focus:border-forest"
             >
-              <option value="in">➕ إيداع نقدي داخل الدرج (تغذية فكة / عهدة)</option>
-              <option value="out">➖ سحب نقدي من الدرج (توريد للخزنة / نثريات)</option>
+              <option value="in">➕ {w('cashIn')}</option>
+              <option value="out">➖ {w('cashOut')}</option>
             </select>
           </div>
 

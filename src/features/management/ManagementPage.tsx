@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
+import type { Tenant } from '../../contracts/types';
 import {
   canManageStaffAccounts,
   canStaffAccessSection,
@@ -20,6 +21,7 @@ import {
   exportCsvFile,
   formatDateTime,
   openExternalLinkSafely,
+  localDayKey,
   toLocalDateIso,
   triggerElementPrint,
 } from '../../services/formatters';
@@ -57,15 +59,6 @@ type PeriodKey = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
 type SubTab = 'accounting' | 'breakdown' | 'pnl' | 'insights' | 'catalog';
 type SortKey = 'qty_desc' | 'profit_desc' | 'rev_desc' | 'margin_asc' | 'qty_asc';
 
-function getDateOnly(iso: string): string {
-  const s = String(iso || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (!s) return '';
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
-  return toLocalDateIso(d);
-}
-
 function formatHour12Ar(hour24: number): string {
   const h = ((hour24 % 24) + 24) % 24;
   const suffix = h < 12 ? 'ص' : 'م';
@@ -73,7 +66,80 @@ function formatHour12Ar(hour24: number): string {
   return `${h12}:00 ${suffix}`;
 }
 
+/** Only the open view is mounted, so its hidden twin never slows the device down */
 export function ManagementPage() {
+  const activeTenant = useAuthStore((s) => s.activeTenant);
+  const activeStaff = useAuthStore((s) => s.activeStaff);
+  const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const [view, setView] = useState<'money' | 'reports'>('money');
+  if (!activeTenant) return null;
+  if (!isSuperAdmin && activeStaff?.role !== 'owner') return <DetailedReports viewSwitch={null} />;
+
+  const viewSwitch = (
+    <div className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
+      {(
+        [
+          ['money', 'أموالي وقراراتي'],
+          ['reports', 'التقارير التفصيلية'],
+        ] as const
+      ).map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => setView(k)}
+          className={`segmented-item flex-1 sm:flex-none ${view === k ? 'is-active' : ''}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  return view === 'money' ? (
+    <OwnerMoneyView tenant={activeTenant} viewSwitch={viewSwitch} />
+  ) : (
+    <DetailedReports viewSwitch={viewSwitch} />
+  );
+}
+
+function OwnerMoneyView({ tenant, viewSwitch }: { tenant: Tenant; viewSwitch: ReactNode }) {
+  const branchId = useAuthStore((s) => s.activeBranch?.id ?? null);
+  const { products, rawMaterials, loadCatalog, loading: catalogBusy } = useCatalogStore();
+  const { orders, creditNotes, shifts, loadOps, loading: opsBusy } = useOpsStore();
+  const { customerPayments, purchases, expenses, wasteLogs, loadFinance, loading: financeBusy } = useFinanceStore();
+  const [editingProdId, setEditingProdId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingProdId(null);
+    void loadCatalog(tenant.id, branchId);
+    void loadOps(tenant.id, branchId);
+    void loadFinance(tenant.id, branchId);
+  }, [tenant.id, branchId, loadCatalog, loadOps, loadFinance]);
+
+  // A new object whenever money-related records change, telling the owner view to reload
+  const moneyRefresh = useMemo(
+    () => ({ orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products }),
+    [orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products]
+  );
+
+  return (
+    <div className="space-y-5">
+      {viewSwitch}
+      <OwnerMoneyPanel
+        tenant={tenant}
+        refreshToken={moneyRefresh}
+        busy={catalogBusy || opsBusy || financeBusy}
+        onEditProduct={setEditingProdId}
+      />
+      <ProductFormModal
+        open={Boolean(editingProdId)}
+        onClose={() => setEditingProdId(null)}
+        product={editingProdId ? products.find((p) => p.id === editingProdId) || null : null}
+      />
+    </div>
+  );
+}
+
+function DetailedReports({ viewSwitch }: { viewSwitch: ReactNode }) {
   const navigate = useNavigate();
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeBranch = useAuthStore((s) => s.activeBranch);
@@ -117,8 +183,6 @@ export function ManagementPage() {
   const todayIso = toLocalDateIso();
   const yesterdayIso = toLocalDateIso(new Date(Date.now() - 86400000));
 
-  const canSeeOwnerMoney = isSuperAdmin || activeStaff?.role === 'owner';
-  const [view, setView] = useState<'money' | 'reports'>('money');
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState(`${todayIso.slice(0, 8)}01`);
   const [customTo, setCustomTo] = useState(todayIso);
@@ -205,7 +269,7 @@ export function ManagementPage() {
   const isDateInPeriod = useMemo(() => {
     return (dateOrIso: string): boolean => {
       if (period === 'all') return true;
-      const dStr = getDateOnly(dateOrIso);
+      const dStr = localDayKey(dateOrIso);
       if (!dStr) return false;
       if (period === 'today') return dStr === todayIso;
       if (period === 'yesterday') return dStr === yesterdayIso;
@@ -413,8 +477,8 @@ export function ManagementPage() {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(Date.now() - i * 86400000);
       const iso = toLocalDateIso(d);
-      const dayOrders = orders.filter((o) => getDateOnly(o.created_at) === iso);
-      const dayReturns = creditNotes.filter((r) => getDateOnly(r.created_at) === iso);
+      const dayOrders = orders.filter((o) => localDayKey(o.created_at) === iso);
+      const dayReturns = creditNotes.filter((r) => localDayKey(r.created_at) === iso);
       const orderNetSales = dayOrders.reduce(
         (s, o) => s + Math.max(0, roundMoney((Number(o.total) || 0) - (Number(o.vat_amount) || 0), dec)),
         0
@@ -429,13 +493,13 @@ export function ManagementPage() {
       const dayCogs = Math.max(0, roundMoney(orderCogs - retCogs, dec));
       const dayExp = roundMoney(
         expenses
-          .filter((e) => getDateOnly(e.expense_date) === iso)
+          .filter((e) => localDayKey(e.expense_date) === iso)
           .reduce((s, e) => s + (Number(e.amount) || 0), 0),
         dec
       );
       const dayWaste = roundMoney(
         wasteLogs
-          .filter((w) => getDateOnly(w.waste_date) === iso)
+          .filter((w) => localDayKey(w.waste_date) === iso)
           .reduce((s, w) => s + (Number(w.total_cost) || 0), 0),
         dec
       );
@@ -750,54 +814,7 @@ export function ManagementPage() {
     [orders, creditNotes, customerPayments, purchases, expenses, isDateInPeriod, dec]
   );
 
-  // A new object whenever money-related records change, telling the owner view to reload
-  const moneyRefresh = useMemo(
-    () => ({ orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products }),
-    [orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products]
-  );
-
   if (!activeTenant) return null;
-
-  const viewSwitch = canSeeOwnerMoney ? (
-    <div className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
-      {(
-        [
-          ['money', 'أموالي وقراراتي'],
-          ['reports', 'التقارير التفصيلية'],
-        ] as const
-      ).map(([k, label]) => (
-        <button
-          key={k}
-          type="button"
-          onClick={() => setView(k)}
-          className={`segmented-item flex-1 sm:flex-none ${view === k ? 'is-active' : ''}`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  ) : null;
-
-  if (canSeeOwnerMoney && view === 'money') {
-    return (
-      <div className="space-y-5">
-        {viewSwitch}
-        <OwnerMoneyPanel
-          tenant={activeTenant}
-          refreshToken={moneyRefresh}
-          onEditProduct={setEditingProdId}
-        />
-        <ProductFormModal
-          open={Boolean(editingProdId) || createProdOpen}
-          onClose={() => {
-            setEditingProdId(null);
-            setCreateProdOpen(false);
-          }}
-          product={editingProdId ? products.find((p) => p.id === editingProdId) || null : null}
-        />
-      </div>
-    );
-  }
 
   const fmt = (v: number) =>
     formatMoney(v, activeTenant.currency_code, activeTenant.currency_symbol);
