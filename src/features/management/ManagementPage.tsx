@@ -28,6 +28,7 @@ import {
   formatAmountNumber,
   formatMoney,
   getCurrencyInfo,
+  refundCashByNote,
   roundMoney,
 } from '../../services/mathEngine';
 import {
@@ -650,9 +651,11 @@ export function ManagementPage() {
       }
     }
 
+    const handedBackByNote = refundCashByNote(orders, creditNotes, dec);
     for (const r of periodReturns) {
-      if (r.refund_method === 'cash') cashTotal = Math.max(0, roundMoney(cashTotal - r.total, dec));
-      else cardTotal = Math.max(0, roundMoney(cardTotal - r.total, dec));
+      const handedBack = handedBackByNote.get(r.id) ?? r.total;
+      if (r.refund_method === 'cash') cashTotal = Math.max(0, roundMoney(cashTotal - handedBack, dec));
+      else cardTotal = Math.max(0, roundMoney(cardTotal - handedBack, dec));
       const hr = new Date(r.created_at).getHours();
       if (hr >= 0 && hr < 24) {
         const slotIdx = hr >= 6 && hr < 12 ? 0 : hr >= 12 && hr < 16 ? 1 : hr >= 16 && hr < 20 ? 2 : hr >= 20 ? 3 : 4;

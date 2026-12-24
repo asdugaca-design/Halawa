@@ -108,6 +108,12 @@ export function ZReportModal({
               <span>مرتجعات شبكة:</span>
               <strong>- {fmt(metrics.card_refunds)}</strong>
             </div>
+            {(metrics.credit_refunds || 0) > 0 && (
+              <div className="flex justify-between text-rose-600">
+                <span>مرتجعات خُصمت من الآجل:</span>
+                <strong>- {fmt(metrics.credit_refunds || 0)}</strong>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>صافي الضريبة المحصّلة:</span>
               <strong>{fmt(metrics.total_vat_collected)}</strong>

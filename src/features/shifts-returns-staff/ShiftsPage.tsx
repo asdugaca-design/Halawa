@@ -290,7 +290,7 @@ export function ShiftsPage() {
           formatAmountNumber(m.card_sales, activeTenant.currency_code),
           formatAmountNumber(m.credit_sales || 0, activeTenant.currency_code),
           formatAmountNumber(m.credit_cash_collections || 0, activeTenant.currency_code),
-          formatAmountNumber(m.cash_refunds + m.card_refunds, activeTenant.currency_code),
+          formatAmountNumber(m.cash_refunds + m.card_refunds + (m.credit_refunds || 0), activeTenant.currency_code),
           formatAmountNumber(m.expected_cash, activeTenant.currency_code),
           s.actual_cash !== null ? formatAmountNumber(s.actual_cash, activeTenant.currency_code) : '--',
           s.variance !== null ? formatAmountNumber(s.variance, activeTenant.currency_code) : '--',
@@ -508,7 +508,7 @@ export function ShiftsPage() {
                   <div className="bg-rose-50/70 rounded-xl p-3 border border-rose-200">
                     <span className="text-rose-800 font-bold">مرتجعات الوردية</span>
                     <p className="text-sm font-extrabold text-rose-700 mt-1">
-                      {fmt(openMetrics.cash_refunds + openMetrics.card_refunds)}
+                      {fmt(openMetrics.cash_refunds + openMetrics.card_refunds + (openMetrics.credit_refunds || 0))}
                     </p>
                   </div>
                   <div className="bg-stoneBg rounded-xl p-3 border border-gray-200">

@@ -4,6 +4,7 @@ import type { DisplayLangMode } from '../../contracts/constants';
 import type { TableTab, Tenant } from '../../contracts/types';
 import { uiLabel } from '../../services/bilingual';
 import {
+  normalizeQty,
   computeOrderTotals,
   formatMoney,
   getCurrencyInfo,
@@ -112,8 +113,8 @@ export function SplitTableTabModal({
       remainingItems,
       splitTotals,
       remainingTotals,
-      splitCount: splitItems.reduce((s, i) => s + i.qty, 0),
-      remainingCount: remainingItems.reduce((s, i) => s + i.qty, 0),
+      splitCount: normalizeQty(splitItems.reduce((s, i) => s + i.qty, 0)),
+      remainingCount: normalizeQty(remainingItems.reduce((s, i) => s + i.qty, 0)),
     };
   }, [tab, splitQtyMap, tenant.vat_mode, tenant.vat_rate, dec]);
 
@@ -122,7 +123,7 @@ export function SplitTableTabModal({
   const canSplit = preview.splitItems.length > 0 && preview.remainingItems.length > 0;
 
   const updateSplitQty = (cartKey: string, maxQty: number, nextQty: number) => {
-    const clamped = Math.max(0, Math.min(maxQty, Math.floor(nextQty)));
+    const clamped = Math.min(maxQty, normalizeQty(nextQty));
     setSplitQtyMap((prev) => ({ ...prev, [cartKey]: clamped }));
   };
 

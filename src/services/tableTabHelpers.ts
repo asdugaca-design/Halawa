@@ -1,5 +1,5 @@
 import type { OrderItem } from '../contracts/types';
-import { roundMoney } from './mathEngine';
+import { normalizeQty, roundMoney } from './mathEngine';
 
 /**
  * Normalizes a table label cleanly (converts Arabic/Persian digits, trims whitespace,
@@ -22,21 +22,21 @@ export function normalizeTableNumber(raw: string | null | undefined): string {
 export function mergeItemsIntoTab(existing: OrderItem[], incoming: OrderItem[]): OrderItem[] {
   const map = new Map<string, OrderItem>();
   for (const item of existing) {
-    const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    const qty = normalizeQty(item.qty);
     if (qty <= 0) continue;
     const prev = map.get(item.cart_key);
     if (prev) {
-      prev.qty = Math.min(9999, prev.qty + qty);
+      prev.qty = Math.min(9999, normalizeQty(prev.qty + qty));
     } else {
       map.set(item.cart_key, { ...item, qty: Math.min(9999, qty) });
     }
   }
   for (const item of incoming) {
-    const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    const qty = normalizeQty(item.qty);
     if (qty <= 0) continue;
     const prev = map.get(item.cart_key);
     if (prev) {
-      prev.qty = Math.min(9999, prev.qty + qty);
+      prev.qty = Math.min(9999, normalizeQty(prev.qty + qty));
     } else {
       map.set(item.cart_key, { ...item, qty: Math.min(9999, qty) });
     }
@@ -56,9 +56,9 @@ export function computeUnsentDeltaItems(
   const sent = sentQuantities || {};
   const delta: OrderItem[] = [];
   for (const item of items) {
-    const totalQty = Math.max(0, Math.floor(Number(item.qty) || 0));
-    const alreadySent = Math.max(0, Math.floor(Number(sent[item.cart_key]) || 0));
-    const diff = totalQty - alreadySent;
+    const totalQty = normalizeQty(item.qty);
+    const alreadySent = normalizeQty(sent[item.cart_key]);
+    const diff = normalizeQty(totalQty - alreadySent);
     if (diff > 0) {
       delta.push({
         ...item,
@@ -76,9 +76,9 @@ export function computeUnsentDeltaItems(
 export function buildSentQuantitiesSnapshot(items: OrderItem[]): Record<string, number> {
   const next: Record<string, number> = {};
   for (const item of items) {
-    const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    const qty = normalizeQty(item.qty);
     if (qty > 0) {
-      next[item.cart_key] = (next[item.cart_key] || 0) + qty;
+      next[item.cart_key] = normalizeQty((next[item.cart_key] || 0) + qty);
     }
   }
   return next;
@@ -95,8 +95,8 @@ export function reconcileSentQuantities(
   const sent = sentQuantities || {};
   const out: Record<string, number> = {};
   for (const item of items) {
-    const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
-    const prevSent = Math.max(0, Math.floor(Number(sent[item.cart_key]) || 0));
+    const qty = normalizeQty(item.qty);
+    const prevSent = normalizeQty(sent[item.cart_key]);
     const clamped = Math.min(qty, prevSent);
     if (clamped > 0) {
       out[item.cart_key] = clamped;
@@ -114,12 +114,12 @@ export function mergeSentQuantities(
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(targetSent || {})) {
-    const q = Math.max(0, Math.floor(Number(v) || 0));
+    const q = normalizeQty(v);
     if (q > 0) out[k] = q;
   }
   for (const [k, v] of Object.entries(sourceSent || {})) {
-    const q = Math.max(0, Math.floor(Number(v) || 0));
-    if (q > 0) out[k] = (out[k] || 0) + q;
+    const q = normalizeQty(v);
+    if (q > 0) out[k] = normalizeQty((out[k] || 0) + q);
   }
   return out;
 }
@@ -157,16 +157,16 @@ export function splitTableTabItems(
   const remainingSentQuantities: Record<string, number> = {};
 
   for (const item of items) {
-    const totalQty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    const totalQty = normalizeQty(item.qty);
     if (totalQty <= 0) continue;
-    const requestedSplit = Math.max(0, Math.floor(Number(splitQtyMap[item.cart_key]) || 0));
+    const requestedSplit = normalizeQty(splitQtyMap[item.cart_key]);
     const takeQty = Math.min(totalQty, requestedSplit);
-    const stayQty = totalQty - takeQty;
-    const totalSent = Math.min(totalQty, Math.max(0, Math.floor(Number(sent[item.cart_key]) || 0)));
+    const stayQty = normalizeQty(totalQty - takeQty);
+    const totalSent = Math.min(totalQty, normalizeQty(sent[item.cart_key]));
 
     // Assign sent kitchen count proportionally so total splitSent + remainSent === totalSent
     const splitSent = Math.min(takeQty, totalSent);
-    const remainSent = Math.min(stayQty, Math.max(0, totalSent - splitSent));
+    const remainSent = Math.min(stayQty, normalizeQty(totalSent - splitSent));
 
     if (takeQty > 0) {
       splitItems.push({ ...item, qty: takeQty });

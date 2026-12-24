@@ -5,7 +5,7 @@ import {
   DEFAULT_SUPPORT_WHATSAPP,
   type DisplayLangMode,
 } from '../../contracts/constants';
-import type { CreditNote, KdsTicket, Order, OrderItem, Product, TableTab } from '../../contracts/types';
+import type { CreditNote, KdsTicket, Order, OrderItem, Product, QrPendingOrder, TableTab } from '../../contracts/types';
 import { db, writeWithOutbox } from '../../db/dexie';
 import {
   countCustomerCustomPrices,
@@ -33,6 +33,7 @@ import {
   formatMoney,
   getCurrencyInfo,
   getOrderReturnSummary,
+  normalizeQty,
   roundMoney,
 } from '../../services/mathEngine';
 import { useAuthStore } from '../../stores/authStore';
@@ -498,6 +499,11 @@ export function PosPage() {
     [shifts, activeBranch?.id]
   );
 
+  const qrOrderLabel = (qr: QrPendingOrder) =>
+    tablesDisabled || qr.table_number === 'سفري'
+      ? `🛍️ طلب${qr.pager_number ? ` #${qr.pager_number}` : ''}${qr.customer_name ? ` — ${qr.customer_name}` : ''}`
+      : `🍽️ طاولة ${qr.table_number || '1'}`;
+
   const duePreOrdersBadgeCount = useMemo(() => {
     const s = summarizePreOrders(preOrders, toLocalDateIso());
     return s.overdueCount + s.dueTodayCount + s.dueTomorrowCount;
@@ -936,6 +942,7 @@ export function PosPage() {
         discountInput,
       });
       clearCart(true);
+      setCouponInput('');
       setAuthorizedDiscount(null);
       showToast('⏸️ تم تعليق الطلب بنجاح — اضغط معلق للاسترجاع', 'amber');
     } catch (err) {
@@ -1105,7 +1112,7 @@ export function PosPage() {
     activeBranchId: activeBranch?.id || '',
   };
 
-  // Global Keyboard Shortcuts on POS screen (blocked while PIN-locked, inside modal dialogs, or editing inputs)
+  // Global Keyboard Shortcuts on POS screen (blocked while PIN-locked or inside modal dialogs; only typed characters are blocked in inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -1129,7 +1136,7 @@ export function PosPage() {
       if (e.key === 'F2' || (e.key === '/' && !inInput)) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'F4' && !inInput) {
+      } else if (e.key === 'F4') {
         e.preventDefault();
         const {
           lastReceiptOrder: lastOrd,
@@ -1151,7 +1158,7 @@ export function PosPage() {
           ) || null;
         const latest = scopedLast || scopedFirstOrder;
         if (latest) setReceiptModalOrder(latest);
-      } else if (e.key === 'F6' && !inInput) {
+      } else if (e.key === 'F6') {
         e.preventDefault();
         if (
           shortcutHandlersRef.current.orderType === 'dine_in' &&
@@ -1159,10 +1166,10 @@ export function PosPage() {
         ) {
           void shortcutHandlersRef.current.handleSendToTableTab();
         }
-      } else if (e.key === 'F8' && !inInput) {
+      } else if (e.key === 'F8') {
         e.preventDefault();
         void shortcutHandlersRef.current.handleHoldCurrent();
-      } else if ((e.key === 'F9' || (e.ctrlKey && e.key === 'Enter')) && !inInput) {
+      } else if (e.key === 'F9' || (e.ctrlKey && e.key === 'Enter' && !inInput)) {
         e.preventDefault();
         void shortcutHandlersRef.current.handleCheckout();
       } else if (e.key === '?' && !inInput) {
@@ -1578,7 +1585,7 @@ export function PosPage() {
                 className="bg-white rounded-xl px-3 py-2 border border-amber-200 flex items-center gap-1.5 text-xs flex-wrap"
               >
                 <span className="font-extrabold text-gray-900 ml-1">
-                  🍽️ طاولة {qr.table_number || '1'} ({fmt(qr.total)})
+                  {qrOrderLabel(qr)} ({fmt(qr.total)})
                 </span>
                 <button
                   type="button"
@@ -1704,7 +1711,7 @@ export function PosPage() {
                     const doLoad = () => {
                       loadQrPendingOrder(qr);
                       setAuthorizedDiscount(null);
-                      showToast(`📱 تم تحميل طلب طاولة ${qr.table_number} للسلة`, 'forest');
+                      showToast(`📱 تم تحميل ${qrOrderLabel(qr)} للسلة`, 'forest');
                     };
                     if (cart.length > 0) {
                       openConfirm({
@@ -1721,7 +1728,7 @@ export function PosPage() {
                 >
                   🛒 للسلة
                 </button>
-                {qr.table_number && qr.table_number !== 'سفري' && (
+                {!tablesDisabled && qr.table_number && qr.table_number !== 'سفري' && (
                   <button
                     type="button"
                     disabled={isSubmittingSale || isSendingToKitchen || !canSell}
@@ -2398,10 +2405,10 @@ export function PosPage() {
                 const lineTotal = roundMoney(item.unit_price * item.qty, dec);
                 const prodObj = products.find((p) => p.id === item.product_id);
                 const sentQtyForItem = activeTableTab
-                  ? Math.max(0, Math.floor(Number(activeTableTabSentQty[item.cart_key]) || 0))
+                  ? normalizeQty(activeTableTabSentQty[item.cart_key])
                   : 0;
                 const unsentQtyForItem = activeTableTab
-                  ? Math.max(0, item.qty - sentQtyForItem)
+                  ? normalizeQty(item.qty - sentQtyForItem)
                   : 0;
                 return (
                   <div
@@ -3425,7 +3432,11 @@ export function PosPage() {
         }}
       />
 
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        tablesDisabled={tablesDisabled}
+      />
 
       <HeldOrdersModal
         open={heldModalOpen}

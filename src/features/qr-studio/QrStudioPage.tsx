@@ -30,6 +30,7 @@ import {
   resetTenantDemoDataset,
   restoreTenantBackupBundle,
 } from '../../services/tenantBackup';
+import { isTablesDisabledForTenant } from '../../services/sweetsMode';
 import { isProductionCloudSaasMode, useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -83,7 +84,9 @@ export function QrStudioPage() {
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
 
-  const [selectedTable, setSelectedTable] = useState('1');
+  const noTables = isTablesDisabledForTenant(activeTenant);
+  const [pickedTable, setSelectedTable] = useState('1');
+  const selectedTable = noTables ? 'سفري' : pickedTable;
   const [qrTab, setQrTab] = useState<'card' | 'pattern' | 'text'>('card');
   const [qrConfig, setQrConfig] = useState<QRDesignConfig>(getDefaultQRDesign());
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -373,7 +376,7 @@ export function QrStudioPage() {
       setSelectedTable((curr) => (curr !== 'سفري' && Number(curr) > nextTableCount ? '1' : curr));
       await reloadPlanMatrixAndTenants();
       await refreshStats();
-      showToast('✅ تم حفظ إعدادات المتجر والضريبة والطاولات بنجاح', 'forest');
+      showToast('✅ تم حفظ إعدادات المتجر والضريبة بنجاح', 'forest');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر حفظ إعدادات المتجر', 'rose');
     } finally {
@@ -385,21 +388,24 @@ export function QrStudioPage() {
     try {
       const label =
         selectedTable === 'سفري' ? 'طلبات خارجية / سفري' : `طاولة رقم ${selectedTable}`;
+      const cardCfg = noTables ? { ...qrConfig, showTableBadge: false } : qrConfig;
       const dataUrl = await renderFullQrCardPngDataUrl({
         url: menuUrl,
         tableLabel: label,
-        cfg: qrConfig,
+        cfg: cardCfg,
         tenant: activeTenant,
       });
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `qr-card-${activeTenant.slug}-table-${selectedTable}.png`;
+      a.download = noTables
+        ? `qr-card-${activeTenant.slug}.png`
+        : `qr-card-${activeTenant.slug}-table-${selectedTable}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      showToast('⬇️ تم تحميل بطاقة الطاولة الكاملة بدقة عالية PNG', 'forest');
+      showToast('⬇️ تم تحميل البطاقة الكاملة بدقة عالية PNG', 'forest');
     } catch {
-      showToast('تعذر تصدير بطاقة الطاولة', 'rose');
+      showToast('تعذر تصدير البطاقة', 'rose');
     }
   };
 
@@ -413,7 +419,9 @@ export function QrStudioPage() {
       });
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/png');
-      a.download = `qr-${activeTenant.slug}-table-${selectedTable}.png`;
+      a.download = noTables
+        ? `qr-${activeTenant.slug}.png`
+        : `qr-${activeTenant.slug}-table-${selectedTable}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -520,7 +528,7 @@ export function QrStudioPage() {
           <div className="space-y-0.5">
             <p className="font-extrabold">🔒 منيو QR العام غير مفعّل في باقتك الحالية</p>
             <p className="text-[11px] text-amber-900">
-              صفحة المنيو العامة للزبائن مقفلة حالياً حسب صلاحيات الباقة — يمكنك ترقية الباقة لتفعيل منيو QR والطاولات.
+              صفحة المنيو العامة للزبائن مقفلة حالياً حسب صلاحيات الباقة — يمكنك ترقية الباقة لتفعيل منيو QR.
             </p>
           </div>
           <button
@@ -625,7 +633,8 @@ export function QrStudioPage() {
         <div className="lg:col-span-7 space-y-5">
           <div className="bg-white rounded-2xl p-5 border border-gray-200 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
-              <h2 className="font-extrabold text-base text-gray-900">معاينة بطاقة الطاولة الحية</h2>
+              <h2 className="font-extrabold text-base text-gray-900">{noTables ? 'معاينة بطاقة المنيو الحية' : 'معاينة بطاقة الطاولة الحية'}</h2>
+              {!noTables && (
               <div className="flex items-center gap-2">
                 <label htmlFor="qr-table-select" className="text-xs font-bold text-gray-700">
                   الطاولة:
@@ -643,6 +652,7 @@ export function QrStudioPage() {
                   ))}
                 </select>
               </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
@@ -689,7 +699,7 @@ export function QrStudioPage() {
                   )}
                   <h3 className="font-extrabold text-lg">{activeTenant.name_ar}</h3>
 
-                  {qrConfig.showTableBadge && (
+                  {qrConfig.showTableBadge && !noTables && (
                     <span
                       className="inline-block text-xs font-extrabold px-3.5 py-1 rounded-full my-2"
                       style={{
@@ -731,13 +741,13 @@ export function QrStudioPage() {
               <div className="space-y-3 text-xs">
                 <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-1.5">
                   <p className="text-[11px] font-extrabold text-gray-600">
-                    رابط المنيو المباشر لهذه الطاولة:
+                    {noTables ? 'رابط المنيو المباشر:' : 'رابط المنيو المباشر لهذه الطاولة:'}
                   </p>
                   <div className="flex items-center gap-1.5">
                     <input name="qr_studio_page_text_1"
                       type="text"
                       readOnly
-                      aria-label="رابط المنيو المباشر لهذه الطاولة"
+                      aria-label="رابط المنيو المباشر"
                       dir="ltr"
                       value={menuUrl}
                       className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl text-[11px] font-mono text-gray-600"
@@ -748,7 +758,7 @@ export function QrStudioPage() {
                         try {
                           if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
                           await navigator.clipboard.writeText(menuUrl);
-                          showToast('📋 تم نسخ رابط الطاولة', 'forest');
+                          showToast('📋 تم نسخ رابط المنيو', 'forest');
                         } catch {
                           showToast('⚠️ تعذر النسخ التلقائي — انسخ الرابط يدوياً', 'amber');
                         }
@@ -768,14 +778,16 @@ export function QrStudioPage() {
                   >
                     🖨️ طباعة البطاقة
                   </button>
-                  <button
-                    type="button"
-                    disabled={printingAll}
-                    onClick={() => void handlePrintAllTables()}
-                    className="btn btn-accent btn-md"
-                  >
-                    {printingAll ? '⏳ جاري التجهيز...' : '🗂️ كل الطاولات A4'}
-                  </button>
+                  {!noTables && (
+                    <button
+                      type="button"
+                      disabled={printingAll}
+                      onClick={() => void handlePrintAllTables()}
+                      className="btn btn-accent btn-md"
+                    >
+                      {printingAll ? '⏳ جاري التجهيز...' : '🗂️ كل الطاولات A4'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleDownloadFullCardPng()}
@@ -967,6 +979,7 @@ export function QrStudioPage() {
                       wifiPassword,
                       wifiSecurity,
                       tableCount: activeTenant.table_count || 12,
+                      noTables,
                     });
                   } finally {
                     setPrintingTwoStep(false);
@@ -976,7 +989,9 @@ export function QrStudioPage() {
               >
                 {printingTwoStep
                   ? '⏳ جاري تجهيز البطاقات...'
-                  : '🖨️ طباعة بطاقات الطاولات (1: واي فاي + 2: منيو محلي)'}
+                  : noTables
+                    ? '🖨️ طباعة بطاقة المنيو (1: واي فاي + 2: منيو محلي)'
+                    : '🖨️ طباعة بطاقات الطاولات (1: واي فاي + 2: منيو محلي)'}
               </button>
               <button
                 type="button"
@@ -1036,10 +1051,10 @@ export function QrStudioPage() {
             <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
               <div>
                 <h3 className="font-extrabold text-sm text-gray-900">
-                  ⚙️ إعدادات المتجر والضريبة والطاولات السريعة
+                  ⚙️ إعدادات المتجر والضريبة السريعة
                 </h3>
                 <p className="text-[11px] text-gray-500">
-                  تنعكس مباشرة على فواتير الكاشير وشاشة المطبخ وبطاقات الطاولات
+                  تنعكس مباشرة على فواتير الكاشير وشاشة التحضير وبطاقات المنيو
                 </p>
               </div>
               <button type="submit" disabled={savingStore} className="btn btn-primary btn-sm">
@@ -1071,6 +1086,7 @@ export function QrStudioPage() {
                   className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
                 />
               </div>
+              {!noTables && (
               <div>
                 <label htmlFor="qr-table-count" className="block font-bold text-gray-700 mb-1">عدد الطاولات</label>
                 <input
@@ -1085,6 +1101,7 @@ export function QrStudioPage() {
                   className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
                 />
               </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
@@ -1207,7 +1224,7 @@ export function QrStudioPage() {
 
             {qrTab === 'card' && (
               <div className="space-y-3">
-                <p className="font-extrabold text-gray-800">قالب بطاقة الطاولة:</p>
+                <p className="font-extrabold text-gray-800">قالب البطاقة:</p>
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [
@@ -1401,6 +1418,7 @@ export function QrStudioPage() {
                     onChange={(e) => updateDesign('showHeaderLogo', e.target.checked)}
                   />
                 </label>
+                {!noTables && (
                 <label className="flex items-center justify-between py-1 cursor-pointer">
                   <span className="font-bold">إظهار شارة رقم الطاولة</span>
                   <input name="qr_studio_page_checkbox_8"
@@ -1409,6 +1427,7 @@ export function QrStudioPage() {
                     onChange={(e) => updateDesign('showTableBadge', e.target.checked)}
                   />
                 </label>
+                )}
               </div>
             )}
           </div>

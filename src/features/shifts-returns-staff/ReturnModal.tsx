@@ -8,6 +8,8 @@ import {
   getCurrencyInfo,
   getOrderItemKey,
   getOrderReturnSummary,
+  normalizeQty,
+  refundCashByNote,
   roundMoney,
   type DraftReturnRow,
 } from '../../services/mathEngine';
@@ -71,7 +73,7 @@ export function ReturnModal({
       const alreadyRet =
         summary.returnedQtyByKey[key] ??
         (!item.cart_key ? summary.returnedQtyByKey[item.product_id] ?? 0 : 0);
-      const remainingQty = Math.max(0, (Number(item.qty) || 0) - alreadyRet);
+      const remainingQty = normalizeQty((Number(item.qty) || 0) - alreadyRet);
       return {
         item_key: key,
         product_id: item.product_id,
@@ -97,13 +99,24 @@ export function ReturnModal({
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
   const fmt = (v: number) => formatMoney(v, tenant.currency_code, tenant.currency_symbol);
   const calc = computeReturnTotalsForOrder(order, draftItems, dec, creditNotes);
+  // Same rule as the drawer and the daily close: unpaid credit is cancelled first, only the rest is handed back
+  const handedBack =
+    refundCashByNote(
+      [order],
+      [
+        ...creditNotes.filter((c) => c.original_order_id === order.id),
+        { id: 'draft', original_order_id: order.id, total: calc.totalRefund, created_at: '9999' } as CreditNote,
+      ],
+      dec
+    ).get('draft') ?? calc.totalRefund;
+  const debtCut = roundMoney(calc.totalRefund - handedBack, dec);
   const totalSelected = draftItems.reduce((s, r) => s + r.return_qty, 0);
 
   const handleQtyChange = (idx: number, rawVal: number) => {
     setDraftItems((prev) =>
       prev.map((r, i) =>
         i === idx
-          ? { ...r, return_qty: Math.max(0, Math.min(r.max_qty, Math.floor(rawVal || 0))) }
+          ? { ...r, return_qty: Math.min(r.max_qty, normalizeQty(rawVal)) }
           : r
       )
     );
@@ -177,7 +190,7 @@ export function ReturnModal({
                   type="number"
                   min={0}
                   max={row.max_qty}
-                  step={1}
+                  step={Number.isInteger(row.max_qty) ? 1 : 'any'}
                   dir="ltr"
                   aria-label={`كمية المرتجع لـ ${row.name_ar}`}
                   disabled={row.max_qty <= 0}
@@ -254,9 +267,21 @@ export function ReturnModal({
             <strong>{fmt(calc.vatAmount)}</strong>
           </div>
           <div className="flex justify-between text-sm font-extrabold text-rose-700 pt-1.5 border-t border-rose-200">
-            <span>إجمالي المبلغ المسترد للعميل:</span>
+            <span>{debtCut > 0 ? 'إجمالي المرتجع:' : 'إجمالي المبلغ المسترد للعميل:'}</span>
             <strong>{fmt(calc.totalRefund)}</strong>
           </div>
+          {debtCut > 0 && (
+            <>
+              <div className="flex justify-between text-gray-700">
+                <span>يُخصم من حساب العميل الآجل:</span>
+                <strong>{fmt(debtCut)}</strong>
+              </div>
+              <div className="flex justify-between text-gray-900 font-extrabold">
+                <span>المبلغ الذي تسلّمه للعميل:</span>
+                <strong>{fmt(handedBack)}</strong>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 pt-1">

@@ -1682,10 +1682,14 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       throw new Error('⚠️ يجب إضافة صنف واحد على الأقل لحجز المناسبة.');
     }
 
-    const totalAmount = roundMoney(
+    // Same total the cashier will invoice: prices exclude VAT when the shop is set to "exclusive"
+    const tenant = await db.tenants.get(tenantId);
+    const totalAmount = calculateTaxBreakdown(
       cleanItems.reduce((s, it) => s + it.line_total, 0),
+      tenant?.vat_mode ?? 'none',
+      tenant?.vat_rate ?? 0,
       decimals
-    );
+    ).grandTotal;
     const cleanDeposit = roundMoney(
       Math.min(totalAmount, Math.max(0, Number.isFinite(deposit_amount) ? deposit_amount : 0)),
       decimals

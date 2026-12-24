@@ -62,6 +62,11 @@ export function roundMoney(val: number | string | null | undefined, decimals = 2
   return rounded === 0 ? 0 : rounded;
 }
 
+/** Non-negative item quantity at gram precision: items sold by weight carry fractions (0.750 kg). */
+export function normalizeQty(val: number | string | null | undefined): number {
+  return Math.max(0, roundMoney(val, 3));
+}
+
 export function formatAmountNumber(
   amount: number | string | null | undefined,
   currencyCode: CurrencyCode | string = 'SAR',
@@ -296,7 +301,7 @@ export function getOrderReturnSummary(
   return {
     returnedAmount,
     returnedQtyByKey,
-    isFullyReturned: totalOrigQty > 0 && totalRetQty >= totalOrigQty,
+    isFullyReturned: totalOrigQty > 0 && normalizeQty(totalRetQty) >= normalizeQty(totalOrigQty),
   };
 }
 
@@ -330,7 +335,7 @@ export function computeReturnTotalsForOrder(
   totalCost: number;
 } {
   const safeQty = (r: Pick<DraftReturnRow, 'return_qty' | 'max_qty'>) =>
-    Math.max(0, Math.min(r.max_qty, Math.floor(Number(r.return_qty) || 0)));
+    Math.min(normalizeQty(r.max_qty), normalizeQty(r.return_qty));
 
   const returnedSubtotal = roundMoney(
     draftItems.reduce((sum, r) => sum + roundMoney(r.unit_price * safeQty(r), decimals), 0),
@@ -395,7 +400,7 @@ export function computeReturnTotalsForOrder(
       const isFinalFullRemaining =
         returnedSubtotal > 0 &&
         draftItems.length > 0 &&
-        draftItems.every((r) => safeQty(r) === r.max_qty) &&
+        draftItems.every((r) => safeQty(r) === normalizeQty(r.max_qty)) &&
         Math.abs(returnedSubtotal - remSub) <= Math.pow(10, -decimals);
 
       if (isFinalFullRemaining) {
@@ -426,17 +431,46 @@ export function computeReturnTotalsForOrder(
 
 export function buildCreditNoteItemsFromDraft(draftItems: DraftReturnRow[]): CreditNoteItem[] {
   return draftItems
-    .filter((r) => Math.floor(Number(r.return_qty) || 0) > 0)
+    .filter((r) => normalizeQty(r.return_qty) > 0)
     .map((r) => ({
       item_key: r.item_key,
       product_id: r.product_id,
       name_ar: r.name_ar,
       name_en: r.name_en,
       emoji: r.emoji,
-      qty: Math.min(r.max_qty, Math.floor(Number(r.return_qty) || 0)),
+      qty: Math.min(normalizeQty(r.max_qty), normalizeQty(r.return_qty)),
       unit_price: r.unit_price,
       unit_cost: r.unit_cost,
     }));
+}
+
+export function getOrderCreditPortion(order: Order, decimals = 2): number {
+  if (typeof order.credit_amount === 'number' && Number.isFinite(order.credit_amount)) {
+    return roundMoney(Math.max(0, order.credit_amount), decimals);
+  }
+  if (order.payment_method === 'credit') {
+    const paid = roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), decimals);
+    return roundMoney(Math.max(0, (Number(order.total) || 0) - paid), decimals);
+  }
+  return 0;
+}
+
+/** Returns on credit invoices cancel the customer's debt first; only the rest is money handed back. */
+export function refundCashByNote(orders: Order[], creditNotes: CreditNote[], dec = 2): Map<string, number> {
+  const debtLeft = new Map<string, number>();
+  for (const o of orders) {
+    const credit = getOrderCreditPortion(o, dec);
+    if (credit > 0) debtLeft.set(o.id, credit);
+  }
+  const out = new Map<string, number>();
+  for (const cn of [...creditNotes].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const total = Math.max(0, Number(cn.total) || 0);
+    const left = debtLeft.get(cn.original_order_id) || 0;
+    const cancelled = Math.min(left, total);
+    if (cancelled > 0) debtLeft.set(cn.original_order_id, roundMoney(left - cancelled, dec));
+    out.set(cn.id, roundMoney(total - cancelled, dec));
+  }
+  return out;
 }
 
 export function computeShiftMetrics(
@@ -499,12 +533,16 @@ export function computeShiftMetrics(
 
   let cashRefunds = 0;
   let cardRefunds = 0;
+  let creditRefunds = 0;
   let totalRefundVat = 0;
+  const handedBackByNote = refundCashByNote(orders, creditNotes, decimals);
   for (const r of shiftReturns) {
     const tot = Number(r.total) || 0;
     totalRefundVat = roundMoney(totalRefundVat + (Number(r.vat_amount) || 0), decimals);
-    if (r.refund_method === 'cash') cashRefunds = roundMoney(cashRefunds + tot, decimals);
-    else cardRefunds = roundMoney(cardRefunds + tot, decimals);
+    const handedBack = handedBackByNote.get(r.id) ?? tot;
+    creditRefunds = roundMoney(creditRefunds + tot - handedBack, decimals);
+    if (r.refund_method === 'cash') cashRefunds = roundMoney(cashRefunds + handedBack, decimals);
+    else cardRefunds = roundMoney(cardRefunds + handedBack, decimals);
   }
 
   let totalCashIn = 0;
@@ -530,11 +568,12 @@ export function computeShiftMetrics(
     credit_cash_collections: creditCashCollections,
     credit_card_collections: creditCardCollections,
     total_sales_with_vat: totalSalesWithVat,
-    net_sales_with_vat: roundMoney(totalSalesWithVat - cashRefunds - cardRefunds, decimals),
+    net_sales_with_vat: roundMoney(totalSalesWithVat - cashRefunds - cardRefunds - creditRefunds, decimals),
     total_vat_collected: roundMoney(totalVatCollected - totalRefundVat, decimals),
     total_discounts: totalDiscounts,
     cash_refunds: cashRefunds,
     card_refunds: cardRefunds,
+    credit_refunds: creditRefunds,
     total_cash_in: totalCashIn,
     total_cash_out: totalCashOut,
     expected_cash: expectedCash,

@@ -326,8 +326,8 @@ export function shareZReportWhatsApp(
     `💳 مبيعات شبكة/مدى: ${fmt(metrics.card_sales)}`,
     (metrics.credit_sales || 0) > 0 ? `📋 مبيعات آجل (ذمم): ${fmt(metrics.credit_sales || 0)}` : '',
     metrics.total_discounts > 0 ? `🏷️ الخصومات: ${fmt(metrics.total_discounts)}` : '',
-    metrics.cash_refunds + metrics.card_refunds > 0
-      ? `↩️ المرتجعات (${metrics.returns_count}): -${fmt(metrics.cash_refunds + metrics.card_refunds)}`
+    metrics.cash_refunds + metrics.card_refunds + (metrics.credit_refunds || 0) > 0
+      ? `↩️ المرتجعات (${metrics.returns_count}): -${fmt(metrics.cash_refunds + metrics.card_refunds + (metrics.credit_refunds || 0))}`
       : '',
     `🏛️ صافي الضريبة: ${fmt(metrics.total_vat_collected)}`,
     `*💰 صافي مبيعات الوردية: ${fmt(metrics.net_sales_with_vat)}*`,

@@ -31,6 +31,7 @@ import {
   computeShiftMetrics,
   getCurrencyInfo,
   getOrderReturnSummary,
+  normalizeQty,
   roundMoney,
   type DraftReturnRow,
 } from '../services/mathEngine';
@@ -253,6 +254,30 @@ let isOpeningShift = false;
 let isSubmittingCreditNote = false;
 const shiftMutationLocks = new Set<string>();
 
+/**
+ * Shift records plus the original invoices (and earlier returns) behind its refunds, which may belong
+ * to older shifts: needed to know how much of a refund was cash and how much cancelled customer debt.
+ */
+async function loadShiftRecords(shiftId: string) {
+  const [ownOrders, ownNotes, shiftPays] = await Promise.all([
+    db.orders.where('shift_id').equals(shiftId).toArray(),
+    db.credit_notes.where('shift_id').equals(shiftId).toArray(),
+    db.customer_payments.where('shift_id').equals(shiftId).toArray(),
+  ]);
+  if (ownNotes.length === 0) return { shiftOrders: ownOrders, shiftNotes: ownNotes, shiftPays };
+  const ownIds = new Set(ownOrders.map((o) => o.id));
+  const originalIds = new Set(ownNotes.map((n) => n.original_order_id));
+  const [olderOrders, tenantNotes] = await Promise.all([
+    db.orders.bulkGet([...originalIds].filter((id) => !ownIds.has(id))),
+    db.credit_notes.where('tenant_id').equals(ownNotes[0].tenant_id).toArray(),
+  ]);
+  return {
+    shiftOrders: [...ownOrders, ...olderOrders.filter((o): o is Order => Boolean(o))],
+    shiftNotes: tenantNotes.filter((n) => originalIds.has(n.original_order_id)),
+    shiftPays,
+  };
+}
+
 export const useOpsStore = create<OpsState>((set, get) => ({
   loading: false,
   loadedKey: null,
@@ -443,11 +468,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         return { ok: false, error: 'أدخل مبلغاً صحيحاً وسبب الحركة' };
       }
 
-      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
-        db.orders.where('shift_id').equals(shiftId).toArray(),
-        db.credit_notes.where('shift_id').equals(shiftId).toArray(),
-        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
-      ]);
+      const { shiftOrders, shiftNotes, shiftPays } = await loadShiftRecords(shiftId);
 
       const mv: CashMovement = {
         id: generateUuidV4(),
@@ -494,11 +515,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       }
       const prevLen = (shift.cash_movements || []).length;
       const dec = getCurrencyInfo(currencyCode).decimals;
-      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
-        db.orders.where('shift_id').equals(shiftId).toArray(),
-        db.credit_notes.where('shift_id').equals(shiftId).toArray(),
-        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
-      ]);
+      const { shiftOrders, shiftNotes, shiftPays } = await loadShiftRecords(shiftId);
       const nextMovements = (shift.cash_movements || []).filter((m) => m.id !== movementId);
       if (nextMovements.length === prevLen) {
         return { ok: false, error: 'حركة الصندوق غير موجودة' };
@@ -540,11 +557,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         return { ok: false, error: 'الوردية غير مفتوحة أو غير موجودة' };
       }
 
-      const [shiftOrders, shiftNotes, shiftPays] = await Promise.all([
-        db.orders.where('shift_id').equals(shiftId).toArray(),
-        db.credit_notes.where('shift_id').equals(shiftId).toArray(),
-        db.customer_payments.where('shift_id').equals(shiftId).toArray(),
-      ]);
+      const { shiftOrders, shiftNotes, shiftPays } = await loadShiftRecords(shiftId);
 
       const dec = getCurrencyInfo(currencyCode).decimals;
       const metrics = computeShiftMetrics(shift, shiftOrders, shiftNotes, dec, shiftPays);
@@ -643,11 +656,11 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         const returnedAlready =
           summary.returnedQtyByKey[row.item_key] ??
           (origItem && !origItem.cart_key ? summary.returnedQtyByKey[origItem.product_id] ?? 0 : 0);
-        const maxAllowed = Math.max(0, (Number(origItem?.qty) || 0) - returnedAlready);
+        const maxAllowed = normalizeQty((Number(origItem?.qty) || 0) - returnedAlready);
         return {
           ...row,
           max_qty: maxAllowed,
-          return_qty: Math.max(0, Math.min(maxAllowed, Math.floor(Number(row.return_qty) || 0))),
+          return_qty: Math.min(maxAllowed, normalizeQty(row.return_qty)),
         };
       });
 
@@ -942,8 +955,8 @@ export const useOpsStore = create<OpsState>((set, get) => ({
     activeQrSourceId = null,
   }) => {
     const cleanItems = items
-      .filter((i) => Math.floor(Number(i.qty) || 0) > 0)
-      .map((i) => ({ ...i, qty: Math.min(9999, Math.floor(Number(i.qty) || 0)) }));
+      .filter((i) => normalizeQty(i.qty) > 0)
+      .map((i) => ({ ...i, qty: Math.min(9999, normalizeQty(i.qty)) }));
     if (cleanItems.length === 0) {
       return { ok: false, sentItemsCount: 0, error: 'السلة فارغة — أضف أصنافاً لإرسالها للمطبخ' };
     }

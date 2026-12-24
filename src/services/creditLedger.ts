@@ -13,7 +13,15 @@ import {
   openExternalLinkSafely,
   toLocalDateIso,
 } from './formatters';
-import { formatAmountNumber, formatMoney, getCurrencyInfo, roundMoney } from './mathEngine';
+import {
+  formatAmountNumber,
+  formatMoney,
+  getCurrencyInfo,
+  getOrderCreditPortion,
+  roundMoney,
+} from './mathEngine';
+
+export { getOrderCreditPortion };
 
 export interface CustomerBalanceSummary {
   openingBalance: number;
@@ -38,16 +46,6 @@ export function addDaysIso(baseDateIso: string, days: number): string {
   return toLocalDateIso(dt);
 }
 
-export function getOrderCreditPortion(order: Order, decimals = 2): number {
-  if (typeof order.credit_amount === 'number' && Number.isFinite(order.credit_amount)) {
-    return roundMoney(Math.max(0, order.credit_amount), decimals);
-  }
-  if (order.payment_method === 'credit') {
-    const paid = roundMoney((Number(order.cash_paid) || 0) + (Number(order.card_paid) || 0), decimals);
-    return roundMoney(Math.max(0, (Number(order.total) || 0) - paid), decimals);
-  }
-  return 0;
-}
 
 export function doesOrderBelongToCustomer(order: Order, customer: Customer): boolean {
   if (order.customer_id && order.customer_id === customer.id) return true;

@@ -19,7 +19,7 @@ import {
   toLocalDateIso,
   triggerElementPrint,
 } from '../../services/formatters';
-import { formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
+import { calculateTaxBreakdown, formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
 import { sendWhatsAppMessage } from '../../services/whatsappAutomation';
 import {
   addDaysToIsoDate,
@@ -92,6 +92,12 @@ function makeEmptyLine(product?: Product | null): DraftPreOrderLine {
 /** Older bookings may carry an amount paid in advance. Delivered ones store the full total there. */
 function hasOldPrepaid(po: PreOrder): boolean {
   return po.status !== 'delivered' && po.deposit_amount > 0;
+}
+
+/** VAT added on top of the item prices (0 when prices already include it) */
+function addedVat(po: PreOrder, dec: number): number {
+  const items = (po.items || []).reduce((s, it) => s + it.line_total, 0);
+  return Math.max(0, roundMoney(po.total_amount - items, dec));
 }
 
 export function PreOrdersPanel({
@@ -177,16 +183,18 @@ export function PreOrdersPanel({
     });
   }, [preOrders, filter, searchQuery, todayIso, tomorrowIso]);
 
-  const draftTotal = useMemo(() => {
-    return roundMoney(
+  const draftTax = useMemo(() => {
+    return calculateTaxBreakdown(
       lines.reduce((s, l) => {
         const qty = Math.max(0, Number(l.qty) || 0);
         const price = Math.max(0, Number(l.unit_price) || 0);
-        return s + qty * price;
+        return s + roundMoney(qty * price, dec);
       }, 0),
+      tenant.vat_mode,
+      tenant.vat_rate,
       dec
     );
-  }, [lines, dec]);
+  }, [lines, dec, tenant.vat_mode, tenant.vat_rate]);
 
   const openCreateModal = () => {
     setEditingPreOrder(null);
@@ -1233,8 +1241,13 @@ export function PreOrdersPanel({
           </div>
 
           <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 flex items-center justify-between gap-3">
-            <p className="text-xs font-bold text-gray-700">الإجمالي، ويُدفع كاملًا عند الاستلام</p>
-            <p className="text-base font-extrabold text-gray-900">{fmt(draftTotal)}</p>
+            <div className="text-xs font-bold text-gray-700">
+              <p>الإجمالي، ويُدفع كاملًا عند الاستلام</p>
+              {draftTax.vatAmount > 0 && (
+                <p className="text-gray-600">شامل ضريبة {fmt(draftTax.vatAmount)}</p>
+              )}
+            </div>
+            <p className="text-base font-extrabold text-gray-900">{fmt(draftTax.grandTotal)}</p>
           </div>
 
           <div>
@@ -1343,6 +1356,12 @@ export function PreOrdersPanel({
               </div>
 
               <div className="space-y-1">
+                {addedVat(receiptPreOrder, dec) > 0 && (
+                  <div className="flex justify-between text-gray-700">
+                    <span>ضريبة القيمة المضافة:</span>
+                    <span>{fmt(addedVat(receiptPreOrder, dec))}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-bold">
                   <span>الإجمالي الكلي:</span>
                   <span>{fmt(receiptPreOrder.total_amount)}</span>

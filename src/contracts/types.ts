@@ -367,6 +367,8 @@ export interface ShiftSnapshot {
   total_discounts: number;
   cash_refunds: number;
   card_refunds: number;
+  /** Returns deducted from the customer's debt: no money left the drawer or the card terminal */
+  credit_refunds?: number;
   total_cash_in: number;
   total_cash_out: number;
   expected_cash: number;

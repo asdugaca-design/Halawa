@@ -562,8 +562,9 @@ describe('Sweets Workshop Batch 2 — Daily Production Yield/Reconciliation & Ev
       actor_name: 'خالد',
     });
     expect(savedPo.order_number.startsWith('PRE-')).toBe(true);
-    expect(savedPo.total_amount).toBe(400);
-    expect(savedPo.remaining_amount).toBe(250);
+    // Prices exclude VAT for this tenant: 400 + 15%, the same total the cashier invoices
+    expect(savedPo.total_amount).toBe(460);
+    expect(savedPo.remaining_amount).toBe(310);
     expect(await db.pre_orders.get(savedPo.id)).toBeDefined();
 
     const deliveredPo = await useFinanceStore.getState().updatePreOrderStatus({

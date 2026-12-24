@@ -50,6 +50,7 @@ import {
   computeUnsentDeltaItems,
 } from '../services/tableTabHelpers';
 import { useCatalogStore } from './catalogStore';
+import { useFinanceStore } from './financeStore';
 import { useOpsStore } from './opsStore';
 import { useSyncStore } from './syncStore';
 
@@ -167,6 +168,28 @@ interface PosState {
     allowTenantSync?: boolean;
     onTenantZatcaUpdated?: (updatedTenant: Tenant) => void;
   }) => Promise<{ ok: boolean; order?: Order; error?: string }>;
+}
+
+/** Closes the bookings whose items were just invoiced (cart lines loaded from a booking carry its id). */
+async function settlePreOrders(order: Order, dec: number): Promise<void> {
+  const ids = new Set(order.items.map((it) => /__preorder_(.+)_\d+$/.exec(it.cart_key)?.[1]));
+  for (const id of ids) {
+    if (!id) continue;
+    try {
+      const booking = await db.pre_orders.get(id);
+      if (!booking || booking.tenant_id !== order.tenant_id) continue;
+      if (booking.status === 'delivered' || booking.status === 'cancelled') continue;
+      await useFinanceStore.getState().updatePreOrderStatus({
+        preOrderId: id,
+        status: 'delivered',
+        settledOrderId: order.id,
+        decimals: dec,
+      });
+    } catch (err) {
+      // The invoice is already saved; the booking can still be closed by hand
+      console.warn('Could not close the booking after its sale', err);
+    }
+  }
 }
 
 export const usePosStore = create<PosState>((set, get) => ({
@@ -1453,6 +1476,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       }
 
       onTenantZatcaUpdated?.(updatedTenant);
+      await settlePreOrders(orderRecord, dec);
       void useSyncStore.getState().refreshStats();
       if (!skipOutbox) {
         // Background non-blocking sync trigger

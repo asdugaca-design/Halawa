@@ -23,6 +23,7 @@ import {
   getOrderReturnSummary,
   roundMoney,
 } from '../../services/mathEngine';
+import { isTablesDisabledForTenant } from '../../services/sweetsMode';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -380,7 +381,7 @@ export function InvoicesPage() {
         'اسم العميل',
         'رقم الجوال',
         'المصدر',
-        'النوع / الطاولة',
+        isTablesDisabledForTenant(activeTenant) ? 'النوع' : 'النوع / الطاولة',
         'طريقة الدفع',
         'عدد القطع',
         'الأصناف',
@@ -716,7 +717,9 @@ export function InvoicesPage() {
                 <option value="with_customer">👤 طلبات مسجّل لها عميل/جوال</option>
                 <option value="POS">🖥️ شاشة الكاشير (POS)</option>
                 <option value="QR">📱 منيو الزبون (QR)</option>
-                <option value="dine_in">🍽️ محلي (طاولة)</option>
+                {!isTablesDisabledForTenant(activeTenant) && (
+                  <option value="dine_in">🍽️ محلي (طاولة)</option>
+                )}
                 <option value="takeaway">🛍️ سفري / استلام</option>
               </select>
             </div>

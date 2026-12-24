@@ -1118,7 +1118,7 @@ export function buildEscPosZReportBytes(
     bytes.push(...encodeLine(padPair('Credit Cash In:', formatAmountNumber(metrics.credit_cash_collections || 0, code), width)));
   }
   bytes.push(...encodeLine(padPair('Cash In/Out:', `+${formatAmountNumber(metrics.total_cash_in, code)}/-${formatAmountNumber(metrics.total_cash_out, code)}`, width)));
-  bytes.push(...encodeLine(padPair('Refunds:', `-${formatAmountNumber(metrics.cash_refunds + metrics.card_refunds, code)}`, width)));
+  bytes.push(...encodeLine(padPair('Refunds:', `-${formatAmountNumber(metrics.cash_refunds + metrics.card_refunds + (metrics.credit_refunds || 0), code)}`, width)));
   bytes.push(...encodeLine(padPair('VAT Collected:', formatAmountNumber(metrics.total_vat_collected, code), width)));
   bytes.push(0x1b, 0x45, 0x01);
   bytes.push(...encodeLine(padPair(`Expected Cash (${code}):`, formatAmountNumber(metrics.expected_cash, code), width)));

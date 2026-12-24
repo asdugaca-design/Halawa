@@ -14,10 +14,10 @@ import type {
   WasteLog,
 } from '../contracts/types';
 import { getCardAmount, isComputedCardFee } from './cardFees';
-import { addDaysIso, getOrderCreditPortion } from './creditLedger';
+import { addDaysIso } from './creditLedger';
 import { detectBomCostDrift } from './financialAnalysis';
 import { toLocalDateIso } from './formatters';
-import { computeManagementKpis, computeShiftMetrics, roundMoney } from './mathEngine';
+import { computeManagementKpis, computeShiftMetrics, refundCashByNote, roundMoney } from './mathEngine';
 import { doesPurchaseBelongToSupplier, getEffectivePurchaseDueDate } from './supplierLedger';
 import {
   computePayablesAging,
@@ -75,23 +75,6 @@ function paidAtSale(o: Order, dec: number): number {
   return roundMoney(Math.max(0, num(o.total)), dec);
 }
 
-/** Returns on credit invoices cancel the customer's debt first; only the rest is money handed back. */
-export function refundCashByNote(orders: Order[], creditNotes: CreditNote[], dec: number): Map<string, number> {
-  const debtLeft = new Map<string, number>();
-  for (const o of orders) {
-    const credit = getOrderCreditPortion(o, dec);
-    if (credit > 0) debtLeft.set(o.id, credit);
-  }
-  const out = new Map<string, number>();
-  for (const cn of [...creditNotes].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-    const total = Math.max(0, num(cn.total));
-    const left = debtLeft.get(cn.original_order_id) || 0;
-    const cancelled = Math.min(left, total);
-    if (cancelled > 0) debtLeft.set(cn.original_order_id, roundMoney(left - cancelled, dec));
-    out.set(cn.id, roundMoney(total - cancelled, dec));
-  }
-  return out;
-}
 
 export interface CashMovementSummary {
   salesIn: number;

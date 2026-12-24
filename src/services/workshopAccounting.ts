@@ -13,7 +13,7 @@ import {
   getOrderCreditPortion,
 } from './creditLedger';
 import { toLocalDateIso } from './formatters';
-import { roundMoney } from './mathEngine';
+import { refundCashByNote, roundMoney } from './mathEngine';
 import {
   computeSupplierBalanceSummary,
   doesPurchaseBelongToSupplier,
@@ -382,13 +382,16 @@ export function buildUnifiedCashbook(params: {
     });
   }
 
+  const handedBackByNote = refundCashByNote(params.orders, params.creditNotes, dec);
   for (const cn of params.creditNotes) {
     const d = dateOnly(cn.created_at);
     if (!inRange(d)) continue;
-    const amt = roundMoney(Math.max(0, Number(cn.total) || 0), dec);
+    // Only money actually handed back; returns on unpaid credit invoices reduce AR, not the cashbook
+    const amt = handedBackByNote.get(cn.id) ?? 0;
     if (amt <= 0) continue;
 
-    byMethod.cashOut = roundMoney(byMethod.cashOut + amt, dec);
+    if (cn.refund_method === 'card') byMethod.cardOut = roundMoney(byMethod.cardOut + amt, dec);
+    else byMethod.cashOut = roundMoney(byMethod.cashOut + amt, dec);
     entries.push({
       id: `cn_${cn.id}`,
       date: d,
@@ -398,7 +401,7 @@ export function buildUnifiedCashbook(params: {
       kindLabel: 'مرتجع / إشعار دائن',
       ref: cn.credit_note_number,
       party: cn.reason || 'مرتجع مبيعات',
-      method: 'cash',
+      method: cn.refund_method === 'card' ? 'card' : 'cash',
       amount: amt,
     });
   }

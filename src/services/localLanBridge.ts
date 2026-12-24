@@ -380,6 +380,8 @@ export async function printTwoStepLocalQrTablesSheet(params: {
   wifiPassword: string;
   wifiSecurity: 'WPA' | 'nopass';
   tableCount: number;
+  /** Shops without tables get one menu card instead of one card per table */
+  noTables?: boolean;
 }): Promise<void> {
   const QR = await import('qrcode');
   const wifiPayload = buildWifiQrPayload({
@@ -398,15 +400,20 @@ export async function printTwoStepLocalQrTablesSheet(params: {
   const total = Math.max(1, Math.min(60, Math.floor(params.tableCount || 12)));
   const cards: Array<{ label: string; menuQrUrl: string; url: string }> = [];
 
-  for (let i = 1; i <= total; i += 1) {
-    const url = buildShortLocalTableUrl(cleanBase, String(i));
+  const targets = params.noTables
+    ? [{ label: 'منيو المحل', url: `${cleanBase}/menu` }]
+    : Array.from({ length: total }, (_, i) => ({
+        label: `طاولة ${i + 1}`,
+        url: buildShortLocalTableUrl(cleanBase, String(i + 1)),
+      }));
+  for (const { label, url } of targets) {
     const menuQrUrl = await QR.toDataURL(url, {
       width: 240,
       margin: 1,
       errorCorrectionLevel: 'M',
       color: { dark: params.tenant.primary_color || '#1E4D3B', light: '#FFFFFF' },
     });
-    cards.push({ label: `طاولة ${i}`, menuQrUrl, url });
+    cards.push({ label, menuQrUrl, url });
   }
 
   const esc = (s: string) =>
@@ -420,7 +427,7 @@ export async function printTwoStepLocalQrTablesSheet(params: {
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8" />
-<title>بطاقات الطاولات المحلية (Wi-Fi + QR Menu) — ${esc(params.tenant.name_ar)}</title>
+<title>بطاقات المنيو المحلية (Wi-Fi + QR Menu) — ${esc(params.tenant.name_ar)}</title>
 <style>
   @page { size: A4; margin: 10mm; }
   * { box-sizing: border-box; }
