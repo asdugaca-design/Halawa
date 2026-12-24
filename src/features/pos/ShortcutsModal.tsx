@@ -4,6 +4,7 @@ interface ShortcutsModalProps {
   open: boolean;
   onClose: () => void;
   tablesDisabled?: boolean;
+  holdDisabled?: boolean;
 }
 
 const SHORTCUTS = [
@@ -18,11 +19,11 @@ const SHORTCUTS = [
   { label: 'إغلاق أي نافذة مفتوحة', kbd: 'Esc' },
 ];
 
-export function ShortcutsModal({ open, onClose, tablesDisabled = false }: ShortcutsModalProps) {
+export function ShortcutsModal({ open, onClose, tablesDisabled = false, holdDisabled = false }: ShortcutsModalProps) {
   return (
     <Modal open={open} onClose={onClose} title="⌨️ اختصارات الكاشير السريعة" maxWidthClass="max-w-sm">
       <div className="space-y-2 text-xs">
-        {SHORTCUTS.filter((s) => !(tablesDisabled && s.kbd === 'F6')).map((s) => (
+        {SHORTCUTS.filter((s) => !(tablesDisabled && s.kbd === 'F6') && !(holdDisabled && s.kbd === 'F8')).map((s) => (
           <div key={s.kbd} className="flex items-center justify-between py-2 border-b border-gray-100">
             <span className="font-bold text-gray-700">{s.label}</span>
             <kbd

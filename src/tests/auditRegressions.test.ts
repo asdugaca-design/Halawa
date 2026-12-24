@@ -4160,7 +4160,7 @@ describe('Live Production QA Audit Regression Suite — PosLock Input, Mobile 39
 
     // KdsInventoryPage gates KDS/Pager tabs by canViewKdsBoard and Inventory/BOM tabs strictly by canManageInventory
     expect(kdsPageSrc).toContain("const canViewKdsBoard = isSuperAdmin || hasStaffPermission(activeStaff, 'canViewKds');");
-    expect(kdsPageSrc).toContain('{canViewKdsBoard && (');
+    expect(kdsPageSrc).toContain("{canViewKdsBoard && tabOn('kds') && (");
     expect(kdsPageSrc).toContain('{canManageInventory && (');
     expect(kdsPageSrc).toContain("tab === 'inventory' && canShowInventoryTabs");
     expect(kdsPageSrc).toContain("tab === 'recipes' && canShowInventoryTabs");

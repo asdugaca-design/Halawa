@@ -19,6 +19,7 @@ const QrStudioPage = lazy(() => import('./features/qr-studio/QrStudioPage'));
 const ManagementPage = lazy(() => import('./features/management/ManagementPage'));
 const PurchasesPage = lazy(() => import('./features/purchases-suppliers/PurchasesPage'));
 const ExpensesPage = lazy(() => import('./features/expenses/ExpensesPage'));
+const FeatureSettingsPage = lazy(() => import('./features/settings/FeatureSettingsPage'));
 const CloudZatcaPage = lazy(() => import('./features/zatca-escpos/CloudZatcaPage'));
 
 // Strictly isolated public customer menu bundle (< 90 KB gzipped)
@@ -144,6 +145,14 @@ export function App() {
                 element={
                   <RouteGuard section="expenses">
                     <ExpensesPage />
+                  </RouteGuard>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <RouteGuard section="settings">
+                    <FeatureSettingsPage />
                   </RouteGuard>
                 }
               />

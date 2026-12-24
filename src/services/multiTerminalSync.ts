@@ -120,6 +120,7 @@ export function formatScreenLabelAr(pathname: string): string {
   if (pathname.startsWith('/shifts')) return 'الورديات';
   if (pathname.startsWith('/saas-hub')) return 'الأصناف والهوية';
   if (pathname.startsWith('/qr-studio')) return 'باركود المنيو';
+  if (pathname.startsWith('/settings')) return 'الإعدادات';
   if (pathname.startsWith('/cloud')) return 'السحابة والطابعات';
   return 'النظام';
 }

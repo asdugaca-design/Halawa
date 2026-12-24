@@ -40,6 +40,7 @@ import {
   SWEETS_RAW_MATERIAL_CATEGORIES,
 } from '../../services/sweetsMode';
 import { parseTableTabRoundFromInvoice } from '../../services/tableTabHelpers';
+import { isFeatureOn, type FeatureSwitchKey } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -53,6 +54,18 @@ import { SmartBakeryErpPanel } from './SmartBakeryErpPanel';
 import { StocktakePanel } from './StocktakePanel';
 
 type KdsSubTab = 'kds' | 'pager' | 'production' | 'forecast' | 'inventory' | 'batches' | 'recipes' | 'stocktake' | 'transfers';
+
+const TAB_SWITCH: Record<KdsSubTab, FeatureSwitchKey> = {
+  kds: 'prepScreen',
+  pager: 'prepScreen',
+  production: 'production',
+  forecast: 'production',
+  inventory: 'inventory',
+  recipes: 'inventory',
+  batches: 'expiry',
+  stocktake: 'stocktake',
+  transfers: 'transfers',
+};
 
 export function KdsInventoryPage() {
   const navigate = useNavigate();
@@ -111,7 +124,15 @@ export function KdsInventoryPage() {
     (isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'purchases')) &&
     (isSuperAdmin || hasStaffPermission(activeStaff, 'canManagePurchases'));
 
-  const [tab, setTab] = useState<KdsSubTab>(canShowKdsTabs ? 'kds' : 'inventory');
+  const [selectedTab, setTab] = useState<KdsSubTab>(canShowKdsTabs ? 'kds' : 'inventory');
+  const tabOn = (t: KdsSubTab) => isFeatureOn(activeTenant, TAB_SWITCH[t]);
+  const reachableTabs: KdsSubTab[] = [
+    ...(canShowKdsTabs ? (['kds'] as const) : []),
+    ...(canManageInventory || canViewKdsBoard ? (['production'] as const) : []),
+    ...(canShowInventoryTabs ? (['inventory', 'batches', 'stocktake', 'transfers'] as const) : []),
+  ];
+  // Null when everything this person may open is switched off
+  const tab: KdsSubTab | null = tabOn(selectedTab) ? selectedTab : reachableTabs.find(tabOn) ?? null;
   const [langMode, setLangMode] = useState<DisplayLangMode>('both');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [stockLogModalOpen, setStockLogModalOpen] = useState(false);
@@ -781,7 +802,7 @@ export function KdsInventoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canShowKdsTabs && (
+          {canShowKdsTabs && tabOn('kds') && (
             <>
               <Link
                 to={`/kds-screen/${encodeURIComponent(activeTenant.slug)}?branch=${encodeURIComponent(activeBranch.id)}`}
@@ -792,7 +813,7 @@ export function KdsInventoryPage() {
               </Link>
             </>
           )}
-          {canShowInventoryTabs && (
+          {canShowInventoryTabs && tabOn('inventory') && (
             <button
               type="button"
               onClick={() => openMaterialForm(null)}
@@ -807,7 +828,7 @@ export function KdsInventoryPage() {
 
       {/* Sub-Navigation */}
       <div className="segmented-group overflow-x-auto max-w-full">
-        {canViewKdsBoard && (
+        {canViewKdsBoard && tabOn('kds') && (
           <button
             type="button"
             onClick={() => switchTab('kds')}
@@ -816,7 +837,7 @@ export function KdsInventoryPage() {
             🧁 شاشة التحضير ({pending.length + preparing.length})
           </button>
         )}
-        {(canManageInventory || canViewKdsBoard) && (
+        {(canManageInventory || canViewKdsBoard) && tabOn('production') && (
           <>
             <button
               type="button"
@@ -836,6 +857,7 @@ export function KdsInventoryPage() {
         )}
         {canManageInventory && (
           <>
+            {tabOn('inventory') && (
             <button
               type="button"
               onClick={() => switchTab('inventory')}
@@ -843,6 +865,8 @@ export function KdsInventoryPage() {
             >
               📦 مخزون المواد الخام ({lowMaterials.length})
             </button>
+            )}
+            {tabOn('batches') && (
             <button
               type="button"
               onClick={() => switchTab('batches')}
@@ -850,6 +874,8 @@ export function KdsInventoryPage() {
             >
               ⏳ تواريخ الصلاحية ({batchSummary.expiredCount + batchSummary.criticalCount})
             </button>
+            )}
+            {tabOn('recipes') && (
             <button
               type="button"
               onClick={() => switchTab('recipes')}
@@ -857,6 +883,8 @@ export function KdsInventoryPage() {
             >
               📋 مقادير الأصناف وتكلفتها
             </button>
+            )}
+            {tabOn('stocktake') && (
             <button
               type="button"
               onClick={() => switchTab('stocktake')}
@@ -864,6 +892,8 @@ export function KdsInventoryPage() {
             >
               📝 الجرد الدوري
             </button>
+            )}
+            {tabOn('transfers') && (
             <button
               type="button"
               onClick={() => switchTab('transfers')}
@@ -871,9 +901,16 @@ export function KdsInventoryPage() {
             >
               🔁 تحويل للفروع
             </button>
+            )}
           </>
         )}
       </div>
+
+      {tab === null && (
+        <p className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm font-bold text-gray-700">
+          صاحب المحل أوقف الأقسام المتاحة لحسابك من هذه الشاشة.
+        </p>
+      )}
 
       {!canShowKdsTabs && !canShowInventoryTabs && (
         <div className="bg-white rounded-2xl border border-amber-200 p-6 text-center space-y-2">

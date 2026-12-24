@@ -47,6 +47,7 @@ import {
   publishActiveTenantMenuToLan,
   syncHostOpsToLan,
 } from '../../services/localLanBridge';
+import { isFeatureOn, isSectionOn } from '../../services/appPrefs';
 import { isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
 import { AutoDailyRunner } from './AutoDailyRunner';
 import { CommandPaletteModal } from './CommandPaletteModal';
@@ -505,14 +506,17 @@ export function AppLayout() {
   const activeBranches = branches.filter((b) => b.active);
   const planBadgeMap = { free: 'FREE', basic: 'BASIC', pro: 'PRO', enterprise: 'ENT' };
   const moreDefs: NavDef[] = [
+    { to: '/settings', section: 'settings', icon: '🎛️', label: 'تشغيل وإيقاف المميزات' },
     { to: '/saas-hub', section: 'saas-hub', icon: '🏢', label: 'المنشأة والأصناف' },
     { to: '/purchases', section: 'purchases', icon: '🛒', label: 'المشتريات والموردون' },
     { to: '/expenses', section: 'expenses', icon: '💸', label: 'المصروفات' },
     { to: '/cloud-zatca', section: 'cloud-zatca', icon: '🏛️', label: 'الفوترة الإلكترونية والطباعة' },
     { to: '/qr-studio', section: 'qr-studio', icon: '🔳', label: 'باركود المنيو والنسخ الاحتياطي' },
   ];
-  const moreItems = moreDefs.filter((item) =>
-    canStaffAccessSection(item.section, isSuperAdmin, activeStaff)
+  const moreItems = moreDefs.filter(
+    (item) =>
+      canStaffAccessSection(item.section, isSuperAdmin, activeStaff) &&
+      isSectionOn(activeTenant, item.section)
   );
 
   const canManageStaff = canManageStaffAccounts(isSuperAdmin, activeStaff);
@@ -521,8 +525,10 @@ export function AppLayout() {
     hasStaffPermission(activeStaff, 'canManageCatalog') ||
     hasStaffPermission(activeStaff, 'canManagePurchases');
   const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
-  const accessiblePrimaryTabs = PRIMARY_TABS.filter((tab) =>
-    canStaffAccessSection(tab.section, isSuperAdmin, activeStaff)
+  const accessiblePrimaryTabs = PRIMARY_TABS.filter(
+    (tab) =>
+      canStaffAccessSection(tab.section, isSuperAdmin, activeStaff) &&
+      isSectionOn(activeTenant, tab.section)
   ).map((tab) =>
     tab.section === 'kds'
       ? !canManageInventory
@@ -748,7 +754,7 @@ export function AppLayout() {
                           </span>
                         </Link>
                       )}
-                      {activeTenant && (
+                      {activeTenant && isFeatureOn(activeTenant, 'qrMenu') && (
                         <Link
                           to={`/m/${encodeURIComponent(activeTenant.slug)}${
                             activeBranch?.id ? `?branch=${encodeURIComponent(activeBranch.id)}` : ''
@@ -765,7 +771,7 @@ export function AppLayout() {
                           <span className="text-[10px] text-gray-500">↗</span>
                         </Link>
                       )}
-                      {activeTenant && (isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog')) && (
+                      {activeTenant && isFeatureOn(activeTenant, 'loyalty') && (isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog')) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -838,7 +844,7 @@ export function AppLayout() {
                 </button>
               )}
 
-              {activeTenant && (() => {
+              {activeTenant && isFeatureOn(activeTenant, 'aiAssistant') && (() => {
                 const hasAiAccess =
                   isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'aiAssistant');
                 return (

@@ -1,0 +1,173 @@
+import { useState } from 'react';
+import type { AppPrefs } from '../../contracts/types';
+import {
+  FEATURE_GROUPS,
+  FEATURE_SWITCHES,
+  getAppPrefs,
+  PRESETS,
+  type FeatureSwitchKey,
+  type PosView,
+} from '../../services/appPrefs';
+import { updateAppPrefs } from '../../services/appPrefsRepo';
+import { useAuthStore } from '../../stores/authStore';
+import { useUiStore } from '../../stores/uiStore';
+
+function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={onToggle}
+      className="shrink-0 inline-flex items-center gap-2 h-11 px-1"
+    >
+      <span className={`w-10 text-xs font-extrabold ${on ? 'text-emerald-700' : 'text-gray-500'}`}>
+        {on ? 'شغّال' : 'موقوف'}
+      </span>
+      <span
+        className={`relative w-12 h-7 rounded-full transition-colors ${on ? 'bg-emerald-600' : 'bg-gray-300'}`}
+      >
+        <span
+          className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-6' : 'left-1'}`}
+        />
+      </span>
+    </button>
+  );
+}
+
+const VIEWS: ReadonlyArray<{ id: PosView; icon: string; name: string; hint: string }> = [
+  { id: 'simple', icon: '👌', name: 'مبسّطة', hint: 'أصناف كبيرة، نقدي أو شبكة، وزر بيع. الباقي داخل «أدوات أكثر».' },
+  { id: 'pro', icon: '🧮', name: 'احترافية', hint: 'كل الأدوات ظاهرة أمام الكاشير.' },
+];
+
+export function FeatureSettingsPage() {
+  const tenant = useAuthStore((s) => s.activeTenant);
+  const showToast = useUiStore((s) => s.showToast);
+  const openConfirm = useUiStore((s) => s.openConfirm);
+  const [saving, setSaving] = useState(0);
+  if (!tenant) return null;
+
+  const prefs = getAppPrefs(tenant);
+  const change = async (fn: (prev: AppPrefs) => AppPrefs, done?: string) => {
+    setSaving((n) => n + 1);
+    try {
+      await updateAppPrefs(tenant, fn);
+      if (done) showToast(done, 'forest');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر حفظ الإعداد', 'rose');
+    } finally {
+      setSaving((n) => n - 1);
+    }
+  };
+  const toggle = (key: FeatureSwitchKey) =>
+    void change((p) => ({
+      ...p,
+      off: p.off.includes(key) ? p.off.filter((k) => k !== key) : [...p.off, key],
+    }));
+  const activePreset = PRESETS.find(
+    (p) =>
+      p.prefs.pos_view === prefs.pos_view &&
+      p.prefs.off.length === prefs.off.length &&
+      p.prefs.off.every((k) => prefs.off.includes(k))
+  );
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      <header className="space-y-1">
+        <h1 className="text-xl font-black text-gray-900">تشغيل وإيقاف المميزات</h1>
+        <p className="text-sm text-gray-600">
+          أوقف ما لا تستخدمه ليختفي من كل الأجهزة. بياناتك لا تُحذف، وترجع كما هي عند التشغيل.
+        </p>
+        <p className="text-xs text-gray-500" aria-live="polite">
+          {saving > 0 ? 'جاري الحفظ...' : 'كل تغيير يُحفظ مباشرة.'}
+        </p>
+      </header>
+
+      <section className="space-y-2">
+        <h2 className="text-base font-extrabold text-gray-900">اختيار سريع حسب نشاطك</h2>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {PRESETS.map((p) => {
+            const active = activePreset?.id === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (active) return;
+                  openConfirm({
+                    title: `تطبيق «${p.name}»؟`,
+                    message: 'سيتم تغيير كل أزرار التشغيل والإيقاف حسب هذا الاختيار. بياناتك لا تتأثر، وتقدر تعدل أي زر بعدها.',
+                    confirmLabel: 'تطبيق',
+                    onConfirm: () =>
+                      void change(() => ({ ...p.prefs, off: [...p.prefs.off] }), `✅ تم تطبيق «${p.name}»`),
+                  });
+                }}
+                className={`text-right rounded-2xl border p-4 space-y-1 transition-colors ${
+                  active ? 'border-forest bg-forest-soft' : 'border-gray-200 bg-white hover:border-forest'
+                }`}
+              >
+                <span className="block text-sm font-extrabold text-gray-900">
+                  {p.icon} {p.name} {active && '✓'}
+                </span>
+                <span className="block text-xs text-gray-600 leading-relaxed">{p.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-base font-extrabold text-gray-900">شكل شاشة المبيعات</h2>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={prefs.pos_view === v.id}
+              onClick={() => void change((p) => ({ ...p, pos_view: v.id }))}
+              className={`text-right rounded-2xl border p-4 space-y-1 transition-colors ${
+                prefs.pos_view === v.id ? 'border-forest bg-forest-soft' : 'border-gray-200 bg-white hover:border-forest'
+              }`}
+            >
+              <span className="block text-sm font-extrabold text-gray-900">
+                {v.icon} {v.name} {prefs.pos_view === v.id && '✓'}
+              </span>
+              <span className="block text-xs text-gray-600 leading-relaxed">{v.hint}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">
+          هذا الشكل لكل الأجهزة. وأي كاشير يقدر يبدّل على جهازه من أعلى شاشة المبيعات.
+        </p>
+      </section>
+
+      {FEATURE_GROUPS.map((g) => (
+        <section key={g.id} className="space-y-2">
+          <h2 className="text-base font-extrabold text-gray-900">{g.title}</h2>
+          <ul className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
+            {FEATURE_SWITCHES.filter((f) => f.group === g.id).map((f) => (
+              <li key={f.key} className="flex items-center justify-between gap-3 px-4 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-gray-900">
+                    {f.icon} {f.name}
+                  </p>
+                  <p className="text-xs text-gray-600">{f.hint}</p>
+                </div>
+                <Switch on={!prefs.off.includes(f.key)} label={f.name} onToggle={() => toggle(f.key)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      <p className="text-xs text-gray-600">
+        لو فيه شيء مفتوح، مثل حجز لم يُسلَّم أو دين على عميل، يظل قسمه ظاهرًا حتى ينتهي.
+        والمخزون يستمر في الخصم تلقائيًا حتى لو أخفيت قسم الخامات.
+      </p>
+    </div>
+  );
+}
+
+export default FeatureSettingsPage;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Order } from '../../contracts/types';
+import { isFeatureOn, isSectionOn } from '../../services/appPrefs';
 import {
   canStaffAccessSection,
   checkSectionSubscriptionAccess,
@@ -149,6 +150,7 @@ export function CommandPaletteModal({
       { id: 'nav-shifts', section: 'shifts', to: '/shifts', icon: '🔐', title: 'الصندوق والورديات والمرتجعات', sub: 'التنقل السريع' },
       { id: 'nav-purch', section: 'purchases', to: '/purchases', icon: '🛒', title: 'المشتريات والموردون وكشوف الحساب', sub: 'المحاسبة' },
       { id: 'nav-exp', section: 'expenses', to: '/expenses', icon: '💸', title: 'المصروفات التشغيلية', sub: 'المحاسبة' },
+      { id: 'nav-settings', section: 'settings', to: '/settings', icon: '🎛️', title: 'تشغيل وإيقاف المميزات', sub: 'الإعدادات' },
       { id: 'nav-hub', section: 'saas-hub', to: '/saas-hub', icon: '🏢', title: 'بيانات المنشأة والأصناف والمنيو', sub: 'الإعدادات' },
       { id: 'nav-cloud', section: 'cloud-zatca', to: '/cloud-zatca', icon: '🏛️', title: 'الفوترة الإلكترونية والطباعة وواتساب', sub: 'الربط التقني' },
       { id: 'nav-qr', section: 'qr-studio', to: '/qr-studio', icon: '🔳', title: 'باركود المنيو والنسخ الاحتياطي', sub: 'الإعدادات' },
@@ -158,6 +160,7 @@ export function CommandPaletteModal({
 
     for (const n of navDefs) {
       if (!canStaffAccessSection(n.section, isSuperAdmin, activeStaff)) continue;
+      if (!isSectionOn(activeTenant, n.section)) continue;
       const subCheck = checkSectionSubscriptionAccess(n.section, isSuperAdmin, activeTenant, planMatrix);
       list.push({
         id: n.id,
@@ -176,7 +179,7 @@ export function CommandPaletteModal({
 
     const canCatalog = isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog');
     const actionItems: CommandItem[] = [
-      ...(canCatalog
+      ...(canCatalog && isFeatureOn(activeTenant, 'qrMenu')
         ? [
             {
               id: 'act-menu-studio',
@@ -191,6 +194,10 @@ export function CommandPaletteModal({
                 onOpenMenuDesigner();
               },
             },
+          ]
+        : []),
+      ...(canCatalog && isFeatureOn(activeTenant, 'loyalty')
+        ? [
             {
               id: 'act-wallet-studio',
               icon: '💳',

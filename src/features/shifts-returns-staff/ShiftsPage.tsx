@@ -18,6 +18,7 @@ import {
   getOrderReturnSummary,
   roundMoney,
 } from '../../services/mathEngine';
+import { isFeatureOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
@@ -89,7 +90,15 @@ export function ShiftsPage() {
               ? 'daily'
               : 'shifts';
 
-  const [tab, setTab] = useState<SubTab>(initialTab);
+  const [selectedTab, setTab] = useState<SubTab>(initialTab);
+  const attendanceOn = isFeatureOn(activeTenant, 'attendance');
+  const payrollOn = isFeatureOn(activeTenant, 'payroll');
+  const tab: SubTab =
+    (selectedTab === 'attendance' && !attendanceOn) || (selectedTab === 'payroll' && !payrollOn)
+      ? !hasShiftsReturnsFeature && canManageStaffEarly
+        ? 'staff'
+        : 'shifts'
+      : selectedTab;
   const [shiftsPage, setShiftsPage] = useState(1);
   const [returnsPage, setReturnsPage] = useState(1);
 
@@ -416,14 +425,16 @@ export function ShiftsPage() {
             👥 حسابات الموظفين والصلاحيات
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => handleSelectTab('attendance')}
-          className={`segmented-item ${tab === 'attendance' ? 'is-active' : ''}`}
-        >
-          🕒 الحضور والانصراف
-        </button>
-        {canManagePayroll && (
+        {attendanceOn && (
+          <button
+            type="button"
+            onClick={() => handleSelectTab('attendance')}
+            className={`segmented-item ${tab === 'attendance' ? 'is-active' : ''}`}
+          >
+            🕒 الحضور والانصراف
+          </button>
+        )}
+        {canManagePayroll && payrollOn && (
           <button
             type="button"
             onClick={() => handleSelectTab('payroll')}

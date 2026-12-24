@@ -38,6 +38,7 @@ import {
 } from '../../services/tenantBackup';
 import { computeCashMovement } from '../../services/ownerMoney';
 import { computeTableTabSubtotal } from '../../services/tableTabHelpers';
+import { isSectionOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -823,10 +824,12 @@ export function ManagementPage() {
   const canManageCatalog = isSuperAdmin || hasStaffPermission(activeStaff, 'canManageCatalog');
   const canOpenExpenses =
     canStaffAccessSection('expenses', isSuperAdmin, activeStaff) &&
-    checkSectionSubscriptionAccess('expenses', isSuperAdmin, activeTenant, planMatrix).allowed;
+    checkSectionSubscriptionAccess('expenses', isSuperAdmin, activeTenant, planMatrix).allowed &&
+    isSectionOn(activeTenant, 'expenses');
   const canOpenPurchases =
     canStaffAccessSection('purchases', isSuperAdmin, activeStaff) &&
-    checkSectionSubscriptionAccess('purchases', isSuperAdmin, activeTenant, planMatrix).allowed;
+    checkSectionSubscriptionAccess('purchases', isSuperAdmin, activeTenant, planMatrix).allowed &&
+    isSectionOn(activeTenant, 'purchases');
   const hasShiftsFeature = checkSectionSubscriptionAccess('shifts', isSuperAdmin, activeTenant, planMatrix).allowed;
   const canViewShiftsSection = canStaffAccessSection('shifts', isSuperAdmin, activeStaff) && hasShiftsFeature;
   const canManageShift = (isSuperAdmin || hasStaffPermission(activeStaff, 'canManageShift')) && hasShiftsFeature;
@@ -834,8 +837,10 @@ export function ManagementPage() {
   const canOpenPos = canStaffAccessSection('pos', isSuperAdmin, activeStaff);
   const canOpenKds =
     canStaffAccessSection('kds', isSuperAdmin, activeStaff) &&
-    checkSectionSubscriptionAccess('kds', isSuperAdmin, activeTenant, planMatrix).allowed;
-  const canOpenQrStudio = canStaffAccessSection('qr-studio', isSuperAdmin, activeStaff);
+    checkSectionSubscriptionAccess('kds', isSuperAdmin, activeTenant, planMatrix).allowed &&
+    isSectionOn(activeTenant, 'kds');
+  const canOpenQrStudio =
+    canStaffAccessSection('qr-studio', isSuperAdmin, activeStaff) && isSectionOn(activeTenant, 'qr-studio');
   const maxProductsLimit = getActiveTenantLimits(activeTenant, planMatrix).max_products;
 
   const shareWhatsApp = () => {

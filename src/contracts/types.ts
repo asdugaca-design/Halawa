@@ -159,6 +159,14 @@ export interface ZatcaConfig {
   card_fees?: CardFeeConfig;
   /** Work hours and payroll rules, kept here for the same reason */
   attendance?: AttendanceConfig;
+  /** Which features the shop uses, and how the sales screen looks */
+  app_prefs?: AppPrefs;
+}
+
+export interface AppPrefs {
+  pos_view: 'simple' | 'pro';
+  /** Keys from FEATURE_SWITCHES that the shop switched off */
+  off: string[];
 }
 
 export interface AttendancePersonConfig {

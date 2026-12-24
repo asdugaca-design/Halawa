@@ -109,6 +109,7 @@ const ROUTE_META: Record<
   'saas-hub': { path: '/saas-hub', label: 'المنشأة والمنيو' },
   'cloud-zatca': { path: '/cloud-zatca', label: 'السحابة و ZATCA' },
   'qr-studio': { path: '/qr-studio', label: 'باركود المنيو والإعدادات' },
+  settings: { path: '/settings', label: 'تشغيل وإيقاف المميزات' },
 };
 
 export function normalizeArabicSearch(text: string): string {

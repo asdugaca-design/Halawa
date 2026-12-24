@@ -24,6 +24,7 @@ import {
   roundMoney,
 } from '../../services/mathEngine';
 import { isTablesDisabledForTenant } from '../../services/sweetsMode';
+import { isFeatureOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -101,7 +102,7 @@ export function InvoicesPage() {
 
   const tabParam = searchParams.get('tab');
   type InvoicesSection = 'invoices' | 'customers' | 'routes' | 'quotations' | 'preorders' | 'trays' | 'coupons';
-  const activeSection: InvoicesSection =
+  const requestedSection: InvoicesSection =
     tabParam === 'customers'
       ? 'customers'
       : tabParam === 'routes'
@@ -276,6 +277,21 @@ export function InvoicesPage() {
       dec
     );
   }, [customers, orders, creditNotes, customerPayments, dec]);
+  const routesSummary = summarizeDeliveryRoutes(deliveryRoutes, toLocalDateIso(), dec);
+  const traysSummary = summarizeTrayCustodies(trayCustodies, toLocalDateIso(), dec);
+
+  // Money or goods still out keep their section visible until settled, even when it is switched off
+  const sectionOn: Record<InvoicesSection, boolean> = {
+    invoices: true,
+    customers:
+      isFeatureOn(activeTenant, 'customers') || isFeatureOn(activeTenant, 'creditSales') || totalOpenReceivables > 0,
+    routes: isFeatureOn(activeTenant, 'delivery') || routesSummary.activeRoutesCount > 0,
+    quotations: isFeatureOn(activeTenant, 'quotations'),
+    preorders: isFeatureOn(activeTenant, 'bookings') || preOrderSummary.activeCount > 0,
+    trays: isFeatureOn(activeTenant, 'trays') || traysSummary.totalTraysOut > 0,
+    coupons: isFeatureOn(activeTenant, 'discounts'),
+  };
+  const activeSection: InvoicesSection = sectionOn[requestedSection] ? requestedSection : 'invoices';
 
   if (!activeTenant || !activeBranch || (!activeStaff && !isSuperAdmin)) return null;
 
@@ -436,6 +452,7 @@ export function InvoicesPage() {
         >
           🧾 سجل الفواتير ({orders.length})
         </button>
+        {sectionOn.customers && (
         <button
           type="button"
           onClick={() => setActiveSection('customers')}
@@ -448,13 +465,17 @@ export function InvoicesPage() {
             </span>
           )}
         </button>
+        )}
+        {sectionOn.routes && (
         <button
           type="button"
           onClick={() => setActiveSection('routes')}
           className={`segmented-item ${activeSection === 'routes' ? 'is-active' : ''}`}
         >
-          🚚 التوزيع والمناديب ({summarizeDeliveryRoutes(deliveryRoutes, toLocalDateIso(), dec).activeRoutesCount || deliveryRoutes.length})
+          🚚 التوزيع والمناديب ({routesSummary.activeRoutesCount || deliveryRoutes.length})
         </button>
+        )}
+        {sectionOn.quotations && (
         <button
           type="button"
           onClick={() => setActiveSection('quotations')}
@@ -462,6 +483,8 @@ export function InvoicesPage() {
         >
           📄 عروض الأسعار ({summarizeQuotations(quotations, toLocalDateIso(), dec).openCount || quotations.length})
         </button>
+        )}
+        {sectionOn.preorders && (
         <button
           type="button"
           onClick={() => setActiveSection('preorders')}
@@ -474,14 +497,17 @@ export function InvoicesPage() {
             </span>
           )}
         </button>
+        )}
+        {sectionOn.trays && (
         <button
           type="button"
           onClick={() => setActiveSection('trays')}
           className={`segmented-item ${activeSection === 'trays' ? 'is-active' : ''}`}
         >
-          🍽️ عُهدة الصواني ({summarizeTrayCustodies(trayCustodies, toLocalDateIso(), dec).totalTraysOut})
+          🍽️ عُهدة الصواني ({traysSummary.totalTraysOut})
         </button>
-        {canManageCatalog && (
+        )}
+        {canManageCatalog && sectionOn.coupons && (
           <button
             type="button"
             onClick={() => {

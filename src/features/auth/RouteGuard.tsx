@@ -9,6 +9,7 @@ import {
   isTenantSuspendedOrExpired,
   type AppSectionKey,
 } from '../../services/entitlements';
+import { isSectionOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 
 interface RouteGuardProps {
@@ -194,6 +195,23 @@ export function RouteGuard({ section, children }: RouteGuardProps) {
             💬 تواصل عبر واتساب للترقية
           </a>
         </div>
+      </div>
+    );
+  }
+
+  if (!isSectionOn(activeTenant, section)) {
+    const isOwner = canStaffAccessSection('settings', isSuperAdmin, activeStaff);
+    return (
+      <div className="max-w-lg mx-auto my-12 bg-white rounded-2xl border border-gray-200 p-6 text-center space-y-3">
+        <h2 className="font-extrabold text-base text-gray-900">هذا القسم موقوف</h2>
+        <p className="text-sm text-gray-600">
+          {isOwner
+            ? 'بياناته محفوظة، وتقدر تشغّله من جديد في أي وقت.'
+            : 'صاحب المحل أوقفه من الإعدادات.'}
+        </p>
+        <Link to={isOwner ? '/settings' : '/pos'} className="btn btn-primary btn-md">
+          {isOwner ? 'تشغيل وإيقاف المميزات' : 'شاشة الكاشير'}
+        </Link>
       </div>
     );
   }

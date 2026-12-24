@@ -24,6 +24,7 @@ import type {
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { resolveCustomerProductPrice } from '../services/b2bDistribution';
 import { generateUuidV4 } from '../services/crypto';
+import { isFeatureOn } from '../services/appPrefs';
 import { withBoxContentsNote } from '../services/productBoxes';
 import {
   addDaysIso,
@@ -1252,7 +1253,8 @@ export const usePosStore = create<PosState>((set, get) => ({
             tableTabToClose.sent_quantities || state.activeTableTabSentQty || {}
           )
         : orderRecord.items;
-      const shouldCreateKds = !tableTabToClose || kdsItemsForSale.length > 0;
+      const shouldCreateKds =
+        isFeatureOn(tenant, 'prepScreen') && (!tableTabToClose || kdsItemsForSale.length > 0);
       const kdsTicket: KdsTicket | null = shouldCreateKds
         ? {
             id: generateUuidV4(),

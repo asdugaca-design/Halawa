@@ -21,6 +21,7 @@ import {
   RESTAURANT_REMOVAL_PRESETS,
   SWEETS_REMOVAL_PRESETS,
 } from '../../services/sweetsMode';
+import { isFeatureOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -819,6 +820,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         </div>
 
         {/* Assorted box: one price, stock deducted from the items inside */}
+        {(boxMode || isFeatureOn(activeTenant, 'boxes')) && (
         <div className={`rounded-2xl p-3 border space-y-2 ${boxMode ? 'bg-amber-50 border-amber-300' : 'bg-stoneBg border-gray-200'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 font-extrabold text-gray-800 cursor-pointer">
@@ -931,6 +933,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             </>
           )}
         </div>
+        )}
 
         {/* BOM Recipe Linking (requires inventoryBom subscription feature) */}
         {hasBomFeature && rawMaterials.length > 0 && (

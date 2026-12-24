@@ -236,6 +236,7 @@ export type AppSectionKey =
   | 'saas-hub'
   | 'cloud-zatca'
   | 'qr-studio'
+  | 'settings'
   | 'admin-portal';
 
 export function canStaffAccessSection(
@@ -256,6 +257,8 @@ export function canStaffAccessSection(
         hasStaffPermission(staff, 'canViewReports') ||
         hasStaffPermission(staff, 'canRefund')
       );
+    case 'settings':
+      return staff.role === 'owner';
     case 'management':
       return hasStaffPermission(staff, 'canViewReports');
     case 'expenses':
@@ -322,6 +325,7 @@ export function getSectionKeyFromPathname(pathname: string): AppSectionKey | nul
     'saas-hub',
     'cloud-zatca',
     'qr-studio',
+    'settings',
     'admin-portal',
   ]);
   return valid.has(seg) ? (seg as AppSectionKey) : null;

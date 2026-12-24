@@ -36,6 +36,7 @@ import {
   normalizeQty,
   roundMoney,
 } from '../../services/mathEngine';
+import { getAppPrefs, isFeatureOn, readDevicePosView, saveDevicePosView, type PosView } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useFinanceStore } from '../../stores/financeStore';
@@ -285,6 +286,9 @@ export function PosPage() {
   const [scaleReading, setScaleReading] = useState<ScaleReading | null>(null);
   const [scaleBusy, setScaleBusy] = useState(false);
   const [manualWeightKg, setManualWeightKg] = useState('');
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [cartMoreOpen, setCartMoreOpen] = useState(false);
+  const [, refreshPosView] = useState(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [cartPanelEl, setCartPanelEl] = useState<HTMLDivElement | null>(null);
@@ -544,6 +548,18 @@ export function PosPage() {
   }, [products, selectedCatId, popularProductIds, debouncedQuery]);
 
   const tablesDisabled = isTablesDisabledForTenant(activeTenant);
+  const shopPosView = getAppPrefs(activeTenant).pos_view;
+  const posView = readDevicePosView(activeTenant?.id || '', shopPosView);
+  const simpleView = posView === 'simple';
+  const showTools = !simpleView || toolsOpen;
+  const showCartMore = !simpleView || cartMoreOpen;
+  const choosePosView = (view: PosView) => {
+    if (!activeTenant) return;
+    saveDevicePosView(activeTenant.id, shopPosView, view);
+    setToolsOpen(false);
+    setCartMoreOpen(false);
+    refreshPosView((n) => n + 1);
+  };
   const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
   const autoPrintPrep = isAutoPrintPrepEnabled(activeTenant);
 
@@ -908,7 +924,7 @@ export function PosPage() {
   };
 
   const handleHoldCurrent = async () => {
-    if (!activeTenant || !activeBranch) return;
+    if (!activeTenant || !activeBranch || !isFeatureOn(activeTenant, 'heldOrders')) return;
     if (!canSell) {
       showToast('🔒 حسابك لا يملك صلاحية البيع أو تعليق الطلبات', 'amber');
       return;
@@ -1227,6 +1243,22 @@ export function PosPage() {
     showToast(`🎟️ تم تطبيق كود الخصم ${res.coupon.code}`, 'forest');
   };
 
+  // Whatever the current sale already uses stays visible, even in the simple view or after a switch-off
+  const discountInUse = Boolean(appliedCoupon) || discountInput > 0;
+  const customerInUse =
+    Boolean(selectedCreditCustomer || customerName || customerPhone || notes) || pricingTier === 'wholesale';
+  const weightInUse = Boolean(scaleLabel || activeScaleWeightKg);
+  const customersOn = isFeatureOn(activeTenant, 'customers');
+  const discountsOn = isFeatureOn(activeTenant, 'discounts');
+  const itemOptionsOn = isFeatureOn(activeTenant, 'itemOptions') && !simpleView;
+  const showCustomerButton = customerInUse || (customersOn && showCartMore);
+  const showDiscountButton = discountInUse || (discountsOn && showCartMore);
+  const showWeightButton = weightInUse || (isFeatureOn(activeTenant, 'weightSales') && showTools);
+  const showSplit = paymentMethod === 'split' || (isFeatureOn(activeTenant, 'splitPayment') && showCartMore);
+  const showCredit = paymentMethod === 'credit' || (isFeatureOn(activeTenant, 'creditSales') && showCartMore);
+  const cartHasMore =
+    customersOn || discountsOn || isFeatureOn(activeTenant, 'splitPayment') || isFeatureOn(activeTenant, 'creditSales');
+
   const cashChange =
     paymentMethod === 'cash' ? computeCashChange(totals.grandTotal, cashReceived, dec) : 0;
 
@@ -1413,6 +1445,7 @@ export function PosPage() {
               )}
             </div>
 
+            {showTools && (
             <button
               type="button"
               onClick={() => {
@@ -1438,8 +1471,9 @@ export function PosPage() {
               <span>🖨️</span>
               <span>{langMode === 'en' ? 'Last Receipt' : 'آخر فاتورة'}</span>
             </button>
+            )}
 
-            {canToggleQuickAvailability && (
+            {canToggleQuickAvailability && showTools && (
               <button
                 type="button"
                 onClick={() => setQuickAvailOpen(true)}
@@ -1452,21 +1486,23 @@ export function PosPage() {
 
             {canManageShift && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setCashMoveOpen(true)}
-                  className="btn btn-secondary btn-sm"
-                >
-                  <span>💵</span>
-                  <span>{langMode === 'en' ? 'Cash' : 'صندوق'}</span>
-                </button>
+                {showTools && (
+                  <button
+                    type="button"
+                    onClick={() => setCashMoveOpen(true)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <span>💵</span>
+                    <span>{langMode === 'en' ? 'Cash' : 'صندوق'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCloseShiftOpen(true)}
                   className="btn btn-danger btn-sm"
                 >
                   <span>🔒</span>
-                  <span>{langMode === 'en' ? 'Close Z' : 'إغلاق Z'}</span>
+                  <span>{langMode === 'en' ? 'Close Z' : simpleView ? 'قفل الوردية' : 'إغلاق Z'}</span>
                 </button>
               </>
             )}
@@ -1484,7 +1520,7 @@ export function PosPage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {lastSentKdsTicket && (
+            {lastSentKdsTicket && showTools && (
               <button
                 type="button"
                 onClick={() => {
@@ -1516,31 +1552,67 @@ export function PosPage() {
                 <span>طاولات ({tableTabs.length})</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setHeldModalOpen(true)}
-              className={`btn btn-sm ${heldOrders.length > 0 ? 'btn-accent' : 'btn-ghost'}`}
-              title="الطلبات المعلقة (F8 لتعليق الحالي)"
-            >
-              <span>⏸️</span>
-              <span>معلق ({heldOrders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPosLocked(true)}
-              title="قفل شاشة الكاشير برمز PIN (F10)"
-              className="btn btn-ghost btn-icon-sm"
-            >
-              🔐
-            </button>
-            <button
-              type="button"
-              onClick={() => setShortcutsOpen(true)}
-              title="دليل اختصارات لوحة المفاتيح (?)"
-              className="hidden sm:inline-flex btn btn-ghost btn-icon-sm"
-            >
-              ⌨️
-            </button>
+            {(heldOrders.length > 0 || (isFeatureOn(activeTenant, 'heldOrders') && showTools)) && (
+              <button
+                type="button"
+                onClick={() => setHeldModalOpen(true)}
+                className={`btn btn-sm ${heldOrders.length > 0 ? 'btn-accent' : 'btn-ghost'}`}
+                title="الطلبات المعلقة (F8 لتعليق الحالي)"
+              >
+                <span>⏸️</span>
+                <span>معلق ({heldOrders.length})</span>
+              </button>
+            )}
+            {showTools && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPosLocked(true)}
+                  title="قفل شاشة الكاشير برمز PIN (F10)"
+                  aria-label="قفل شاشة الكاشير"
+                  className="btn btn-ghost btn-icon-sm"
+                >
+                  🔐
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(true)}
+                  title="دليل اختصارات لوحة المفاتيح (?)"
+                  aria-label="اختصارات لوحة المفاتيح"
+                  className="hidden sm:inline-flex btn btn-ghost btn-icon-sm"
+                >
+                  ⌨️
+                </button>
+              </>
+            )}
+            {simpleView && (
+              <button
+                type="button"
+                aria-expanded={toolsOpen}
+                onClick={() => setToolsOpen((v) => !v)}
+                className={`btn btn-sm ${toolsOpen ? 'btn-soft' : 'btn-ghost'}`}
+              >
+                {toolsOpen ? 'إخفاء الأدوات' : 'أدوات أكثر'}
+              </button>
+            )}
+            <div className="segmented-group" role="group" aria-label="شكل شاشة المبيعات">
+              {(
+                [
+                  ['simple', 'مبسّط'],
+                  ['pro', 'احترافي'],
+                ] as const
+              ).map(([view, label]) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={posView === view}
+                  onClick={() => choosePosView(view)}
+                  className={`segmented-item !h-7 !px-2 !text-[11px] ${posView === view ? 'is-active' : ''}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1836,7 +1908,7 @@ export function PosPage() {
       )}
 
       {/* Conditional Active Prep Queue Strip in POS (lets cashiers manage prep without a 2nd screen) */}
-      {(isSweetsShop || autoPrintPrep) && inProgressPrepTickets.length > 0 && (
+      {isFeatureOn(activeTenant, 'prepScreen') && showTools && (isSweetsShop || autoPrintPrep) && inProgressPrepTickets.length > 0 && (
         <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-amber-950">
             🧁 طلبات بانتظار / قيد التحضير ({inProgressPrepTickets.length}):
@@ -1880,7 +1952,7 @@ export function PosPage() {
       )}
 
       {/* Conditional Ready Pager Delivery Strip (Hidden when 0) */}
-      {readyTickets.length > 0 && (
+      {isFeatureOn(activeTenant, 'prepScreen') && readyTickets.length > 0 && (
         <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-emerald-950">
             📟 {isSweetsShop ? 'طلبات جاهزة للاستلام' : 'طلبات جاهزة للاستلام من المطبخ'} ({readyTickets.length}):
@@ -1945,11 +2017,12 @@ export function PosPage() {
                     handleScannedBarcodeInput(searchInput, false);
                   }
                 }}
-                placeholder="ابحث بالاسم أو امسح الباركود / ملصق الميزان (F2)..."
+                placeholder={simpleView ? 'ابحث عن صنف...' : 'ابحث بالاسم أو امسح الباركود / ملصق الميزان (F2)...'}
                 className="w-full h-9 pr-9 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest focus:bg-white"
               />
             </div>
 
+            {showTools && (
             <button
               type="button"
               onClick={() => setCameraScannerOpen(true)}
@@ -1959,7 +2032,9 @@ export function PosPage() {
               <span>📷</span>
               <span className="hidden sm:inline">كاميرا</span>
             </button>
+            )}
 
+            {showWeightButton && (
             <button
               type="button"
               onClick={() => setScaleBarOpen((v) => !v)}
@@ -1973,7 +2048,9 @@ export function PosPage() {
                 {activeScaleWeightKg ? `${activeScaleWeightKg} كجم` : scaleLabel ? 'ميزان متصل' : 'وزن / ميزان'}
               </span>
             </button>
+            )}
 
+            {isFeatureOn(activeTenant, 'quickItem') && showTools && (
             <button
               type="button"
               disabled={!canSell}
@@ -1986,7 +2063,9 @@ export function PosPage() {
               <span>⚡</span>
               <span>صنف سريع</span>
             </button>
+            )}
 
+            {showTools && (
             <div className="segmented-group">
               {(
                 [
@@ -2007,6 +2086,7 @@ export function PosPage() {
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           {/* Categories Filter Strip */}
@@ -2047,7 +2127,7 @@ export function PosPage() {
           </div>
 
           {/* Digital Scale & Quick Weight Bar for Sweets / Bakery Weight Sales */}
-          {scaleBarOpen && (
+          {scaleBarOpen && showWeightButton && (
             <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-extrabold text-amber-950">⚖️ البيع بالوزن (كجم):</span>
@@ -2142,7 +2222,7 @@ export function PosPage() {
                       }}
                       className="text-right space-y-1.5 flex-1 flex flex-col justify-start disabled:cursor-not-allowed"
                     >
-                      <div className="h-20 w-full shrink-0 rounded-xl bg-stoneBg flex items-center justify-center overflow-hidden relative">
+                      <div className={`${simpleView ? 'h-24' : 'h-20'} w-full shrink-0 rounded-xl bg-stoneBg flex items-center justify-center overflow-hidden relative`}>
                         {prod.image_url ? (
                           <img
                             src={prod.image_url}
@@ -2152,7 +2232,7 @@ export function PosPage() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <span className="text-3xl">{prod.emoji || '🍽️'}</span>
+                          <span className={simpleView ? 'text-5xl' : 'text-3xl'}>{prod.emoji || '🍽️'}</span>
                         )}
 
                         {!prod.available ? (
@@ -2170,7 +2250,9 @@ export function PosPage() {
                     </button>
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-gray-100">
-                      <span className="text-xs font-extrabold text-forest whitespace-nowrap">
+                      <span
+                        className={`${simpleView ? 'text-base' : 'text-xs'} font-extrabold text-forest whitespace-nowrap`}
+                      >
                         {(() => {
                           const resolved = resolveCustomerProductPrice(
                             prod,
@@ -2185,6 +2267,7 @@ export function PosPage() {
                           return fmt(resolved.unitPrice);
                         })()}
                       </span>
+                      {itemOptionsOn && (
                       <button
                         type="button"
                         disabled={!prod.available || !canSell}
@@ -2198,6 +2281,7 @@ export function PosPage() {
                       >
                         ⚙️
                       </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -2468,7 +2552,7 @@ export function PosPage() {
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {prodObj && (
+                        {prodObj && isFeatureOn(activeTenant, 'itemOptions') && (
                           <button
                             type="button"
                             onClick={() => {
@@ -2578,7 +2662,7 @@ export function PosPage() {
             </div>
           )}
 
-          {extraDetailsOpen && (
+          {extraDetailsOpen && showCustomerButton && (
             <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2 text-xs">
               {wholesaleOrCreditCustomers.length > 0 && (
                 <div className="space-y-1">
@@ -2736,7 +2820,7 @@ export function PosPage() {
             </div>
           )}
 
-          {discountBarOpen && (
+          {discountBarOpen && showDiscountButton && (
             <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2.5 text-xs">
               {/* Manual Discount Row (Supervisor PIN guarded if cashier) */}
               <div className="space-y-1">
@@ -2886,7 +2970,9 @@ export function PosPage() {
           {/* Pinned footer: payment, total, and checkout */}
           <div className="space-y-2 lg:shrink-0 lg:border-t lg:border-gray-100 lg:pt-2.5">
           {/* Customer & discount toggles stay reachable however long the cart is */}
-          <div className="grid grid-cols-2 gap-1.5">
+          {(showCustomerButton || showDiscountButton) && (
+          <div className="grid grid-flow-col auto-cols-fr gap-1.5">
+            {showCustomerButton && (
             <button
               type="button"
               aria-expanded={extraDetailsOpen}
@@ -2896,6 +2982,8 @@ export function PosPage() {
               <span>👤</span>
               <span>{selectedCreditCustomer ? selectedCreditCustomer.name.slice(0, 14) : 'عميل / جملة'}</span>
             </button>
+            )}
+            {showDiscountButton && (
             <button
               type="button"
               aria-expanded={discountBarOpen}
@@ -2905,10 +2993,12 @@ export function PosPage() {
               <span>🎟️</span>
               <span>خصم / كوبون</span>
             </button>
+            )}
           </div>
+          )}
           {/* Payment Method Segmented Selector */}
           <div className="space-y-2">
-            <div className="segmented-group w-full grid grid-cols-4">
+            <div className="segmented-group w-full grid grid-flow-col auto-cols-fr">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('cash', totals.grandTotal)}
@@ -2923,6 +3013,7 @@ export function PosPage() {
               >
                 💳 شبكة
               </button>
+              {showSplit && (
               <button
                 type="button"
                 onClick={() => setPaymentMethod('split', totals.grandTotal, dec)}
@@ -2930,6 +3021,8 @@ export function PosPage() {
               >
                 🔀 مقسّم
               </button>
+              )}
+              {showCredit && (
               <button
                 type="button"
                 onClick={() => {
@@ -2946,7 +3039,19 @@ export function PosPage() {
               >
                 📋 آجل
               </button>
+              )}
             </div>
+
+            {simpleView && cartHasMore && (
+              <button
+                type="button"
+                aria-expanded={cartMoreOpen}
+                onClick={() => setCartMoreOpen((v) => !v)}
+                className="w-full h-8 text-xs font-bold text-gray-600 hover:text-forest"
+              >
+                {cartMoreOpen ? 'إخفاء الخيارات' : 'خيارات أكثر'}
+              </button>
+            )}
 
             {paymentMethod === 'credit' && (
               <div className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-300 space-y-2 text-xs lg:max-h-[26vh] lg:overflow-y-auto">
@@ -3152,6 +3257,7 @@ export function PosPage() {
 
           {/* Totals Box */}
           <div className="px-1 text-xs">
+            {(!simpleView || totals.totalDiscount > 0 || activeTenant.vat_mode === 'exclusive') && (
             <div className="flex flex-wrap justify-between gap-x-4 text-gray-600">
             <div className="flex gap-1.5">
               <span>المجموع الفرعي:</span>
@@ -3174,6 +3280,7 @@ export function PosPage() {
               <strong className="text-gray-800">{fmt(totals.vatAmount)}</strong>
             </div>
             </div>
+            )}
             <div className="flex justify-between items-baseline font-extrabold text-forest">
               <span className="text-sm">الإجمالي المطلوب:</span>
               <span className="text-2xl leading-tight">{fmt(totals.grandTotal)}</span>
@@ -3436,6 +3543,7 @@ export function PosPage() {
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
         tablesDisabled={tablesDisabled}
+        holdDisabled={!isFeatureOn(activeTenant, 'heldOrders')}
       />
 
       <HeldOrdersModal

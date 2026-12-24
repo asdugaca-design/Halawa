@@ -22,6 +22,7 @@ import { toLocalDateIso } from '../../services/formatters';
 import { formatMoney, getCurrencyInfo } from '../../services/mathEngine';
 import { normalizeAsciiDigits } from '../../services/phoneAuth';
 import { buildMonthlyPayrollSummary, type MonthlyEmployeePayrollRow } from '../../services/workshopControl';
+import { isFeatureOn } from '../../services/appPrefs';
 import { useAuthStore } from '../../stores/authStore';
 import { useFinanceStore } from '../../stores/financeStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -261,7 +262,8 @@ export function AttendancePanel({
   };
 
   const configured = Boolean(config.counted_from);
-  const postable = configured
+  // With payroll switched off, attendance still shows the totals but posts nothing
+  const postable = configured && isFeatureOn(tenant, 'payroll')
     ? rows.filter((r) => ['ready', 'changed'].includes(postingOf(r).status))
     : [];
 
