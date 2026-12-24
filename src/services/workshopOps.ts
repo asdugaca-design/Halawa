@@ -477,13 +477,6 @@ export function summarizePreOrders(
 export function buildPreOrderWhatsAppMessage(preOrder: PreOrder, tenant: Tenant): string {
   const dec = getCurrencyInfo(tenant.currency_code).decimals;
   const fmt = (n: number) => formatMoney(n, tenant.currency_code, tenant.currency_symbol);
-  const depositMethodLabel =
-    preOrder.deposit_method === 'cash'
-      ? 'نقدي'
-      : preOrder.deposit_method === 'card'
-        ? 'شبكة / مدى'
-        : 'تحويل بنكي';
-
   const itemsText = (preOrder.items || [])
     .map((it) => {
       const qtyTxt = Number.isInteger(it.qty) ? `${it.qty}` : `${Number(it.qty.toFixed(3))}`;
@@ -505,8 +498,10 @@ export function buildPreOrderWhatsAppMessage(preOrder: PreOrder, tenant: Tenant)
     itemsText,
     '━━━━━━━━━━━━',
     `الإجمالي الكلي: *${fmt(preOrder.total_amount)}*`,
-    `العربون المدفوع (${depositMethodLabel}): *${fmt(preOrder.deposit_amount)}*`,
-    `المتبقي عند التسليم: *${fmt(preOrder.remaining_amount)}*`,
+    ...(preOrder.status !== 'delivered' && preOrder.deposit_amount > 0
+      ? [`مدفوع سابقاً: *${fmt(preOrder.deposit_amount)}*`]
+      : []),
+    `المطلوب عند الاستلام: *${fmt(preOrder.remaining_amount)}*`,
     ...(preOrder.notes ? [`📝 ملاحظات: ${preOrder.notes}`] : []),
     '',
     'يسعدنا خدمتكم وتجهيز طلبيتكم بأعلى جودة ✨',

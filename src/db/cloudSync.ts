@@ -9,6 +9,7 @@ import type {
   CreditNote,
   Customer,
   CustomerPayment,
+  DailyClosing,
   DeliveryRoute,
   Expense,
   Feedback,
@@ -264,6 +265,7 @@ export async function pullTenantCloudData(
     stockTransfersRes,
     payrollRes,
     trayCustodiesRes,
+    dailyClosingsRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -496,6 +498,15 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<DailyClosing>((from, to) =>
+      client
+        .from('daily_closings')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('business_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -560,6 +571,7 @@ export async function pullTenantCloudData(
       db.stock_transfers,
       db.staff_payroll_entries,
       db.tray_custodies,
+      db.daily_closings,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -945,6 +957,17 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: trayCustodiesRes.complete,
+        });
+      }
+
+      if (!dailyClosingsRes.error && dailyClosingsRes.data) {
+        await reconcileTenantTable({
+          table: db.daily_closings,
+          tenantId,
+          cloudRows: dailyClosingsRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: dailyClosingsRes.complete,
         });
       }
 

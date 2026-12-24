@@ -13,6 +13,7 @@ import { db, writeWithOutbox } from '../../db/dexie';
 import { getActiveTenantLimits, hasSubscriptionFeature } from '../../services/entitlements';
 import { deleteTenantAssetImage, uploadTenantAssetImage } from '../../services/imageCompressor';
 import { calculateTaxBreakdown, formatMoney, generateZatcaTlvBase64 } from '../../services/mathEngine';
+import { getTaxQrVatNumber, isValidSaudiVat, normalizeTaxDigits } from '../../services/saudiCompliance';
 import { seedSweetsStarterCatalog } from '../../services/sweetsMode';
 import { applyBrandTheme } from '../../services/theme';
 import { useAuthStore } from '../../stores/authStore';
@@ -159,7 +160,7 @@ export function SaasHubPage() {
     () =>
       generateZatcaTlvBase64(
         nameAr || activeTenant?.name_ar || 'حلويات POS',
-        vatNumber || '300000000000003',
+        normalizeTaxDigits(vatNumber),
         new Date().toISOString(),
         sampleTotal,
         sampleVatAmt,
@@ -275,8 +276,8 @@ export function SaasHubPage() {
         logo_emoji: logoEmoji.trim() || '🌿',
         logo_url: logoUrl,
         business_type: businessType,
-        vat_number: vatNumber.trim(),
-        cr_number: crNumber.trim(),
+        vat_number: normalizeTaxDigits(vatNumber),
+        cr_number: normalizeTaxDigits(crNumber),
         address: address.trim(),
         phone: phone.trim(),
         currency_code: currObj.code,
@@ -605,12 +606,26 @@ export function SaasHubPage() {
                 <input
                   id="hub-vat-num"
                   type="text"
-                  maxLength={15}
+                  inputMode="numeric"
+                  placeholder="3XXXXXXXXXXXXX3"
                   dir="ltr"
                   value={vatNumber}
                   onChange={(e) => setVatNumber(e.target.value)}
+                  aria-describedby="hub-vat-help"
                   className="w-full h-9 px-3 bg-stoneBg border border-gray-200 rounded-xl font-mono font-bold"
                 />
+                {currencyCode === 'SAR' && (
+                  <p
+                    id="hub-vat-help"
+                    className={`mt-1 text-[11px] font-bold ${
+                      isValidSaudiVat(vatNumber) ? 'text-emerald-700' : 'text-amber-800'
+                    }`}
+                  >
+                    {isValidSaudiVat(vatNumber)
+                      ? '✓ رقم ضريبي بصيغة صحيحة'
+                      : `15 رقمًا تبدأ وتنتهي بـ 3 (المدخل ${normalizeTaxDigits(vatNumber).length}). بدونه يُطبع «إيصال بيع» بلا رمز ضريبي.`}
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="hub-cr-num" className="font-bold text-gray-700 block mb-1">السجل التجاري CR</label>
@@ -843,7 +858,7 @@ export function SaasHubPage() {
 
           {/* Live Thermal ZATCA Preview (5 cols) */}
           <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-gray-200 space-y-3 text-center text-xs">
-            <p className="font-extrabold text-gray-700">معاينة الفاتورة الضريبية المبسّطة وباركود هيئة الزكاة والضريبة</p>
+            <p className="font-extrabold text-gray-700">معاينة الفاتورة ورمزها الضريبي</p>
             <div className="max-w-xs mx-auto bg-white border border-dashed border-gray-300 rounded-2xl p-4 space-y-2.5">
               <div
                 className="w-12 h-12 rounded-xl text-white mx-auto flex items-center justify-center text-2xl overflow-hidden"
@@ -869,7 +884,7 @@ export function SaasHubPage() {
                   <span>{fmtDraft(sampleTotal)}</span>
                 </div>
               </div>
-              {zatcaQrUrl && (
+              {zatcaQrUrl && getTaxQrVatNumber({ vat_number: vatNumber, currency_code: currencyCode }) && (
                 <img
                   src={zatcaQrUrl}
                   alt="ZATCA TLV QR"

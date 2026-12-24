@@ -19,6 +19,7 @@ import {
   doesPurchaseBelongToSupplier,
   getEffectivePurchaseDueDate,
 } from './supplierLedger';
+import { isComputedCardFee } from './cardFees';
 
 export interface AgingBuckets {
   current: number;
@@ -435,7 +436,9 @@ export function buildUnifiedCashbook(params: {
     const amt = roundMoney(Math.max(0, Number(exp.amount) || 0), dec);
     if (amt <= 0) continue;
 
-    byMethod.cashOut = roundMoney(byMethod.cashOut + amt, dec);
+    const isCardFee = isComputedCardFee(exp);
+    if (isCardFee) byMethod.cardOut = roundMoney(byMethod.cardOut + amt, dec);
+    else byMethod.cashOut = roundMoney(byMethod.cashOut + amt, dec);
     entries.push({
       id: `exp_${exp.id}`,
       date: d,
@@ -443,9 +446,9 @@ export function buildUnifiedCashbook(params: {
       direction: 'out',
       kind: 'expense',
       kindLabel: `مصروف تشغيلي (${exp.category})`,
-      ref: exp.id.slice(0, 8).toUpperCase(),
+      ref: isCardFee ? 'محسوبة' : exp.id.slice(0, 8).toUpperCase(),
       party: exp.title,
-      method: 'cash',
+      method: isCardFee ? 'card' : 'cash',
       amount: amt,
       note: exp.notes || undefined,
     });

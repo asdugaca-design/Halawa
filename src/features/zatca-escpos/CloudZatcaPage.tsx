@@ -37,6 +37,11 @@ import { getTauriBridge, isTauriDesktop } from '../../services/tauriBridge';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime } from '../../services/formatters';
 import {
+  getZatcaReadiness,
+  interpretGatewayResponse,
+  normalizeTaxDigits,
+} from '../../services/saudiCompliance';
+import {
   buildZatcaUbl21Xml,
   computeSha256Base64,
   formatMoney,
@@ -330,6 +335,8 @@ export function CloudZatcaPage() {
   }, [combinedZatcaDocs, zatcaQuery]);
 
   if (!activeTenant) return null;
+
+  const zatcaReadiness = getZatcaReadiness(activeTenant);
 
   const fmt = (v: number) =>
     formatMoney(v, activeTenant.currency_code, activeTenant.currency_symbol);
@@ -848,14 +855,40 @@ export function CloudZatcaPage() {
       return false;
     }
 
-    if (savedEnv === 'production' && !proxy) {
+    if (!proxy) {
       if (!silent) {
-        showToast('⚠️ بيئة الإنتاج (Production) تتطلب إدخال رابط بوابة التوقيع والإبلاغ ZATCA Proxy.', 'rose');
+        showToast(
+          '⚠️ لم يُرسل شيء للهيئة: أضف رابط بوابة التوقيع والإرسال أولاً ثم احفظ الإعدادات.',
+          'rose'
+        );
       }
       return false;
     }
 
+    if (savedEnv === 'production') {
+      const missing = getZatcaReadiness(activeTenant).items.filter((i) => !i.ok);
+      if (missing.length > 0) {
+        if (!silent) {
+          showToast(`⚠️ أكمل قبل الإبلاغ: ${missing.map((i) => i.label).join('، ')}`, 'rose');
+        }
+        return false;
+      }
+      const vatTag = `<cbc:CompanyID>${normalizeTaxDigits(activeTenant.vat_number)}</cbc:CompanyID>`;
+      if (!entry.xml.includes(vatTag)) {
+        if (!silent) {
+          showToast(
+            `⚠️ ${entry.docNumber} صدرت برقم ضريبي مختلف عن رقم المنشأة الحالي — راجعها مع محاسبك قبل الإبلاغ.`,
+            'rose'
+          );
+        }
+        return false;
+      }
+    }
+
+    // Sandbox / simulation runs never change an invoice's official reporting status
+    const isLive = savedEnv === 'production';
     const persistZatcaStatus = async (status: 'reported' | 'cleared' | 'failed') => {
+      if (!isLive) return;
       if (entry.kind === 'order' && entry.orderRef) {
         const updatedOrder: Order = { ...entry.orderRef, zatca_status: status };
         await writeWithOutbox({
@@ -910,34 +943,17 @@ export function CloudZatcaPage() {
             invoiceXmlBase64: xmlBase64,
           }),
         });
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (!res.ok || ct.includes('text/html')) {
+        const verdict = interpretGatewayResponse(
+          res.ok,
+          res.status,
+          await res.json().catch(() => null)
+        );
+        if (verdict.status === 'failed') {
           await persistZatcaStatus('failed');
-          if (!silent) showToast(`⚠️ رفضت بوابة ZATCA الإرسال (${res.status})`, 'rose');
+          if (!silent) showToast(`⚠️ لم تُقبل الفاتورة: ${verdict.reason}`, 'rose');
           return false;
         }
-        if (ct.includes('application/json')) {
-          const body = (await res.json().catch(() => null)) as {
-            ok?: boolean;
-            status?: string;
-            reportingStatus?: string;
-            clearanceStatus?: string;
-            error?: string;
-          } | null;
-          const rawStatus = String(
-            body?.clearanceStatus || body?.reportingStatus || body?.status || ''
-          ).toUpperCase();
-          if (body?.ok === false || rawStatus === 'REJECTED' || rawStatus === 'FAILED' || rawStatus === 'NOT_REPORTED') {
-            await persistZatcaStatus('failed');
-            if (!silent) {
-              showToast(`⚠️ رفضت بوابة ZATCA الوثيقة: ${body?.error || rawStatus || 'مرفوضة'}`, 'rose');
-            }
-            return false;
-          }
-          if (rawStatus === 'CLEARED') {
-            targetStatus = 'cleared';
-          }
-        }
+        targetStatus = verdict.status;
       } catch {
         await persistZatcaStatus('failed');
         if (!silent) showToast('⚠️ تعذر الوصول لرابط بوابة ZATCA Proxy (أو انتهت المهلة).', 'rose');
@@ -963,7 +979,12 @@ export function CloudZatcaPage() {
       if (ok) {
         await loadOps(activeTenant.id, activeBranch?.id ?? null);
         await loadAllTenantZatcaDocs(activeTenant.id);
-        showToast(`✅ تم إبلاغ ${entry.docNumber} بنجاح`, 'forest');
+        showToast(
+          activeTenant.zatca_config?.env === 'production'
+            ? `✅ تم إبلاغ الهيئة بـ ${entry.docNumber}`
+            : `🧪 نجح الإرسال التجريبي لـ ${entry.docNumber} — لم تُبلّغ الهيئة رسميًا`,
+          'forest'
+        );
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر إبلاغ الوثيقة', 'rose');
@@ -978,6 +999,13 @@ export function CloudZatcaPage() {
       showToast('⚠️ إبلاغ الفواتير إلى ZATCA متاح لمالك المنشأة فقط', 'amber');
       return;
     }
+    if (!(activeTenant.zatca_config?.proxy_url || '').trim()) {
+      showToast(
+        '⚠️ لم يُرسل شيء للهيئة: أضف رابط بوابة التوقيع والإرسال أولاً ثم احفظ الإعدادات.',
+        'rose'
+      );
+      return;
+    }
     setZBusy(true);
     try {
       // Report strictly in ascending ICV order (including previously failed docs) as required by ZATCA PIH chain
@@ -988,7 +1016,7 @@ export function CloudZatcaPage() {
       let reported = 0;
       let stoppedOnError = false;
       for (const entry of pendingAscending) {
-        const ok = await reportSingleDocument(entry, true);
+        const ok = await reportSingleDocument(entry, false);
         if (!ok) {
           stoppedOnError = true;
           showToast(
@@ -1005,7 +1033,9 @@ export function CloudZatcaPage() {
       if (!stoppedOnError) {
         showToast(
           reported > 0
-            ? `🚀 تم إبلاغ ${reported} مستند معلق بنجاح`
+            ? activeTenant.zatca_config?.env === 'production'
+              ? `🚀 تم إبلاغ الهيئة بـ ${reported} مستند`
+              : `🧪 نجح الإرسال التجريبي لـ ${reported} مستند — لم تُبلّغ الهيئة رسميًا`
             : '✓ لا توجد مستندات XML معلقة للإبلاغ',
           'forest'
         );
@@ -1673,6 +1703,43 @@ export function CloudZatcaPage() {
               </span>
             </div>
 
+            <section
+              aria-label="جاهزية الربط مع الهيئة"
+              className={`rounded-xl border p-3 space-y-2 text-xs ${
+                zatcaReadiness.connected
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-amber-50 border-amber-300'
+              }`}
+            >
+              <p
+                className={`font-extrabold ${
+                  zatcaReadiness.connected ? 'text-emerald-900' : 'text-amber-950'
+                }`}
+              >
+                {zatcaReadiness.connected
+                  ? 'الإعدادات مكتملة للإبلاغ الفعلي'
+                  : `غير مربوط بالهيئة بعد — مكتمل ${
+                      zatcaReadiness.items.filter((i) => i.ok).length
+                    } من ${zatcaReadiness.items.length}`}
+              </p>
+              <ul className="space-y-1.5">
+                {zatcaReadiness.items.map((item) => (
+                  <li key={item.key} className="flex items-start gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 font-black ${item.ok ? 'text-emerald-700' : 'text-rose-700'}`}
+                    >
+                      {item.ok ? '✓' : '✕'}
+                    </span>
+                    <span className="text-gray-800">
+                      <strong>{item.label}</strong>
+                      {!item.ok && <span className="block text-[11px] text-gray-600">{item.hint}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="zatca-env-sel" className="block text-xs font-bold text-gray-700 mb-1">بيئة الربط</label>
@@ -1780,7 +1847,7 @@ export function CloudZatcaPage() {
 
             <div>
               <label htmlFor="zatca-proxy-inp" className="block text-xs font-bold text-gray-700 mb-1">
-                رابط بوابة الإرسال (ZATCA Backend Proxy - اختياري للإنتاج)
+                رابط بوابة التوقيع والإرسال (مطلوب للربط مع الهيئة)
               </label>
               <input
                 id="zatca-proxy-inp"

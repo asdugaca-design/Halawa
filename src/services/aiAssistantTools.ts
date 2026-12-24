@@ -11,6 +11,7 @@ import type {
   Branch,
   CustomerAccountType,
   CustomerPaymentMethod,
+  Expense,
   Order,
   OrderItem,
   OrderType,
@@ -22,6 +23,7 @@ import type {
   WasteReason,
 } from '../contracts/types';
 import { db } from '../db/dexie';
+import { withCardFees } from './cardFees';
 import { useAuthStore } from '../stores/authStore';
 import { useCatalogStore } from '../stores/catalogStore';
 import { useFinanceStore } from '../stores/financeStore';
@@ -600,7 +602,7 @@ export function getAvailableAiTools(ctx: AiExecutionContext): AiToolDefinition[]
     tools.push({
       name: 'get_preorders_and_production',
       description:
-        'الاستعلام عن حجوزات المناسبات والعربون (مطلوب تحضيره اليوم أو غداً والمبالغ المتبقية)، وطبخات الإنتاج اليومي وفاقد الفرن، والتنبؤ الذكي بكميات الإنتاج ونواقص الشراء.',
+        'الاستعلام عن حجوزات المناسبات (مطلوب تحضيره اليوم أو غداً والمبالغ المتبقية)، وطبخات الإنتاج اليومي وفاقد الفرن، والتنبؤ الذكي بكميات الإنتاج ونواقص الشراء.',
       parameters: {
         type: 'object',
         properties: {
@@ -774,6 +776,22 @@ function resolveItemsList(
   return { resolvedItems, unmatched, warnings };
 }
 
+/** Keeps the assistant's profit figures equal to the dashboard, which deducts card fees */
+async function includeCardFees(
+  tenant: Tenant,
+  branchId: string,
+  orders: Order[],
+  recordedExpenses: Expense[]
+): Promise<Expense[]> {
+  return withCardFees(recordedExpenses, {
+    tenant,
+    orders,
+    customerPayments: await db.customer_payments.where('tenant_id').equals(tenant.id).toArray(),
+    branchId,
+    decimals: getCurrencyInfo(tenant.currency_code).decimals,
+  });
+}
+
 export async function executeAiToolCall(
   call: AiToolCall,
   ctx: AiExecutionContext
@@ -832,12 +850,13 @@ export async function executeAiToolCall(
       }
 
       const range = resolvePeriodRange(args.period, args.from_date, args.to_date);
-      const [allOrders, allReturns, allExpenses, allPurchases] = await Promise.all([
+      const [allOrders, allReturns, recordedExpenses, allPurchases] = await Promise.all([
         db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.purchases.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
       ]);
+      const allExpenses = await includeCardFees(tenant, branch.id, allOrders, recordedExpenses);
 
       const orders = allOrders.filter((o) => isDateInRange(o.created_at, range));
       const creditNotes = allReturns.filter((r) => isDateInRange(r.created_at, range));
@@ -940,12 +959,13 @@ export async function executeAiToolCall(
           };
         }
         const range = resolvePeriodRange(args.period || 'this_month', args.from_date, args.to_date);
-        const [allOrders, allReturns, allExpenses, allPurchases] = await Promise.all([
+        const [allOrders, allReturns, recordedExpenses, allPurchases] = await Promise.all([
           db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
           db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
           db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
           db.purchases.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         ]);
+        const allExpenses = await includeCardFees(tenant, branch.id, allOrders, recordedExpenses);
         const orders = allOrders.filter((o) => isDateInRange(o.created_at, range));
         const creditNotes = allReturns.filter((r) => isDateInRange(r.created_at, range));
         const expenses = allExpenses.filter((e) => isDateInRange(e.expense_date, range));
@@ -2126,13 +2146,14 @@ export async function executeAiToolCall(
       const rawMonth = typeof args.month === 'string' ? args.month.trim() : '';
       const monthKey = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : todayIso.slice(0, 7);
 
-      const [allOrders, allReturns, allExpenses, allPurchases, allProducts] = await Promise.all([
+      const [allOrders, allReturns, recordedExpenses, allPurchases, allProducts] = await Promise.all([
         db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.credit_notes.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.purchases.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         db.products.where('tenant_id').equals(tenant.id).toArray(),
       ]);
+      const allExpenses = await includeCardFees(tenant, branch.id, allOrders, recordedExpenses);
 
       const pnl = computeMonthlyPnlAndBreakEven({
         monthKey,
@@ -2343,7 +2364,7 @@ export async function executeAiToolCall(
       const fromDate = range.fromIso !== '2000-01-01' ? range.fromIso : undefined;
       const toDate = range.toIso !== '2099-12-31' ? range.toIso : undefined;
 
-      const [customers, orders, creditNotes, customerPayments, suppliers, purchases, expenses] =
+      const [customers, orders, creditNotes, customerPayments, suppliers, purchases, recordedExpenses] =
         await Promise.all([
           db.customers.where('tenant_id').equals(tenant.id).toArray(),
           db.orders.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
@@ -2353,6 +2374,14 @@ export async function executeAiToolCall(
           db.purchases.where('tenant_id').equals(tenant.id).toArray(),
           db.expenses.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
         ]);
+
+      const expenses = withCardFees(recordedExpenses, {
+        tenant,
+        orders,
+        customerPayments,
+        branchId: branch.id,
+        decimals: dec,
+      });
 
       const arAging = computeReceivablesAging({
         customers,

@@ -1010,6 +1010,32 @@ CREATE INDEX IF NOT EXISTS tray_custodies_branch_id_idx
 CREATE INDEX IF NOT EXISTS tray_custodies_customer_id_idx
   ON public.tray_custodies (customer_id) WHERE customer_id IS NOT NULL;
 
+-- End-of-day closings: one row per branch and business day. id is derived from both by the app,
+-- so two devices closing the same day upsert the same row.
+CREATE TABLE IF NOT EXISTS public.daily_closings (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  business_date date NOT NULL,
+  status text NOT NULL DEFAULT 'closed' CHECK (status IN ('closed', 'reopened')),
+  matched boolean NOT NULL DEFAULT false,
+  cash_difference numeric(12, 3) NOT NULL DEFAULT 0,
+  terminal_card_total numeric(12, 3) NOT NULL DEFAULT 0,
+  card_difference numeric(12, 3) NOT NULL DEFAULT 0,
+  handed_over numeric(12, 3) NOT NULL DEFAULT 0 CHECK (handed_over >= 0),
+  left_in_drawer numeric(12, 3) NOT NULL DEFAULT 0 CHECK (left_in_drawer >= 0),
+  note text NOT NULL DEFAULT '',
+  snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+  history jsonb NOT NULL DEFAULT '[]'::jsonb,
+  closed_by_name text NOT NULL DEFAULT '',
+  closed_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (branch_id, business_date)
+);
+CREATE INDEX IF NOT EXISTS daily_closings_tenant_date_idx
+  ON public.daily_closings (tenant_id, business_date DESC);
+
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
@@ -1352,6 +1378,7 @@ ALTER TABLE public.stocktakes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stock_transfers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.staff_payroll_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tray_custodies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_closings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1828,7 +1855,7 @@ DECLARE
     'products', 'raw_materials', 'product_recipes', 'stock_movements',
     'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses',
     'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
-    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'feedbacks'
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'feedbacks'
   ];
 BEGIN
   FOREACH fk_tbl IN ARRAY fk_tables LOOP
@@ -1921,7 +1948,7 @@ DECLARE
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
     'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
-    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'feedbacks'
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1952,7 +1979,7 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'staff_payroll_entries' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
-      WHEN tbl = 'shifts' THEN
+      WHEN tbl IN ('shifts', 'daily_closings') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'orders' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canSell''))'
@@ -2047,6 +2074,12 @@ BEGIN
         'CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING ((SELECT private.is_super_admin()))',
         tbl || '_delete_tenant', tbl
       );
+    ELSIF tbl = 'daily_closings' THEN
+      -- Closings are the audit trail of each day: reopened, never deleted
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING ((SELECT private.is_super_admin()))',
+        tbl || '_delete_tenant', tbl
+      );
     ELSE
       EXECUTE format(
         'CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING ((SELECT private.is_super_admin()) OR (tenant_id IN (SELECT private.get_user_tenant_ids()) AND (SELECT private.is_tenant_subscription_active(tenant_id)) AND (%s)))',
@@ -2055,6 +2088,28 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- A closed day can be changed or reopened by the owner only. Other writes are ignored rather than
+-- rejected, so a second device that closed the same day offline does not get stuck retrying.
+CREATE OR REPLACE FUNCTION public.protect_daily_closing()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF OLD.status = 'closed'
+     AND coalesce(auth.role(), '') <> 'service_role'
+     AND NOT (SELECT private.is_super_admin())
+     AND coalesce((SELECT private.get_user_role_for_tenant(OLD.tenant_id)), '') <> 'owner' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_protect_daily_closing ON public.daily_closings;
+CREATE TRIGGER trg_protect_daily_closing BEFORE UPDATE ON public.daily_closings
+  FOR EACH ROW EXECUTE FUNCTION public.protect_daily_closing();
 
 -- Protect fiscal columns on orders & credit_notes against post-sale tampering (allow owner ZATCA reporting metadata updates only)
 CREATE OR REPLACE FUNCTION public.protect_order_fiscal_columns()

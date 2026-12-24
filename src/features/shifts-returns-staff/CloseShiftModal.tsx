@@ -27,7 +27,7 @@ export function CloseShiftModal({
   currencySymbol,
   onSubmit,
 }: CloseShiftModalProps) {
-  const [actualCash, setActualCash] = useState('0');
+  const [actualCash, setActualCash] = useState('');
   const [notes, setNotes] = useState('');
   const [showDenoms, setShowDenoms] = useState(false);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
@@ -46,7 +46,8 @@ export function CloseShiftModal({
     }
     if (wasOpenRef.current || !metrics) return;
     wasOpenRef.current = true;
-    setActualCash(String(Math.max(0, metrics.expected_cash)));
+    // Starts empty on purpose: a prefilled figure would report a match nobody counted
+    setActualCash('');
     setNotes('');
     setShowDenoms(false);
     setDenomCounts({});
@@ -117,58 +118,9 @@ export function CloseShiftModal({
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="bg-stoneBg rounded-2xl p-4 border border-gray-200 space-y-2 text-xs">
-          <div className="flex justify-between">
-            <span className="text-gray-600">رقم الوردية:</span>
-            <strong className="font-mono text-forest">{shift.shift_number}</strong>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-gray-600">العهدة الافتتاحية:</span>
-            <strong>{fmt(metrics.opening_cash)}</strong>
-          </div>
-          <div className="flex justify-between text-emerald-700">
-            <span>+ المبيعات النقدية ({metrics.orders_count} فاتورة بالوردية):</span>
-            <strong>{fmt(metrics.cash_sales)}</strong>
-          </div>
-          <div className="flex justify-between text-emerald-700">
-            <span>+ إيداعات نقدية إضافية:</span>
-            <strong>{fmt(metrics.total_cash_in)}</strong>
-          </div>
-          {(metrics.credit_cash_collections || 0) > 0 && (
-            <div className="flex justify-between text-emerald-700">
-              <span>+ تحصيلات آجل نقدية:</span>
-              <strong>{fmt(metrics.credit_cash_collections || 0)}</strong>
-            </div>
-          )}
-          <div className="flex justify-between text-rose-700">
-            <span>- المرتجعات النقدية:</span>
-            <strong>{fmt(metrics.cash_refunds)}</strong>
-          </div>
-          <div className="flex justify-between text-rose-700">
-            <span>- مسحوبات نقدية من الدرج:</span>
-            <strong>{fmt(metrics.total_cash_out)}</strong>
-          </div>
-          <div className="flex justify-between text-sm font-extrabold text-forest pt-2 border-t border-gray-300">
-            <span>النقد المتوقع داخل الصندوق:</span>
-            <strong>{fmt(metrics.expected_cash)}</strong>
-          </div>
-          <div className="flex justify-between text-gray-600 pt-1">
-            <span>صافي مبيعات الشبكة / مدى:</span>
-            <strong>{fmt(roundMoney(metrics.card_sales - metrics.card_refunds, dec))}</strong>
-          </div>
-          {(metrics.credit_sales || 0) > 0 && (
-            <div className="flex justify-between text-amber-800">
-              <span>مبيعات آجل بالوردية (خارج الصندوق):</span>
-              <strong>{fmt(metrics.credit_sales || 0)}</strong>
-            </div>
-          )}
-          {(metrics.credit_card_collections || 0) > 0 && (
-            <div className="flex justify-between text-blue-700">
-              <span>تحصيلات آجل شبكة / تحويل:</span>
-              <strong>{fmt(metrics.credit_card_collections || 0)}</strong>
-            </div>
-          )}
-        </div>
+        <p className="text-sm font-bold text-gray-800">
+          عُدّ النقد في الدرج واكتب العدد الفعلي للوردية {shift.shift_number}. المبلغ المتوقع يظهر بعد الكتابة.
+        </p>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -204,7 +156,7 @@ export function CloseShiftModal({
                   type="button"
                   onClick={() => {
                     setDenomCounts({});
-                    setActualCash('0');
+                    setActualCash('');
                   }}
                   className="text-rose-600 font-bold hover:underline"
                 >
@@ -232,26 +184,83 @@ export function CloseShiftModal({
           )}
         </div>
 
-        <div
-          className={`rounded-2xl p-3.5 border text-center space-y-0.5 ${
-            absZero
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : diff < 0
-              ? 'border-rose-300 bg-rose-50 text-rose-800'
-              : 'border-amber-300 bg-amber-50 text-amber-900'
-          }`}
-        >
-          <p className="text-xs font-extrabold">
-            {absZero
-              ? '✅ الصندوق مطابق تماماً (بدون عجز أو زيادة)'
-              : diff < 0
-              ? '⚠️ يوجد عجز نقدي في الصندوق (Shortage)'
-              : 'ℹ️ توجد زيادة نقدية في الصندوق (Surplus)'}
-          </p>
-          <p className="text-lg font-extrabold">
-            {absZero ? fmt(0) : diff > 0 ? `+${fmt(diff)}` : fmt(diff)}
-          </p>
-        </div>
+        {isActualValid && (
+          <>
+            <div
+              className={`rounded-2xl p-3.5 border text-center space-y-0.5 ${
+                absZero
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : diff < 0
+                  ? 'border-rose-300 bg-rose-50 text-rose-800'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <p className="text-xs font-extrabold">
+                {absZero
+                  ? '✅ الصندوق مطابق تماماً (بدون عجز أو زيادة)'
+                  : diff < 0
+                  ? '⚠️ يوجد عجز نقدي في الصندوق (Shortage)'
+                  : 'ℹ️ توجد زيادة نقدية في الصندوق (Surplus)'}
+              </p>
+              <p className="text-lg font-extrabold">
+                {absZero ? fmt(0) : diff > 0 ? `+${fmt(diff)}` : fmt(diff)}
+              </p>
+            </div>
+
+            <div className="bg-stoneBg rounded-2xl p-4 border border-gray-200 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-gray-600">رقم الوردية:</span>
+                <strong className="font-mono text-forest">{shift.shift_number}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600">العهدة الافتتاحية:</span>
+                <strong>{fmt(metrics.opening_cash)}</strong>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>+ المبيعات النقدية ({metrics.orders_count} فاتورة بالوردية):</span>
+                <strong>{fmt(metrics.cash_sales)}</strong>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>+ إيداعات نقدية إضافية:</span>
+                <strong>{fmt(metrics.total_cash_in)}</strong>
+              </div>
+              {(metrics.credit_cash_collections || 0) > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>+ تحصيلات آجل نقدية:</span>
+                  <strong>{fmt(metrics.credit_cash_collections || 0)}</strong>
+                </div>
+              )}
+              <div className="flex justify-between text-rose-700">
+                <span>- المرتجعات النقدية:</span>
+                <strong>{fmt(metrics.cash_refunds)}</strong>
+              </div>
+              <div className="flex justify-between text-rose-700">
+                <span>- مسحوبات نقدية من الدرج:</span>
+                <strong>{fmt(metrics.total_cash_out)}</strong>
+              </div>
+              <div className="flex justify-between text-sm font-extrabold text-forest pt-2 border-t border-gray-300">
+                <span>النقد المتوقع داخل الصندوق:</span>
+                <strong>{fmt(metrics.expected_cash)}</strong>
+              </div>
+              <div className="flex justify-between text-gray-600 pt-1">
+                <span>صافي مبيعات الشبكة / مدى:</span>
+                <strong>{fmt(roundMoney(metrics.card_sales - metrics.card_refunds, dec))}</strong>
+              </div>
+              {(metrics.credit_sales || 0) > 0 && (
+                <div className="flex justify-between text-amber-800">
+                  <span>مبيعات آجل بالوردية (خارج الصندوق):</span>
+                  <strong>{fmt(metrics.credit_sales || 0)}</strong>
+                </div>
+              )}
+              {(metrics.credit_card_collections || 0) > 0 && (
+                <div className="flex justify-between text-blue-700">
+                  <span>تحصيلات آجل شبكة / تحويل:</span>
+                  <strong>{fmt(metrics.credit_card_collections || 0)}</strong>
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <div>
           <label htmlFor="close-shift-notes-input" className="block text-xs font-bold text-gray-700 mb-1">

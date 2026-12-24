@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from '../../components/ui';
 import type { CreditNote, Tenant } from '../../contracts/types';
 import { formatDateTime, triggerElementPrint } from '../../services/formatters';
+import { getTaxQrVatNumber } from '../../services/saudiCompliance';
 import {
   formatMoney,
   generateZatcaTlvBase64,
@@ -27,11 +28,13 @@ export function CreditNoteModal({
   useEffect(() => {
     setQrDataUrl('');
     if (!open || !creditNote) return;
+    const qrVat = getTaxQrVatNumber(tenant);
+    if (!qrVat) return;
     let cancelled = false;
     const tlvDecimals = Math.max(2, getCurrencyInfo(tenant.currency_code).decimals);
     const tlv = generateZatcaTlvBase64(
       tenant.name_ar,
-      tenant.vat_number || '300000000000003',
+      qrVat,
       creditNote.created_at,
       creditNote.total,
       creditNote.vat_amount,

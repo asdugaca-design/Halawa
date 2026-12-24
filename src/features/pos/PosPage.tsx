@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CASH_DENOMINATIONS_BY_CURRENCY,
@@ -68,6 +68,8 @@ import {
   type ScaleReading,
 } from '../../services/digitalScale';
 import { matchProductFromBarcodeOrScale } from '../../services/scaleBarcode';
+import { suggestCashTenders } from '../../services/cashTender';
+import { isChargingVatWithoutValidNumber } from '../../services/saudiCompliance';
 import {
   buildInvoiceWhatsAppMessage,
   getTenantWhatsAppConfig,
@@ -83,6 +85,41 @@ import { PrintableKitchenTicket, ReceiptModal } from './ReceiptModal';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SplitTableTabModal } from './SplitTableTabModal';
 import { TablePickerModal } from './TablePickerModal';
+
+/** Arabic name first with English on its own smaller line, so neither one gets cut mid-word. */
+function ItemName({
+  nameAr,
+  nameEn,
+  mode,
+  prefix,
+  wrap = false,
+}: {
+  nameAr: string;
+  nameEn?: string;
+  mode: DisplayLangMode;
+  prefix?: string;
+  wrap?: boolean;
+}) {
+  const both = mode === 'both';
+  const english = both ? uiLabel(nameAr, nameEn || '', 'en') : '';
+  const primary = both ? nameAr : uiLabel(nameAr, nameEn || '', mode);
+  return (
+    <>
+      <p
+        className={`text-sm font-extrabold text-gray-900 leading-snug ${wrap ? 'line-clamp-2' : 'truncate'}`}
+        title={primary}
+      >
+        {prefix ? `${prefix} ` : ''}
+        {primary}
+      </p>
+      {english && english !== nameAr && (
+        <p dir="ltr" className="text-[11px] font-semibold text-gray-600 leading-snug truncate text-right" title={english}>
+          {english}
+        </p>
+      )}
+    </>
+  );
+}
 
 export function PosPage() {
   const activeTenant = useAuthStore((s) => s.activeTenant);
@@ -249,6 +286,53 @@ export function PosPage() {
   const [manualWeightKg, setManualWeightKg] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [cartPanelEl, setCartPanelEl] = useState<HTMLDivElement | null>(null);
+  const cartScrollRef = useRef<HTMLDivElement>(null);
+  const prevCartCountRef = useRef(0);
+
+  // Desktop: size the cart to the space left on screen so the total and pay button never fall below the fold
+  useLayoutEffect(() => {
+    if (!cartPanelEl) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const fit = () => {
+      if (!desktop.matches) {
+        cartPanelEl.style.maxHeight = '';
+        return;
+      }
+      const top = Math.max(80, cartPanelEl.getBoundingClientRect().top);
+      cartPanelEl.style.maxHeight = `${Math.max(420, window.innerHeight - top - 12)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(document.body);
+    window.addEventListener('scroll', fit, { passive: true });
+    window.addEventListener('resize', fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
+    };
+  }, [cartPanelEl]);
+
+  // Keep the item that was just added in view inside the scrolling cart
+  useEffect(() => {
+    const grew = cart.length > prevCartCountRef.current;
+    prevCartCountRef.current = cart.length;
+    const box = cartScrollRef.current;
+    if (!grew || !box) return;
+    const rows = box.querySelectorAll<HTMLElement>('[data-cart-row]');
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    const overflow = last.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (overflow > 0) box.scrollTop += overflow + 8;
+  }, [cart.length]);
+
+  // Bring the customer / discount panel into view when it opens
+  useEffect(() => {
+    const box = cartScrollRef.current;
+    if (!box || (!extraDetailsOpen && !discountBarOpen)) return;
+    box.scrollTop = box.scrollHeight;
+  }, [extraDetailsOpen, discountBarOpen]);
   const shiftPopoverRef = useRef<HTMLDivElement>(null);
   const holdingRef = useRef(false);
   const catalogLoadedTenantRef = useRef<string>('');
@@ -1145,8 +1229,10 @@ export function PosPage() {
   const supportPhone =
     (superAdminConfig?.support_whatsapp || DEFAULT_SUPPORT_WHATSAPP).replace(/[^0-9]/g, '') ||
     DEFAULT_SUPPORT_WHATSAPP;
-  const quickCashBills =
-    CASH_DENOMINATIONS_BY_CURRENCY[activeTenant.currency_code] || [10, 50, 100, 500];
+  const quickCashBills = suggestCashTenders(
+    totals.grandTotal,
+    CASH_DENOMINATIONS_BY_CURRENCY[activeTenant.currency_code] || [10, 50, 100, 500]
+  );
 
   return (
     <div className="space-y-3.5">
@@ -1457,6 +1543,24 @@ export function PosPage() {
         <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2">
           <span>🔒</span>
           <span>وضع الاستعراض فقط — حسابك لا يملك صلاحية البيع وإصدار الفواتير في شاشة الكاشير.</span>
+        </div>
+      )}
+
+      {/* Main Split Grid: Products (7 cols) & Checkout Cart (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT/START: Search + Categories + Products Grid */}
+        <div className="lg:col-span-7 xl:col-span-8 min-w-0 space-y-3">
+          {/* Live order strips sit above the products so they never squeeze the cart */}
+      {isChargingVatWithoutValidNumber(activeTenant) && (
+        <div className="rounded-2xl px-3.5 py-2.5 border bg-amber-50 border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-extrabold">
+            الضريبة مفعّلة بدون رقم ضريبي صحيح، لذلك يُطبع «إيصال بيع» بدلًا من فاتورة ضريبية.
+          </span>
+          {(isSuperAdmin || activeStaff?.role === 'owner') && (
+            <Link to="/saas-hub" className="btn btn-accent btn-sm">
+              إضافة الرقم الضريبي
+            </Link>
+          )}
         </div>
       )}
 
@@ -1817,10 +1921,6 @@ export function PosPage() {
         </div>
       )}
 
-      {/* Main Split Grid: Products (7 cols) & Checkout Cart (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT/START: Search + Categories + Products Grid */}
-        <div className="lg:col-span-7 xl:col-span-8 min-w-0 space-y-3">
           {/* Search & Language Switcher Row */}
           <div className="bg-white rounded-2xl p-3 border border-gray-200 flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[180px]">
@@ -2012,7 +2112,6 @@ export function PosPage() {
                 const recipe = productRecipes.filter((r) => r.product_id === prod.id);
                 const portions = calculateMaxProduciblePortions(recipe, rawMaterials);
                 const isLowBom = portions !== null && portions <= 5;
-                const displayName = uiLabel(prod.name_ar, prod.name_en, langMode);
 
                 return (
                   <div
@@ -2034,9 +2133,9 @@ export function PosPage() {
                           setManualWeightKg('');
                         }
                       }}
-                      className="text-right space-y-1.5 flex-1 disabled:cursor-not-allowed"
+                      className="text-right space-y-1.5 flex-1 flex flex-col justify-start disabled:cursor-not-allowed"
                     >
-                      <div className="h-20 rounded-xl bg-stoneBg flex items-center justify-center overflow-hidden relative">
+                      <div className="h-20 w-full shrink-0 rounded-xl bg-stoneBg flex items-center justify-center overflow-hidden relative">
                         {prod.image_url ? (
                           <img
                             src={prod.image_url}
@@ -2060,9 +2159,7 @@ export function PosPage() {
                         ) : null}
                       </div>
 
-                      <p className="text-xs font-extrabold text-gray-900 leading-snug line-clamp-2">
-                        {displayName}
-                      </p>
+                      <ItemName nameAr={prod.name_ar} nameEn={prod.name_en} mode={langMode} wrap />
                     </button>
 
                     <div className="flex items-center justify-between gap-1 pt-1 border-t border-gray-100">
@@ -2105,10 +2202,11 @@ export function PosPage() {
         {/* RIGHT/END: Sticky Checkout Cart Panel */}
         <div
           id="pos-cart-panel"
-          className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-gray-200 p-3.5 space-y-3 lg:sticky lg:top-20 scroll-mt-20"
+          ref={setCartPanelEl}
+          className="lg:col-span-5 xl:col-span-4 min-w-0 bg-white rounded-2xl border border-gray-200 p-3 space-y-2.5 lg:sticky lg:top-20 scroll-mt-20 lg:flex lg:flex-col lg:overflow-hidden"
         >
           {/* Order Type & Table Picker Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100 lg:shrink-0">
             {tablesDisabled && !activeTableTab ? (
               <div className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-forest-soft border border-forest/20 text-xs font-extrabold text-forest">
                 <span>🛍️</span>
@@ -2183,6 +2281,11 @@ export function PosPage() {
             </div>
           </div>
 
+          {/* Scrolling middle: items + optional details. Total and payment stay pinned below. */}
+          <div
+            ref={cartScrollRef}
+            className="space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
+          >
           {/* Active Open Table Tab Banner OR Occupied Table Quick Hint */}
           {activeTableTab ? (
             <div className="bg-emerald-50 border border-forest/40 rounded-xl p-2.5 space-y-2 text-xs">
@@ -2283,9 +2386,9 @@ export function PosPage() {
           )}
 
           {/* Cart Items List */}
-          <div className="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
+          <div className="space-y-2 max-h-[34vh] overflow-y-auto lg:max-h-none lg:overflow-visible">
             {cart.length === 0 ? (
-              <div className="py-10 text-center space-y-1.5">
+              <div className="py-6 text-center space-y-1.5">
                 <p className="text-2xl">🛒</p>
                 <p className="text-xs font-extrabold text-gray-700">سلة الطلب فارغة</p>
                 <p className="text-[11px] text-gray-600">اضغط على أي صنف لإضافته فوراً</p>
@@ -2303,13 +2406,17 @@ export function PosPage() {
                 return (
                   <div
                     key={item.cart_key}
-                    className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-1.5"
+                    data-cart-row
+                    className="bg-stoneBg rounded-xl p-2 border border-gray-200 space-y-1.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-gray-900 leading-snug">
-                          {item.emoji} {uiLabel(item.name_ar, item.name_en, langMode)}
-                        </p>
+                        <ItemName
+                          nameAr={item.name_ar}
+                          nameEn={item.name_en}
+                          mode={langMode}
+                          prefix={item.emoji}
+                        />
                         {activeTableTab && (sentQtyForItem > 0 || unsentQtyForItem > 0) && (
                           <div className="flex flex-wrap gap-1 mt-1">
                             {sentQtyForItem > 0 && (
@@ -2399,7 +2506,8 @@ export function PosPage() {
                             }
                             updateItemQty(item.cart_key, -1);
                           }}
-                          className="btn btn-secondary btn-icon-sm !w-7 !h-7"
+                          aria-label={`تقليل كمية ${item.name_ar}`}
+                          className="btn btn-secondary btn-icon-sm !w-9 !h-9 !text-base"
                         >
                           −
                         </button>
@@ -2419,18 +2527,19 @@ export function PosPage() {
                               setItemExactQty(item.cart_key, Math.min(9999, Number(n.toFixed(3))));
                             }
                           }}
-                          className="w-14 h-7 bg-white border border-gray-200 rounded-lg text-center text-xs font-extrabold font-mono"
+                          className="w-14 h-9 bg-white border border-gray-200 rounded-lg text-center text-sm font-extrabold font-mono"
                         />
                         <button
                           type="button"
                           onClick={() => updateItemQty(item.cart_key, 1)}
-                          className="btn btn-secondary btn-icon-sm !w-7 !h-7"
+                          aria-label={`زيادة كمية ${item.name_ar}`}
+                          className="btn btn-secondary btn-icon-sm !w-9 !h-9 !text-base"
                         >
                           +
                         </button>
                       </div>
 
-                      <span className="text-xs font-extrabold text-forest whitespace-nowrap">
+                      <span className="text-sm font-extrabold text-forest whitespace-nowrap">
                         {fmt(lineTotal)}
                       </span>
                     </div>
@@ -2461,26 +2570,6 @@ export function PosPage() {
               </button>
             </div>
           )}
-
-          {/* Quick Wholesale / Credit Customer Selector inside extra details */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setExtraDetailsOpen((v) => !v)}
-              className={`btn btn-sm ${extraDetailsOpen || selectedCreditCustomer ? 'btn-soft' : 'btn-ghost'}`}
-            >
-              <span>👤</span>
-              <span>{selectedCreditCustomer ? selectedCreditCustomer.name.slice(0, 14) : 'عميل / جملة'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDiscountBarOpen((v) => !v)}
-              className={`btn btn-sm ${discountBarOpen || appliedCoupon || discountInput > 0 ? 'btn-soft' : 'btn-ghost'}`}
-            >
-              <span>🎟️</span>
-              <span>خصم / كوبون</span>
-            </button>
-          </div>
 
           {extraDetailsOpen && (
             <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2 text-xs">
@@ -2785,6 +2874,31 @@ export function PosPage() {
             </div>
           )}
 
+          </div>
+
+          {/* Pinned footer: payment, total, and checkout */}
+          <div className="space-y-2 lg:shrink-0 lg:border-t lg:border-gray-100 lg:pt-2.5">
+          {/* Customer & discount toggles stay reachable however long the cart is */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              aria-expanded={extraDetailsOpen}
+              onClick={() => setExtraDetailsOpen((v) => !v)}
+              className={`btn btn-sm ${extraDetailsOpen || selectedCreditCustomer ? 'btn-soft' : 'btn-ghost'}`}
+            >
+              <span>👤</span>
+              <span>{selectedCreditCustomer ? selectedCreditCustomer.name.slice(0, 14) : 'عميل / جملة'}</span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={discountBarOpen}
+              onClick={() => setDiscountBarOpen((v) => !v)}
+              className={`btn btn-sm ${discountBarOpen || appliedCoupon || discountInput > 0 ? 'btn-soft' : 'btn-ghost'}`}
+            >
+              <span>🎟️</span>
+              <span>خصم / كوبون</span>
+            </button>
+          </div>
           {/* Payment Method Segmented Selector */}
           <div className="space-y-2">
             <div className="segmented-group w-full grid grid-cols-4">
@@ -2828,7 +2942,7 @@ export function PosPage() {
             </div>
 
             {paymentMethod === 'credit' && (
-              <div className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-300 space-y-2 text-xs">
+              <div className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-300 space-y-2 text-xs lg:max-h-[26vh] lg:overflow-y-auto">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-extrabold text-amber-950">📋 بيع بالآجل (ذمم عملاء):</span>
                   <Link
@@ -2948,8 +3062,8 @@ export function PosPage() {
             )}
 
             {paymentMethod === 'cash' && totals.grandTotal > 0 && (
-              <div className="bg-stoneBg rounded-xl p-2.5 border border-gray-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
+              <div className="bg-stoneBg rounded-xl p-2 border border-gray-200 space-y-1.5 text-xs">
+                <div className="flex items-center gap-2">
                   <span className="font-bold text-gray-600 shrink-0">المستلم نقداً:</span>
                   <input name="pos_page_number_11"
                     type="number"
@@ -2959,15 +3073,21 @@ export function PosPage() {
                     value={cashReceived || ''}
                     onChange={(e) => setCashReceived(Math.max(0, Number(e.target.value) || 0))}
                     placeholder={String(totals.grandTotal)}
-                    className="w-28 h-8 px-2 bg-white border border-gray-200 rounded-lg font-extrabold text-left text-forest"
+                    className="w-24 h-9 px-2 bg-white border border-gray-200 rounded-lg text-sm font-extrabold text-left text-forest"
                   />
+                  <span className="mr-auto text-sm font-extrabold text-emerald-700 whitespace-nowrap">
+                    الباقي: {fmt(cashChange)}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <div className="flex flex-wrap items-center gap-1">
+                <div className="grid grid-flow-col auto-cols-fr gap-1.5">
                     <button
                       type="button"
                       onClick={() => setCashReceived(totals.grandTotal)}
-                      className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold"
+                      className={`h-9 rounded-lg border text-xs font-extrabold ${
+                        cashReceived === totals.grandTotal
+                          ? 'bg-forest border-forest text-white'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      }`}
                     >
                       مطابق
                     </button>
@@ -2976,15 +3096,15 @@ export function PosPage() {
                         key={bill}
                         type="button"
                         onClick={() => setCashReceived(bill)}
-                        className="px-2 py-0.5 rounded bg-white border border-gray-200 hover:border-forest text-[11px] font-extrabold"
+                        className={`h-9 rounded-lg border text-sm font-extrabold ${
+                          cashReceived === bill
+                            ? 'bg-forest border-forest text-white'
+                            : 'bg-white border-gray-200 hover:border-forest'
+                        }`}
                       >
                         {bill}
                       </button>
                     ))}
-                  </div>
-                  <span className="font-extrabold text-emerald-700">
-                    الباقي: {fmt(cashChange)}
-                  </span>
                 </div>
               </div>
             )}
@@ -3024,30 +3144,32 @@ export function PosPage() {
           </div>
 
           {/* Totals Box */}
-          <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-1 text-xs">
-            <div className="flex justify-between text-gray-600">
+          <div className="px-1 text-xs">
+            <div className="flex flex-wrap justify-between gap-x-4 text-gray-600">
+            <div className="flex gap-1.5">
               <span>المجموع الفرعي:</span>
               <strong className="text-gray-800">{fmt(totals.rawSubtotal)}</strong>
             </div>
             {totals.totalDiscount > 0 && (
-              <div className="flex justify-between text-rose-600 font-bold">
-                <span>إجمالي الخصم:</span>
+              <div className="flex gap-1.5 text-rose-700 font-bold">
+                <span>الخصم:</span>
                 <span>- {fmt(totals.totalDiscount)}</span>
               </div>
             )}
-            <div className="flex justify-between text-gray-600">
+            <div className="flex gap-1.5">
               <span>
                 {activeTenant.vat_mode === 'none'
                   ? 'الضريبة (معفى 0%):'
                   : activeTenant.vat_mode === 'inclusive'
                   ? `الضريبة المضمّنة (${activeTenant.vat_rate}%):`
-                  : `ضريبة القيمة المضافة (${activeTenant.vat_rate}%):`}
+                  : `الضريبة (${activeTenant.vat_rate}%):`}
               </span>
-              <strong>{fmt(totals.vatAmount)}</strong>
+              <strong className="text-gray-800">{fmt(totals.vatAmount)}</strong>
             </div>
-            <div className="flex justify-between items-center text-base font-extrabold text-forest pt-1.5 border-t border-gray-200">
-              <span>الإجمالي المطلوب:</span>
-              <span>{fmt(totals.grandTotal)}</span>
+            </div>
+            <div className="flex justify-between items-baseline font-extrabold text-forest">
+              <span className="text-sm">الإجمالي المطلوب:</span>
+              <span className="text-2xl leading-tight">{fmt(totals.grandTotal)}</span>
             </div>
           </div>
 
@@ -3090,6 +3212,7 @@ export function PosPage() {
                 : '✅ إتمام البيع وإصدار الفاتورة'}
             </span>
           </button>
+          </div>
         </div>
       </div>
 

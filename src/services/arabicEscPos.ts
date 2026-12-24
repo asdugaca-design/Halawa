@@ -6,6 +6,7 @@
  */
 import type { Order, Tenant } from '../contracts/types';
 import { formatAmountNumber, getCurrencyInfo, roundMoney } from './mathEngine';
+import { getReceiptTitleAr } from './saudiCompliance';
 
 export type EscPosArabicMode = 'raster' | 'cp864' | 'win1256' | 'ascii';
 
@@ -299,7 +300,7 @@ export function buildReceiptLinePreview(
   const out: string[] = [
     tenant.name_ar || tenant.name_en,
     ...(tenant.vat_number ? [`الرقم الضريبي: ${tenant.vat_number}`] : []),
-    `فاتورة ضريبية مبسطة #${order.invoice_number}`,
+    `${getReceiptTitleAr(tenant)} #${order.invoice_number}`,
     line,
     ...(order.items || []).map((it) => {
       const qtyTxt = Number.isInteger(it.qty) ? `${it.qty}×` : `${Number(it.qty.toFixed(3))} كجم ×`;

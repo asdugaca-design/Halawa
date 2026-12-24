@@ -5,6 +5,7 @@ import {
   type EscPosArabicMode,
 } from './arabicEscPos';
 import { getTauriBridge, isTauriDesktop } from './tauriBridge';
+import { getReceiptTitleAr, getReceiptTitleEn, getTaxQrVatNumber } from './saudiCompliance';
 import {
   calculateTaxBreakdown,
   formatAmountNumber,
@@ -429,15 +430,19 @@ export function buildArabicReceiptRasterBytes(
       y += lineHeight;
     }
     const raster = buildEscPosRasterBitmapBytes(ctx.getImageData(0, 0, canvas.width, canvas.height));
-    const tlv = generateZatcaTlvBase64(
-      tenant.name_ar,
-      tenant.vat_number || '300000000000003',
-      order.created_at,
-      order.total,
-      order.vat_amount,
-      dec
-    );
-    const qr = buildEscPosQrCommand(tlv);
+    const qrVat = getTaxQrVatNumber(tenant);
+    const qr = qrVat
+      ? buildEscPosQrCommand(
+          generateZatcaTlvBase64(
+            tenant.name_ar,
+            qrVat,
+            order.created_at,
+            order.total,
+            order.vat_amount,
+            dec
+          )
+        )
+      : new Uint8Array(0);
     const tail: number[] = [0x0a, 0x0a, 0x0a];
     if (cfg.autoCut) tail.push(0x1d, 0x56, 0x42, 0x00);
     if (cfg.drawerKick && (order.payment_method === 'cash' || (order.payment_method === 'split' && order.cash_paid > 0))) {
@@ -611,16 +616,19 @@ export function buildEscPosReceiptBytes(
   // Center align + ZATCA TLV QR (preserve currency decimal precision e.g. 3 decimals for KWD/BHD/OMR/JOD)
   bytes.push(0x1b, 0x61, 0x01);
   const tlvDecimals = Math.max(2, getCurrencyInfo(tenant.currency_code).decimals);
-  const tlvBase64 = generateZatcaTlvBase64(
-    tenant.name_ar || tenant.name_en || 'Halawa POS',
-    tenant.vat_number || '300000000000003',
-    order.created_at,
-    order.total,
-    order.vat_amount,
-    tlvDecimals
-  );
-  bytes.push(...Array.from(buildEscPosQrCommand(tlvBase64)));
-  bytes.push(...encodeLine('ZATCA Simplified Tax Invoice'));
+  const qrVat = getTaxQrVatNumber(tenant);
+  if (qrVat) {
+    const tlvBase64 = generateZatcaTlvBase64(
+      tenant.name_ar || tenant.name_en || 'Halawa POS',
+      qrVat,
+      order.created_at,
+      order.total,
+      order.vat_amount,
+      tlvDecimals
+    );
+    bytes.push(...Array.from(buildEscPosQrCommand(tlvBase64)));
+  }
+  bytes.push(...encodeLine(getReceiptTitleEn(tenant)));
   if (tenant.footer_note) {
     bytes.push(...encodeLine(tenant.footer_note));
   }
@@ -907,7 +915,7 @@ export function buildArabicTextEscPosReceiptBytes(
 
   if (tenant.vat_number) pushAr(`الرقم الضريبي: ${tenant.vat_number}`);
   if (tenant.phone) pushAr(`هاتف: ${tenant.phone}`);
-  pushAr(`فاتورة ضريبية مبسطة #${order.invoice_number}`);
+  pushAr(`${getReceiptTitleAr(tenant)} #${order.invoice_number}`);
   pushAr(divider);
 
   // Right align (ESC a 2) for Arabic line items
@@ -960,15 +968,18 @@ export function buildArabicTextEscPosReceiptBytes(
   // Center + ZATCA QR
   bytes.push(0x1b, 0x61, 0x01);
   const tlvDecimals = Math.max(2, dec);
-  const tlvBase64 = generateZatcaTlvBase64(
-    tenant.name_ar || tenant.name_en || 'Halawa POS',
-    tenant.vat_number || '300000000000003',
-    order.created_at,
-    order.total,
-    order.vat_amount,
-    tlvDecimals
-  );
-  bytes.push(...Array.from(buildEscPosQrCommand(tlvBase64)));
+  const qrVat = getTaxQrVatNumber(tenant);
+  if (qrVat) {
+    const tlvBase64 = generateZatcaTlvBase64(
+      tenant.name_ar || tenant.name_en || 'Halawa POS',
+      qrVat,
+      order.created_at,
+      order.total,
+      order.vat_amount,
+      tlvDecimals
+    );
+    bytes.push(...Array.from(buildEscPosQrCommand(tlvBase64)));
+  }
   if (tenant.footer_note) pushAr(tenant.footer_note);
   bytes.push(0x0a, 0x0a, 0x0a);
 

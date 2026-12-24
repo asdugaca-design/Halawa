@@ -89,6 +89,11 @@ function makeEmptyLine(product?: Product | null): DraftPreOrderLine {
   };
 }
 
+/** Older bookings may carry an amount paid in advance. Delivered ones store the full total there. */
+function hasOldPrepaid(po: PreOrder): boolean {
+  return po.status !== 'delivered' && po.deposit_amount > 0;
+}
+
 export function PreOrdersPanel({
   tenant,
   branch,
@@ -132,8 +137,6 @@ export function PreOrdersPanel({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [lines, setLines] = useState<DraftPreOrderLine[]>([makeEmptyLine(null)]);
   const [quickAddProductId, setQuickAddProductId] = useState('');
-  const [depositAmount, setDepositAmount] = useState('0');
-  const [depositMethod, setDepositMethod] = useState<'cash' | 'card' | 'transfer'>('cash');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -185,12 +188,6 @@ export function PreOrdersPanel({
     );
   }, [lines, dec]);
 
-  const draftDeposit = roundMoney(
-    Math.min(draftTotal, Math.max(0, Number(depositAmount) || 0)),
-    dec
-  );
-  const draftRemaining = roundMoney(Math.max(0, draftTotal - draftDeposit), dec);
-
   const openCreateModal = () => {
     setEditingPreOrder(null);
     setCustomerId('');
@@ -203,8 +200,6 @@ export function PreOrdersPanel({
     setDeliveryAddress('');
     setLines(products.length > 0 ? [makeEmptyLine(products[0])] : [makeEmptyLine(null)]);
     setQuickAddProductId(products[0]?.id || '');
-    setDepositAmount('0');
-    setDepositMethod('cash');
     setNotes('');
     setFormOpen(true);
   };
@@ -231,8 +226,6 @@ export function PreOrdersPanel({
       }))
     );
     setQuickAddProductId(products[0]?.id || '');
-    setDepositAmount(String(po.deposit_amount));
-    setDepositMethod(po.deposit_method);
     setNotes(po.notes || '');
     setFormOpen(true);
   };
@@ -277,8 +270,9 @@ export function PreOrdersPanel({
         fulfillment_type: fulfillmentType,
         delivery_address: deliveryAddress,
         items: validItems,
-        deposit_amount: Number(depositAmount) || 0,
-        deposit_method: depositMethod,
+        // Bookings are paid in full on delivery. Only bookings from before this rule keep their amount.
+        deposit_amount: editingPreOrder?.deposit_amount ?? 0,
+        deposit_method: editingPreOrder?.deposit_method ?? 'cash',
         status: editingPreOrder?.status || 'booked',
         actor_name: staff?.name || 'الإدارة',
         notes,
@@ -289,7 +283,7 @@ export function PreOrdersPanel({
       showToast(
         editingPreOrder
           ? `✅ تم تحديث الحجز #${saved.order_number}`
-          : `🎂 تم تسجيل حجز المناسبة #${saved.order_number} (المتبقي: ${fmt(saved.remaining_amount)})`,
+          : `🎂 تم تسجيل حجز المناسبة #${saved.order_number} (المطلوب عند الاستلام: ${fmt(saved.remaining_amount)})`,
         'forest'
       );
       if (!editingPreOrder) {
@@ -354,11 +348,11 @@ export function PreOrdersPanel({
       selectedCustomerId: po.customer_id || null,
       customerName: po.customer_name,
       customerPhone: po.customer_phone,
-      notes: `حجز مناسبة #${po.order_number} (${po.occasion_label}) — عربون مدفوع مسبقاً: ${fmt(po.deposit_amount)} • المتبقي للتحصيل: ${fmt(po.remaining_amount)}${po.notes ? ` | ${po.notes}` : ''}`,
+      notes: `حجز مناسبة #${po.order_number} (${po.occasion_label})${hasOldPrepaid(po) ? ` — مدفوع سابقاً: ${fmt(po.deposit_amount)}` : ''}${po.notes ? ` | ${po.notes}` : ''}`,
       appliedCoupon: null,
       discountMode: 'fixed',
       discountInput: 0,
-      cashReceived: po.remaining_amount,
+      cashReceived: 0,
       activeQrSourceId: null,
       activeTableTabId: null,
       activeTableTabSentQty: {},
@@ -366,7 +360,7 @@ export function PreOrdersPanel({
     });
     posStore.saveDraftCart(tenant.id, branch.id);
     showToast(
-      `🛒 تم تحميل حجز #${po.order_number} في الكاشير — العربون المدفوع: ${fmt(po.deposit_amount)} • المتبقي: ${fmt(po.remaining_amount)}`,
+      `🛒 تم تحميل حجز #${po.order_number} في الكاشير`,
       'forest'
     );
     navigate('/pos');
@@ -403,7 +397,6 @@ export function PreOrdersPanel({
         'العنوان',
         'الأصناف',
         'الإجمالي',
-        'العربون',
         'المتبقي',
         'الحالة',
       ],
@@ -418,7 +411,6 @@ export function PreOrdersPanel({
         p.delivery_address,
         (p.items || []).map((i) => `${i.name_ar} (${i.qty} ${i.unit})`).join(' | '),
         p.total_amount,
-        p.deposit_amount,
         p.remaining_amount,
         PRE_ORDER_STATUS_META[p.status].label,
       ])
@@ -536,13 +528,11 @@ export function PreOrdersPanel({
         </div>
 
         <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
-          <p className="text-[11px] font-bold text-gray-500">العربون المقبوض (حجوزات نشطة)</p>
+          <p className="text-[11px] font-bold text-gray-500">إجمالي الحجوزات النشطة</p>
           <p className="text-xl font-extrabold text-emerald-700 mt-1">
-            {fmt(summary.totalDepositsHeld)}
+            {fmt(summary.totalBookedValue)}
           </p>
-          <p className="text-[11px] text-gray-500 mt-0.5">
-            من إجمالي محجوز: {fmt(summary.totalBookedValue)}
-          </p>
+          <p className="text-[11px] text-gray-500 mt-0.5">تُدفع كاملة عند الاستلام</p>
         </div>
 
         <div className="bg-white rounded-2xl p-3.5 border border-gray-200">
@@ -620,7 +610,7 @@ export function PreOrdersPanel({
         >
           <table className="w-full text-right border-collapse">
             <caption id={tableCaptionId} className="sr-only">
-              جدول حجوزات المناسبات والطلبات المسبقة مع العربون والمتبقي
+              جدول حجوزات المناسبات والطلبات المسبقة مع المبالغ المطلوبة
             </caption>
             <thead className="sticky top-0 z-10 bg-stoneBg">
               <tr className="text-gray-600 text-xs font-extrabold border-b border-gray-200">
@@ -628,7 +618,7 @@ export function PreOrdersPanel({
                 <th scope="col" className="py-3 px-3">العميل</th>
                 <th scope="col" className="py-3 px-3">موعد التسليم</th>
                 <th scope="col" className="py-3 px-3">الأصناف المطلوبة</th>
-                <th scope="col" className="py-3 px-3 text-center">المالي (عربون / متبقي)</th>
+                <th scope="col" className="py-3 px-3 text-center">المبلغ</th>
                 <th scope="col" className="py-3 px-3 text-center">الحالة</th>
                 <th scope="col" className="py-3 px-4 text-center">الإجراءات</th>
               </tr>
@@ -637,7 +627,7 @@ export function PreOrdersPanel({
               {filteredPreOrders.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-gray-400 font-bold">
-                    لا توجد حجوزات مناسبات مطابقة للفلتر الحالي. اضغط «🎂 حجز مناسبة جديد» لتسجيل أول طلب بعربون!
+                    لا توجد حجوزات مناسبات مطابقة للفلتر الحالي. اضغط «🎂 حجز مناسبة جديد» لتسجيل أول طلب!
                   </td>
                 </tr>
               ) : (
@@ -726,9 +716,11 @@ export function PreOrdersPanel({
                         <div className="font-extrabold text-gray-900">
                           إجمالي: {fmt(po.total_amount)}
                         </div>
-                        <div className="text-[11px] font-bold text-emerald-700">
-                          عربون: {fmt(po.deposit_amount)}
-                        </div>
+                        {hasOldPrepaid(po) && (
+                          <div className="text-[11px] font-bold text-emerald-700">
+                            مدفوع سابقًا: {fmt(po.deposit_amount)}
+                          </div>
+                        )}
                         <div
                           className={`text-[11px] font-extrabold ${
                             po.remaining_amount > 0 ? 'text-rose-600' : 'text-gray-400'
@@ -804,8 +796,8 @@ export function PreOrdersPanel({
                             type="button"
                             onClick={() => setReceiptPreOrder(po)}
                             className="btn btn-ghost btn-icon-sm"
-                            aria-label={`طباعة إيصال عربون الحجز ${po.order_number}`}
-                            title="إيصال حجز العربون"
+                            aria-label={`طباعة إيصال الحجز ${po.order_number}`}
+                            title="إيصال الحجز"
                           >
                             🖨️
                           </button>
@@ -861,7 +853,7 @@ export function PreOrdersPanel({
             <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
               {editingPreOrder
                 ? `✏️ تعديل حجز مناسبة #${editingPreOrder.order_number}`
-                : '🎂 تسجيل حجز مناسبة / طلب مسبق بعربون'}
+                : '🎂 تسجيل حجز مناسبة / طلب مسبق'}
             </h2>
             <p className="text-xs text-gray-500">
               ينظم مواعيد التسليم ويجمع الكميات تلقائياً في قائمة مطلوب تحضيره للمعمل
@@ -1240,95 +1232,9 @@ export function PreOrdersPanel({
             </div>
           </div>
 
-          {/* Deposit & Payment Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="po-deposit" className="block text-xs font-extrabold text-gray-700 mb-1">
-                العربون المدفوع الآن ({tenant.currency_symbol})
-              </label>
-              <input
-                id="po-deposit"
-                name="deposit_amount"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                max={draftTotal || undefined}
-                step="0.01"
-                dir="ltr"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                className="w-full min-h-[44px] px-3 bg-stoneBg border border-gray-300 rounded-xl text-base font-extrabold text-emerald-700"
-              />
-              {draftTotal > 0 && (
-                <div className="flex gap-1.5 mt-1.5">
-                  {[
-                    ['25%', 0.25],
-                    ['50%', 0.5],
-                    ['كامل 100%', 1],
-                  ].map(([lbl, ratio]) => (
-                    <button
-                      key={lbl as string}
-                      type="button"
-                      onClick={() =>
-                        setDepositAmount(String(roundMoney(draftTotal * (ratio as number), dec)))
-                      }
-                      className="px-2 py-0.5 rounded-md bg-stoneBg border border-gray-200 text-[11px] font-bold hover:border-forest/40"
-                    >
-                      {lbl as string}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <fieldset className="rounded-xl border border-gray-200 p-2.5">
-              <legend className="text-xs font-extrabold text-gray-700 px-1">
-                طريقة دفع العربون
-              </legend>
-              <div className="flex flex-wrap gap-3 pt-1">
-                {(
-                  [
-                    ['cash', '💵 نقدي'],
-                    ['card', '💳 شبكة'],
-                    ['transfer', '🏦 تحويل'],
-                  ] as const
-                ).map(([val, lbl]) => (
-                  <div key={val} className="flex items-center gap-1.5">
-                    <input
-                      id={`po-dep-method-${val}`}
-                      type="radio"
-                      name="deposit_method"
-                      value={val}
-                      checked={depositMethod === val}
-                      onChange={() => setDepositMethod(val)}
-                      className="w-4 h-4 accent-forest"
-                    />
-                    <label
-                      htmlFor={`po-dep-method-${val}`}
-                      className="text-xs font-extrabold text-gray-800 cursor-pointer"
-                    >
-                      {lbl}
-                    </label>
-                  </div>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-
-          {/* Financial Totals Preview */}
-          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 grid grid-cols-3 gap-2 text-center">
-            <div>
-              <p className="text-[10px] font-bold text-gray-600">الإجمالي الكلي</p>
-              <p className="text-sm font-extrabold text-gray-900 mt-0.5">{fmt(draftTotal)}</p>
-            </div>
-            <div>
-              <p className="text-[10px] font-bold text-emerald-800">العربون المدفوع</p>
-              <p className="text-sm font-extrabold text-emerald-700 mt-0.5">{fmt(draftDeposit)}</p>
-            </div>
-            <div>
-              <p className="text-[10px] font-bold text-rose-800">المتبقي عند التسليم</p>
-              <p className="text-sm font-extrabold text-rose-700 mt-0.5">{fmt(draftRemaining)}</p>
-            </div>
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 flex items-center justify-between gap-3">
+            <p className="text-xs font-bold text-gray-700">الإجمالي، ويُدفع كاملًا عند الاستلام</p>
+            <p className="text-base font-extrabold text-gray-900">{fmt(draftTotal)}</p>
           </div>
 
           <div>
@@ -1352,7 +1258,7 @@ export function PreOrdersPanel({
                 ? 'جاري الحفظ...'
                 : editingPreOrder
                   ? '✓ حفظ تعديلات الحجز'
-                  : '✓ تأكيد الحجز وإصدار إيصال العربون'}
+                  : '✓ تأكيد الحجز وإصدار الإيصال'}
             </button>
             <button
               type="button"
@@ -1371,7 +1277,7 @@ export function PreOrdersPanel({
       <Modal
         open={Boolean(receiptPreOrder)}
         onClose={() => setReceiptPreOrder(null)}
-        title={`🧾 إيصال حجز عربون #${receiptPreOrder?.order_number || ''}`}
+        title={`🧾 إيصال حجز #${receiptPreOrder?.order_number || ''}`}
         maxWidthClass="max-w-sm"
       >
         {receiptPreOrder && (
@@ -1384,7 +1290,7 @@ export function PreOrdersPanel({
                 <div className="text-2xl">{tenant.logo_emoji || '🧁'}</div>
                 <div className="text-base font-extrabold text-gray-900">{tenant.name_ar}</div>
                 <div className="text-[11px] font-bold text-gray-600">
-                  إيصال حجز مناسبة / استلام عربون
+                  إيصال حجز مناسبة
                 </div>
                 <div className="font-mono font-extrabold text-forest text-sm mt-1">
                   #{receiptPreOrder.order_number}
@@ -1441,12 +1347,14 @@ export function PreOrdersPanel({
                   <span>الإجمالي الكلي:</span>
                   <span>{fmt(receiptPreOrder.total_amount)}</span>
                 </div>
-                <div className="flex justify-between font-extrabold text-emerald-700">
-                  <span>العربون المدفوع:</span>
-                  <span>{fmt(receiptPreOrder.deposit_amount)}</span>
-                </div>
+                {hasOldPrepaid(receiptPreOrder) && (
+                  <div className="flex justify-between font-extrabold text-emerald-700">
+                    <span>مدفوع سابقًا:</span>
+                    <span>{fmt(receiptPreOrder.deposit_amount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-extrabold text-sm text-rose-700 pt-1 border-t border-gray-200">
-                  <span>المتبقي عند التسليم:</span>
+                  <span>المطلوب عند الاستلام:</span>
                   <span>{fmt(receiptPreOrder.remaining_amount)}</span>
                 </div>
               </div>

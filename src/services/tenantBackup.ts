@@ -1,10 +1,12 @@
 import { ZATCA_GENESIS_PIH } from '../contracts/constants';
+import { dailyClosingId } from './dailyClose';
 import type {
   Category,
   Coupon,
   CreditNote,
   Customer,
   CustomerPayment,
+  DailyClosing,
   DeliveryRoute,
   Expense,
   Feedback,
@@ -61,6 +63,7 @@ export interface TenantBackupBundle {
   stock_transfers?: StockTransfer[];
   staff_payroll_entries?: StaffPayrollEntry[];
   tray_custodies?: TrayCustody[];
+  daily_closings?: DailyClosing[];
   feedbacks: Feedback[];
 }
 
@@ -121,6 +124,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     stock_transfers,
     staff_payroll_entries,
     tray_custodies,
+    daily_closings,
     feedbacks,
   } = await db.transaction(
     'r',
@@ -150,6 +154,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.stock_transfers,
       db.staff_payroll_entries,
       db.tray_custodies,
+      db.daily_closings,
       db.feedbacks,
     ],
     async () => {
@@ -179,6 +184,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         stkTransfers,
         payrollEntries,
         trays,
+        closings,
         fbs,
       ] = await Promise.all([
         db.tenants.get(tid),
@@ -206,6 +212,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.stock_transfers.where('tenant_id').equals(tid).toArray(),
         db.staff_payroll_entries.where('tenant_id').equals(tid).toArray(),
         db.tray_custodies.where('tenant_id').equals(tid).toArray(),
+        db.daily_closings.where('tenant_id').equals(tid).toArray(),
         db.feedbacks.where('tenant_id').equals(tid).toArray(),
       ]);
       return {
@@ -234,6 +241,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         stock_transfers: stkTransfers,
         staff_payroll_entries: payrollEntries,
         tray_custodies: trays,
+        daily_closings: closings,
         feedbacks: fbs,
       };
     }
@@ -267,6 +275,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     stock_transfers,
     staff_payroll_entries,
     tray_custodies,
+    daily_closings,
     feedbacks,
   };
 
@@ -745,6 +754,10 @@ export async function restoreTenantBackupBundle(
     branch_id: mapBranch(tc.branch_id),
     customer_id: tc.customer_id ? mapId(tc.customer_id) : null,
   }));
+  const dailyClosings: DailyClosing[] = (bundle.daily_closings || []).map((dc) => {
+    const branchId = mapBranch(dc.branch_id);
+    return { ...dc, id: dailyClosingId(branchId, dc.business_date), tenant_id: tid, branch_id: branchId };
+  });
   const feedbacks: Feedback[] = (bundle.feedbacks || []).map((fb) => ({
     ...fb,
     id: mapId(fb.id),
@@ -798,6 +811,7 @@ export async function restoreTenantBackupBundle(
       db.stock_transfers,
       db.staff_payroll_entries,
       db.tray_custodies,
+      db.daily_closings,
       db.feedbacks,
       db.sync_outbox,
     ],
@@ -831,6 +845,7 @@ export async function restoreTenantBackupBundle(
       await db.stock_transfers.where('tenant_id').equals(tid).delete();
       await db.staff_payroll_entries.where('tenant_id').equals(tid).delete();
       await db.tray_custodies.where('tenant_id').equals(tid).delete();
+      await db.daily_closings.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
       await db.sync_outbox.where('tenant_id').equals(tid).delete();
 
@@ -858,6 +873,7 @@ export async function restoreTenantBackupBundle(
       if (stockTransfers.length) await db.stock_transfers.bulkPut(stockTransfers);
       if (staffPayrollEntries.length) await db.staff_payroll_entries.bulkPut(staffPayrollEntries);
       if (trayCustodies.length) await db.tray_custodies.bulkPut(trayCustodies);
+      if (dailyClosings.length) await db.daily_closings.bulkPut(dailyClosings);
       if (feedbacks.length) await db.feedbacks.bulkPut(feedbacks);
 
       const freshTenant = await db.tenants.get(tid);

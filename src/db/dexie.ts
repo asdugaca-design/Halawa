@@ -19,6 +19,7 @@ import type {
   CreditNote,
   Customer,
   CustomerPayment,
+  DailyClosing,
   DeliveryRoute,
   Expense,
   Feedback,
@@ -91,6 +92,7 @@ export class NuzumPOSDatabase extends Dexie {
   stock_transfers!: Table<StockTransfer, string>;
   staff_payroll_entries!: Table<StaffPayrollEntry, string>;
   tray_custodies!: Table<TrayCustody, string>;
+  daily_closings!: Table<DailyClosing, string>;
   feedbacks!: Table<Feedback, string>;
   audit_logs!: Table<AuditLog, string>;
   held_orders!: Table<HeldOrder, string>;
@@ -394,6 +396,11 @@ export class NuzumPOSDatabase extends Dexie {
       table_tabs: 'id, tenant_id, branch_id, status, table_number, updated_at, [tenant_id+branch_id], [tenant_id+branch_id+status]',
       sync_outbox: '++id, &client_event_id, tenant_id, status, entity_type, next_retry_at, created_at',
       app_meta: 'key',
+    });
+
+    // Version 10: add end-of-day closings (one row per branch and business day). Other stores carry over.
+    this.version(10).stores({
+      daily_closings: 'id, tenant_id, branch_id, business_date, [tenant_id+branch_id]',
     });
   }
 }

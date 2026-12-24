@@ -295,7 +295,7 @@ export const ALLERGEN_LABELS: Record<string, { ar: string; en: string; icon: str
 };
 
 export const CASH_DENOMINATIONS_BY_CURRENCY: Record<CurrencyCode, number[]> = {
-  SAR: [5, 10, 50, 100, 500],
+  SAR: [5, 10, 20, 50, 100, 200, 500],
   AED: [5, 10, 50, 100, 500],
   QAR: [5, 10, 50, 100, 500],
   KWD: [1, 5, 10, 20],

@@ -26,13 +26,14 @@ import { SupervisorPinModal } from '../auth/SupervisorPinModal';
 import { CashMovementModal } from './CashMovementModal';
 import { CloseShiftModal } from './CloseShiftModal';
 import { CreditNoteModal } from './CreditNoteModal';
+import { DailyClosePanel } from './DailyClosePanel';
 import { OpenShiftModal } from './OpenShiftModal';
 import { ReturnModal } from './ReturnModal';
 import { StaffManagerPanel } from './StaffManagerPanel';
 import { StaffPayrollPanel } from './StaffPayrollPanel';
 import { ZReportModal } from './ZReportModal';
 
-type SubTab = 'shifts' | 'returns' | 'staff' | 'payroll';
+type SubTab = 'daily' | 'shifts' | 'returns' | 'staff' | 'payroll';
 
 export function ShiftsPage() {
   const activeTenant = useAuthStore((s) => s.activeTenant);
@@ -80,7 +81,9 @@ export function ShiftsPage() {
           ? 'staff'
           : requestedTab === 'returns'
             ? 'returns'
-            : 'shifts';
+            : requestedTab === 'daily'
+              ? 'daily'
+              : 'shifts';
 
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [shiftsPage, setShiftsPage] = useState(1);
@@ -107,6 +110,8 @@ export function ShiftsPage() {
     } else if (qTab === 'staff' && !canManageStaffEarly) {
       setTab('shifts');
       setSearchParams({}, { replace: true });
+    } else if (qTab === 'daily') {
+      setTab('daily');
     } else if (!qTab || qTab === 'shifts') {
       setTab('shifts');
     }
@@ -119,7 +124,7 @@ export function ShiftsPage() {
   }, [tab, canManageStaffEarly]);
 
   const handleSelectTab = (next: SubTab) => {
-    if ((next === 'shifts' || next === 'returns') && !hasShiftsReturnsFeature) {
+    if ((next === 'daily' || next === 'shifts' || next === 'returns') && !hasShiftsReturnsFeature) {
       openFeatureLockedModal('shiftsReturns');
       return;
     }
@@ -187,6 +192,13 @@ export function ShiftsPage() {
         ? computeShiftMetrics(activeOpenShift, orders, creditNotes, dec, customerPayments)
         : null,
     [activeOpenShift, orders, creditNotes, dec, customerPayments]
+  );
+
+  const financeExpenses = useFinanceStore((s) => s.expenses);
+  const financePurchases = useFinanceStore((s) => s.purchases);
+  const dailyRefresh = useMemo(
+    () => ({ shifts, orders, creditNotes, customerPayments, financeExpenses, financePurchases }),
+    [shifts, orders, creditNotes, customerPayments, financeExpenses, financePurchases]
   );
 
   if (!activeTenant || !activeBranch || !activeStaff) return null;
@@ -373,6 +385,13 @@ export function ShiftsPage() {
         </button>
         <button
           type="button"
+          onClick={() => handleSelectTab('daily')}
+          className={`segmented-item ${tab === 'daily' ? 'is-active' : ''}`}
+        >
+          {hasShiftsReturnsFeature ? '✅ قفل اليوم' : '🔒 قفل اليوم'}
+        </button>
+        <button
+          type="button"
           onClick={() => handleSelectTab('returns')}
           className={`segmented-item ${tab === 'returns' ? 'is-active' : ''}`}
         >
@@ -399,6 +418,19 @@ export function ShiftsPage() {
           </button>
         )}
       </div>
+
+      {/* Daily close: records vs counted cash vs card terminal */}
+      {tab === 'daily' && hasShiftsReturnsFeature && (
+        <DailyClosePanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staffName={activeStaff.name}
+          canClose={canManageShift}
+          canReopen={isSuperAdmin || activeStaff.role === 'owner'}
+          refreshToken={dailyRefresh}
+          onCloseShift={() => setCloseShiftOpen(true)}
+        />
+      )}
 
       {/* TAB 1: Shifts & Cash Drawer */}
       {tab === 'shifts' && hasShiftsReturnsFeature && (

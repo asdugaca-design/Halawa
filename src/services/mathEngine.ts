@@ -6,6 +6,7 @@ import {
   type VatMode,
 } from '../contracts/constants';
 import { bytesToBase64, sha256Bytes } from './crypto';
+import { normalizeTaxDigits } from './saudiCompliance';
 import type {
   CreditNote,
   CreditNoteItem,
@@ -736,7 +737,7 @@ export function generateZatcaTlvBase64(
   const encoder = new TextEncoder();
   const fields: Array<[number, string]> = [
     [1, String(sellerName || 'Store')],
-    [2, String(vatNumber || '300000000000003')],
+    [2, String(vatNumber || '')],
     [3, String(isoTimestamp || new Date().toISOString())],
     [4, roundMoney(totalWithVat, safeDec).toFixed(safeDec)],
     [5, roundMoney(vatAmount, safeDec).toFixed(safeDec)],
@@ -832,7 +833,7 @@ export function buildZatcaUbl21Xml(params: {
   creditNoteReason?: string;
   paymentMethod?: 'cash' | 'card' | 'split';
 }): string {
-  const { tenant, branch, typeCode, uuid, icv, pih } = params;
+  const { tenant, typeCode, uuid, icv, pih } = params;
   const curr = getCurrencyInfo(tenant.currency_code);
   const currencyCode = curr.code;
   const countryCode = curr.countryCode;
@@ -870,7 +871,7 @@ export function buildZatcaUbl21Xml(params: {
 
   const tlvQr = generateZatcaTlvBase64(
     tenant.name_ar,
-    tenant.vat_number || '300000000000003',
+    normalizeTaxDigits(tenant.vat_number),
     ts.toISOString(),
     totalWithVat,
     vatAmount,
@@ -1018,18 +1019,18 @@ ${billingRefXml}  <cac:AdditionalDocumentReference>
   <cac:AccountingSupplierParty>
     <cac:Party>
       <cac:PartyIdentification>
-        <cbc:ID schemeID="CRN">${escapeXml(tenant.cr_number || '1010000000')}</cbc:ID>
+        <cbc:ID schemeID="CRN">${escapeXml(normalizeTaxDigits(tenant.cr_number))}</cbc:ID>
       </cac:PartyIdentification>
       <cac:PostalAddress>
-        <cbc:StreetName>${escapeXml(z2?.street || tenant.address || 'Main St')}</cbc:StreetName>
-        <cbc:BuildingNumber>${escapeXml(z2?.building || '1234')}</cbc:BuildingNumber>
-        <cbc:CitySubdivisionName>${escapeXml(z2?.district || branch?.name || 'Central')}</cbc:CitySubdivisionName>
-        <cbc:CityName>${escapeXml(z2?.city || 'Riyadh')}</cbc:CityName>
-        <cbc:PostalZone>${escapeXml(z2?.postal_code || '12345')}</cbc:PostalZone>
+        <cbc:StreetName>${escapeXml(z2?.street || tenant.address || '')}</cbc:StreetName>
+        <cbc:BuildingNumber>${escapeXml(z2?.building || '')}</cbc:BuildingNumber>
+        <cbc:CitySubdivisionName>${escapeXml(z2?.district || '')}</cbc:CitySubdivisionName>
+        <cbc:CityName>${escapeXml(z2?.city || '')}</cbc:CityName>
+        <cbc:PostalZone>${escapeXml(z2?.postal_code || '')}</cbc:PostalZone>
         <cac:Country><cbc:IdentificationCode>${escapeXml(countryCode)}</cbc:IdentificationCode></cac:Country>
       </cac:PostalAddress>
       <cac:PartyTaxScheme>
-        <cbc:CompanyID>${escapeXml(tenant.vat_number || '300000000000003')}</cbc:CompanyID>
+        <cbc:CompanyID>${escapeXml(normalizeTaxDigits(tenant.vat_number))}</cbc:CompanyID>
         <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:PartyTaxScheme>
       <cac:PartyLegalEntity>

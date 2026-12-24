@@ -10,6 +10,7 @@ import {
   hasStaffPermission,
   hasSubscriptionFeature,
 } from '../../services/entitlements';
+import { withCardFees } from '../../services/cardFees';
 import {
   computeCashFlowSummary,
   computeMonthlyPnlAndBreakEven,
@@ -34,6 +35,7 @@ import {
   exportTenantBackupJson,
   shouldShowBackupReminder,
 } from '../../services/tenantBackup';
+import { computeCashMovement } from '../../services/ownerMoney';
 import { computeTableTabSubtotal } from '../../services/tableTabHelpers';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
@@ -45,6 +47,7 @@ import { WalletPassStudioModal } from '../qr-studio/WalletPassStudioModal';
 import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { OpenShiftModal } from '../shifts-returns-staff/OpenShiftModal';
 import { BreakEvenDashboardCard, MonthlyPnlReportTab } from './BreakEvenAndPnlSection';
+import { OwnerMoneyPanel } from './OwnerMoneyPanel';
 import { QuickWasteModal } from './QuickWasteModal';
 import { WorkshopAccountingPanel } from './WorkshopAccountingPanel';
 
@@ -100,7 +103,7 @@ export function ManagementPage() {
 
   const purchases = useFinanceStore((s) => s.purchases);
   const suppliers = useFinanceStore((s) => s.suppliers);
-  const expenses = useFinanceStore((s) => s.expenses);
+  const recordedExpenses = useFinanceStore((s) => s.expenses);
   const wasteLogs = useFinanceStore((s) => s.wasteLogs);
   const customerPayments = useFinanceStore((s) => s.customerPayments);
   const deleteWasteLog = useFinanceStore((s) => s.deleteWasteLog);
@@ -112,6 +115,8 @@ export function ManagementPage() {
   const todayIso = toLocalDateIso();
   const yesterdayIso = toLocalDateIso(new Date(Date.now() - 86400000));
 
+  const canSeeOwnerMoney = isSuperAdmin || activeStaff?.role === 'owner';
+  const [view, setView] = useState<'money' | 'reports'>('money');
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [customFrom, setCustomFrom] = useState(`${todayIso.slice(0, 8)}01`);
   const [customTo, setCustomTo] = useState(todayIso);
@@ -180,6 +185,21 @@ export function ManagementPage() {
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
+
+  // Recorded expenses plus computed card fees, so every profit figure below is after the bank's cut
+  const expenses = useMemo(
+    () =>
+      withCardFees(recordedExpenses, {
+        tenant: activeTenant,
+        orders,
+        customerPayments,
+        branchId: activeBranch?.id ?? null,
+        decimals: dec,
+      }),
+    [recordedExpenses, activeTenant, orders, customerPayments, activeBranch?.id, dec]
+  );
+
   const isDateInPeriod = useMemo(() => {
     return (dateOrIso: string): boolean => {
       if (period === 'all') return true;
@@ -218,8 +238,6 @@ export function ManagementPage() {
     () => wasteLogs.filter((w) => isDateInPeriod(w.waste_date)),
     [wasteLogs, isDateInPeriod]
   );
-
-  const dec = getCurrencyInfo(activeTenant?.currency_code || 'SAR').decimals;
 
   const effectiveWorkingDays =
     previewWorkingDays ?? activeTenant?.menu_design?.workingDaysPerMonth ?? 30;
@@ -717,7 +735,65 @@ export function ManagementPage() {
       .sort((a, b) => b.total - a.total);
   }, [orders, periodOrders, periodReturns, dec]);
 
+  // Actual money in and out for the period. Credit sales count only once collected.
+  const periodCash = useMemo(
+    () =>
+      computeCashMovement(
+        { orders, creditNotes, customerPayments, purchases, expenses },
+        isDateInPeriod,
+        dec
+      ),
+    [orders, creditNotes, customerPayments, purchases, expenses, isDateInPeriod, dec]
+  );
+
+  // A new object whenever money-related records change, telling the owner view to reload
+  const moneyRefresh = useMemo(
+    () => ({ orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products }),
+    [orders, creditNotes, customerPayments, purchases, expenses, wasteLogs, shifts, rawMaterials, products]
+  );
+
   if (!activeTenant) return null;
+
+  const viewSwitch = canSeeOwnerMoney ? (
+    <div className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
+      {(
+        [
+          ['money', 'أموالي وقراراتي'],
+          ['reports', 'التقارير التفصيلية'],
+        ] as const
+      ).map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => setView(k)}
+          className={`segmented-item flex-1 sm:flex-none ${view === k ? 'is-active' : ''}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  if (canSeeOwnerMoney && view === 'money') {
+    return (
+      <div className="space-y-5">
+        {viewSwitch}
+        <OwnerMoneyPanel
+          tenant={activeTenant}
+          refreshToken={moneyRefresh}
+          onEditProduct={setEditingProdId}
+        />
+        <ProductFormModal
+          open={Boolean(editingProdId) || createProdOpen}
+          onClose={() => {
+            setEditingProdId(null);
+            setCreateProdOpen(false);
+          }}
+          product={editingProdId ? products.find((p) => p.id === editingProdId) || null : null}
+        />
+      </div>
+    );
+  }
 
   const fmt = (v: number) =>
     formatMoney(v, activeTenant.currency_code, activeTenant.currency_symbol);
@@ -784,6 +860,7 @@ export function ManagementPage() {
 
   return (
     <div id="printable-mgmt-report" className="space-y-5">
+      {viewSwitch}
       {/* Smart Conditional Backup Reminder Banner */}
       {showBackupBanner && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
@@ -1155,11 +1232,11 @@ export function ManagementPage() {
           </span>
           <p className="text-lg font-extrabold text-forest">
             <span dir="ltr" className="inline-block">
-              {fmt(kpis.netOperatingCashflow)}
+              {fmt(periodCash.net)}
             </span>
           </p>
           <p className="text-[11px] text-gray-500">
-            التحصيلات − دفعات المشتريات − المصروفات
+            ما وصلك فعلًا (بدون الآجل غير المحصّل) − الموردون − المصروفات − المرتجعات
           </p>
         </div>
       </div>

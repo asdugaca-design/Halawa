@@ -38,6 +38,7 @@ import type {
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { recalculateDeliveryRouteTotals } from '../services/b2bDistribution';
 import { addDaysIso } from '../services/creditLedger';
+import { assertDaysOpen } from '../services/dayLock';
 import { generateUuidV4 } from '../services/crypto';
 import { inferExpenseCostType } from '../services/financialAnalysis';
 import { buildSequentialNumber, toLocalDateIso } from '../services/formatters';
@@ -576,6 +577,11 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     if (cleanAmt <= 0) {
       return { ok: false, error: '⚠️ المبلغ أقل من الحد الأدنى المسموح.' };
     }
+    try {
+      await assertDaysOpen(tenantId, branchId, [paymentDate || toLocalDateIso()]);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'اليوم مقفل' };
+    }
 
     const openShift = await db.shifts
       .where('[tenant_id+branch_id+status]')
@@ -594,7 +600,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       customer_phone: customer.phone,
       amount: cleanAmt,
       method,
-      payment_date: paymentDate || nowIso.slice(0, 10),
+      payment_date: paymentDate || toLocalDateIso(),
       reference_note: referenceNote.trim() || 'سداد دفعة من حساب الآجل',
       actor_staff_id: actorStaffId,
       actor_name: actorName || 'النظام',
@@ -616,6 +622,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   },
 
   deleteCustomerPayment: async (paymentId, tenantId) => {
+    const existing = await db.customer_payments.get(paymentId);
+    if (existing) {
+      await assertDaysOpen(tenantId, existing.branch_id, [existing.payment_date || existing.created_at]);
+    }
     await deleteWithOutbox({
       table: db.customer_payments,
       id: paymentId,
@@ -730,6 +740,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     actorName,
     decimals = 2,
   }) => {
+    await assertDaysOpen(tenantId, branchId, [purchaseDate]);
     const autoCreateFlags: boolean[] = [];
     const cleanItems: PurchaseItem[] = items.map((it) => {
       autoCreateFlags.push(Boolean(it.auto_create_material));
@@ -1046,6 +1057,11 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       if (!existing) {
         return { ok: false, error: 'لم يتم العثور على فاتورة المشتريات.' };
       }
+      try {
+        await assertDaysOpen(existing.tenant_id, existing.branch_id, [date]);
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'اليوم مقفل' };
+      }
 
       if (!Number.isFinite(amount) || amount <= 0) {
         return { ok: false, error: '⚠️ أدخل مبلغ دفعة صحيحاً أكبر من صفر.' };
@@ -1120,6 +1136,21 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           a.purchase_date.localeCompare(b.purchase_date) ||
           a.created_at.localeCompare(b.created_at)
       );
+
+    try {
+      for (const lockedBranch of new Set(openPurchases.map((p) => p.branch_id))) {
+        await assertDaysOpen(tenantId, lockedBranch, [date]);
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        allocatedCount: 0,
+        totalAllocated: 0,
+        remainingUnallocated: cleanAmount,
+        affectedReferences: [],
+        error: err instanceof Error ? err.message : 'اليوم مقفل',
+      };
+    }
 
     if (openPurchases.length === 0) {
       return {
@@ -1198,6 +1229,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     try {
       const existing = (await db.purchases.get(purchaseId)) || get().purchases.find((p) => p.id === purchaseId);
       if (!existing) return;
+      const removed = (existing.payments || []).find((pay) => pay.id === paymentId);
+      if (removed) await assertDaysOpen(existing.tenant_id, existing.branch_id, [removed.date]);
       const nextPayments = (existing.payments || []).filter((pay) => pay.id !== paymentId);
       const nextPaid = roundMoney(
         nextPayments.reduce((s, pay) => s + (Number(pay.amount) || 0), 0),
@@ -1238,6 +1271,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       const existing =
         (await db.purchases.get(purchaseId)) || get().purchases.find((p) => p.id === purchaseId);
       if (!existing || existing.tenant_id !== tenantId) return;
+      await assertDaysOpen(tenantId, existing.branch_id, [
+        existing.purchase_date,
+        ...(existing.payments || []).map((pay) => pay.date),
+      ]);
 
       const nowIso = new Date().toISOString();
       const branchMats = await db.raw_materials
@@ -1368,6 +1405,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     decimals = 2,
   }) => {
     const existing = id ? get().expenses.find((e) => e.id === id) : undefined;
+    await assertDaysOpen(tenantId, branchId, [expense_date, existing?.expense_date]);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
       throw new Error('⚠️ أدخل مبلغ مصروف صحيحاً أكبر من صفر');
     }
@@ -1411,6 +1449,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   },
 
   deleteExpense: async (expenseId, tenantId) => {
+    const existing = await db.expenses.get(expenseId);
+    if (existing) await assertDaysOpen(tenantId, existing.branch_id, [existing.expense_date]);
     await deleteWithOutbox({
       table: db.expenses,
       id: expenseId,

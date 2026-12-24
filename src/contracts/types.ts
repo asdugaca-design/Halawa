@@ -134,6 +134,17 @@ export interface WalletPassConfig {
   googleClassId: string;
 }
 
+/** Card acquiring fee, as a blended % of card sales including the bank's VAT on fees */
+export interface CardFeeConfig {
+  rate: number;
+  source: 'statement' | 'contract';
+  mada?: number;
+  credit?: number;
+  creditShare?: number;
+  addVat?: boolean;
+  updated_at: string;
+}
+
 export interface ZatcaConfig {
   env: 'sandbox' | 'simulation' | 'production';
   icv: number;
@@ -144,6 +155,8 @@ export interface ZatcaConfig {
   city: string;
   postal_code: string;
   proxy_url: string;
+  /** Kept in this private JSON column so existing databases need no migration */
+  card_fees?: CardFeeConfig;
 }
 
 export interface Tenant {
@@ -956,6 +969,51 @@ export interface TrayCustody {
   updated_at: string;
 }
 
+/** Figures frozen when a day is closed, compared later to detect changes */
+export interface DailyClosingSnapshot {
+  orders_count: number;
+  sales_total: number;
+  returns_total: number;
+  cash_expected: number;
+  cash_counted: number;
+  card_expected: number;
+  transfers_total: number;
+  credit_total: number;
+  collections_total: number;
+  expenses_total: number;
+  suppliers_paid: number;
+}
+
+export interface DailyClosingEvent {
+  at: string;
+  by: string;
+  action: 'closed' | 'reopened';
+  note: string;
+}
+
+/** End-of-day reconciliation for one branch and one business day */
+export interface DailyClosing {
+  /** Derived from branch + date, so two devices closing the same day write the same row */
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  business_date: string;
+  status: 'closed' | 'reopened';
+  matched: boolean;
+  cash_difference: number;
+  terminal_card_total: number;
+  card_difference: number;
+  handed_over: number;
+  left_in_drawer: number;
+  note: string;
+  snapshot: DailyClosingSnapshot;
+  history: DailyClosingEvent[];
+  closed_by_name: string;
+  closed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Feedback {
   id: string;
   tenant_id: string;
@@ -1009,6 +1067,7 @@ export type SyncEntityType =
   | 'stock_transfer'
   | 'staff_payroll_entry'
   | 'tray_custody'
+  | 'daily_closing'
   | 'feedback'
   | 'audit_log';
 

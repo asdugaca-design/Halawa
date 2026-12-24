@@ -6,6 +6,7 @@ import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
 import { getOrderCreditPortion } from '../../services/creditLedger';
 import { hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime, triggerElementPrint } from '../../services/formatters';
+import { getReceiptTitleAr, getTaxQrVatNumber } from '../../services/saudiCompliance';
 import {
   buildInvoiceWhatsAppMessage,
   sendWhatsAppMessage,
@@ -150,11 +151,17 @@ export function ReceiptModal({
       return;
     }
 
+    const qrVat = getTaxQrVatNumber(tenant);
+    if (!qrVat) {
+      setQrDataUrl('');
+      return;
+    }
+
     let cancelled = false;
     const tlvDecimals = Math.max(2, getCurrencyInfo(tenant.currency_code).decimals);
     const tlv = generateZatcaTlvBase64(
       tenant.name_ar,
-      tenant.vat_number || '300000000000003',
+      qrVat,
       order.created_at,
       order.total,
       order.vat_amount,
@@ -224,7 +231,7 @@ export function ReceiptModal({
                   .join(' • ')}
               </p>
             )}
-            <p className="text-[11px] text-gray-500 font-bold mt-0.5">فاتورة ضريبية مبسطة</p>
+            <p className="text-[11px] text-gray-500 font-bold mt-0.5">{getReceiptTitleAr(tenant)}</p>
             <p className="text-xs font-mono font-bold text-forest mt-1">#{order.invoice_number}</p>
           </div>
 
@@ -404,7 +411,7 @@ export function ReceiptModal({
           <div className="pt-3 border-t border-dashed border-gray-300 text-[11px] text-gray-500 space-y-2">
             {qrDataUrl ? (
               <img src={qrDataUrl} alt="ZATCA TLV QR" className="w-28 h-28 mx-auto rounded-lg" />
-            ) : (
+            ) : !getTaxQrVatNumber(tenant) ? null : (
               <div className="w-28 h-28 mx-auto rounded-lg bg-stoneBg flex items-center justify-center text-[10px]">
                 ZATCA QR
               </div>
@@ -412,7 +419,9 @@ export function ReceiptModal({
             <p className="font-bold text-gray-700">
               {tenant.footer_note || 'شكراً لزيارتكم وبالعافية!'}
             </p>
-            <p className="text-[10px]">باركود الفاتورة الضريبية (هيئة الزكاة والضريبة والجمارك)</p>
+            {getTaxQrVatNumber(tenant) && (
+              <p className="text-[10px]">رمز الفاتورة الضريبية (هيئة الزكاة والضريبة والجمارك)</p>
+            )}
           </div>
         </div>
 

@@ -7,6 +7,7 @@ import { db, writeWithOutbox } from '../../db/dexie';
 import { generateUuidV4 } from '../../services/crypto';
 import { hasStaffPermission, hasSubscriptionFeature } from '../../services/entitlements';
 import { formatDateTime, triggerElementPrint } from '../../services/formatters';
+import { normalizeTaxDigits } from '../../services/saudiCompliance';
 import {
   getQrCardPalette,
   printAllTablesQrSheet,
@@ -343,7 +344,7 @@ export function QrStudioPage() {
       const nowIso = new Date().toISOString();
       const patch = {
         name_ar: storeName.trim(),
-        vat_number: vatNumber.trim(),
+        vat_number: normalizeTaxDigits(vatNumber),
         address: address.trim(),
         vat_mode: vatMode,
         vat_rate: vatMode === 'none' ? 0 : rawVat,
