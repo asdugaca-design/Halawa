@@ -1,3 +1,4 @@
+import { getChoiceGroups, getExtras, getSizes, needsChoice } from '../../services/itemOptions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Modal } from '../../components/ui/Modal';
@@ -644,8 +645,12 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
       ? 'rounded-2xl'
       : 'rounded-3xl';
 
+  const priceLabel = (prod: Product) =>
+    getSizes(prod).length > 1 ? `${uiLabel('من', 'From', langMode)} ${fmt(prod.price)}` : fmt(prod.price);
+
   const addProductQuick = (prod: Product) => {
     if (!prod.available || isCatalogOnly) return;
+    if (needsChoice(prod)) return openDetailForProduct(prod);
     const entry: PublicCartEntry = {
       cartKey: prod.id,
       product: prod,
@@ -688,14 +693,20 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
 
   const openDetailForProduct = (prod: Product) => {
     setDetailProduct(prod);
-    setDetailModIds([]);
+    setDetailModIds(getChoiceGroups(prod).flatMap((g) => g.options[0]?.id ?? []));
     setDetailRemIds([]);
     setDetailNote('');
     setDetailQty(1);
   };
 
+  const detailGroups = detailProduct
+    ? [{ name: uiLabel('المقاس', 'Size', langMode), options: getSizes(detailProduct) }, ...getChoiceGroups(detailProduct)].filter((g) => g.options.length > 0)
+    : [];
+  const detailExtras = getExtras(detailProduct);
+  const detailIncomplete = detailGroups.some((g) => !g.options.some((o) => detailModIds.includes(o.id)));
+
   const confirmAddFromDetail = () => {
-    if (!detailProduct || !detailProduct.available || isCatalogOnly) return;
+    if (!detailProduct || !detailProduct.available || isCatalogOnly || detailIncomplete) return;
     const selectedMods = (detailProduct.modifiers || []).filter((m) =>
       detailModIds.includes(m.id)
     );
@@ -973,7 +984,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   className="font-extrabold text-sm shrink-0"
                   style={{ color: isDarkTheme ? '#FCD34D' : primaryCol }}
                 >
-                  {fmt(p.price)}
+                  {priceLabel(p)}
                 </span>
               </div>
               {md.showDescriptions && p.description && (
@@ -1020,7 +1031,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   <span className="text-5xl">{p.emoji || '🍽️'}</span>
                 )}
                 <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-xl bg-white text-gray-900 text-xs font-extrabold">
-                  {fmt(p.price)}
+                  {priceLabel(p)}
                 </span>
               </div>
             )}
@@ -1146,7 +1157,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   : primaryCol,
             }}
           >
-            {fmt(p.price)}
+            {priceLabel(p)}
           </span>
 
           {soldOut ? (
@@ -1490,7 +1501,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                       className="text-xs font-extrabold"
                       style={{ color: isDarkTheme ? '#FCD34D' : primaryCol }}
                     >
-                      {fmt(p.price)}
+                      {priceLabel(p)}
                     </span>
                   </div>
                   <p className="text-xs font-extrabold truncate">
@@ -1982,10 +1993,35 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
 
             {!isCatalogOnly && detailProduct.available && (
               <>
-                {detailProduct.modifiers && detailProduct.modifiers.length > 0 && (
+                {detailGroups.map((g) => (
+                  <div key={g.name} role="group" aria-label={g.name} className="space-y-1.5">
+                    <p className="font-extrabold text-forest">{g.name}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {g.options.map((o) => {
+                        const active = detailModIds.includes(o.id);
+                        const price = o.kind === 'size' ? (Number(detailProduct.price) || 0) + (Number(o.price) || 0) : Number(o.price) || 0;
+                        return (
+                          <button
+                            key={o.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setDetailModIds((prev) => [...prev.filter((x) => !g.options.some((y) => y.id === x)), o.id])
+                            }
+                            className={`min-h-[44px] rounded-xl border px-3 font-bold ${active ? 'border-forest bg-forest text-white' : 'border-gray-200 bg-stoneBg text-gray-800'}`}
+                          >
+                            {uiLabel(o.name_ar, o.name_en || smartTranslateFoodPhraseEn(o.name_ar), langMode)}
+                            {price > 0 && <span className="block text-[11px]">{o.kind === 'size' ? fmt(price) : `+ ${fmt(price)}`}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {detailExtras.length > 0 && (
                   <div className="space-y-1.5">
                     <p className="font-extrabold text-forest">➕ الإضافات الاختيارية:</p>
-                    {detailProduct.modifiers.map((m) => {
+                    {detailExtras.map((m) => {
                       const checked = detailModIds.includes(m.id);
                       return (
                         <label
@@ -2068,6 +2104,7 @@ export function PublicMenuPage({ initialTvMode = false }: { initialTvMode?: bool
                   <button
                     type="button"
                     onClick={confirmAddFromDetail}
+                    disabled={detailIncomplete}
                     className="btn btn-primary btn-md flex-1"
                   >
                     + إضافة للسلة

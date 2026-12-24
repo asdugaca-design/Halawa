@@ -1,3 +1,5 @@
+import { channelLabel, channelLabelEn } from './channels';
+import { visibleModifiers } from './itemOptions';
 import type { Order, Shift, ShiftSnapshot, TableTab, Tenant } from '../contracts/types';
 import {
   encodeArabicEscPosLine,
@@ -501,7 +503,7 @@ export function buildEscPosReceiptBytes(
     ...encodeLine(
       padPair(
         'Type:',
-        order.order_type === 'dine_in' ? `Table ${order.table_number || '1'}` : 'Takeaway',
+        channelLabelEn(order) || (order.order_type === 'dine_in' ? `Table ${order.table_number || '1'}` : 'Takeaway'),
         width
       )
     )
@@ -515,7 +517,7 @@ export function buildEscPosReceiptBytes(
     bytes.push(
       ...encodeLine(padPair(label.slice(0, Math.max(8, width - lineAmt.length - 1)), lineAmt, width))
     );
-    for (const mod of item.modifiers || []) {
+    for (const mod of visibleModifiers(item.modifiers)) {
       bytes.push(...encodeLine(`  + ${mod.name_en || mod.name_ar}`));
     }
     for (const rem of item.removals || []) {
@@ -702,7 +704,7 @@ export function buildEscPosPreCheckBytes(
     bytes.push(
       ...encodeLine(padPair(label.slice(0, Math.max(8, width - lineAmt.length - 1)), lineAmt, width))
     );
-    for (const mod of item.modifiers || []) {
+    for (const mod of visibleModifiers(item.modifiers)) {
       bytes.push(...encodeLine(`  + ${mod.name_en || mod.name_ar}`));
     }
     for (const rem of item.removals || []) {
@@ -922,7 +924,9 @@ export function buildArabicTextEscPosReceiptBytes(
   bytes.push(0x1b, 0x61, 0x02);
   pushAr(`التاريخ: ${formatLocalReceiptTimestamp(order.created_at)}`);
   pushAr(
-    order.order_type === 'dine_in'
+    channelLabel(order)
+      ? `الطلب: ${channelLabel(order)}`
+      : order.order_type === 'dine_in'
       ? `الطلب: محلي طاولة ${order.table_number || '1'}`
       : 'الطلب: استلام مباشر / سفري'
   );
@@ -933,7 +937,7 @@ export function buildArabicTextEscPosReceiptBytes(
     const qtyLabel = Number.isInteger(item.qty) ? `${item.qty}x` : `${Number(item.qty.toFixed(3))}kg`;
     const amt = formatAmountNumber(roundMoney(item.unit_price * item.qty, dec), tenant.currency_code);
     pushAr(`${item.name_ar} (${qtyLabel}) - ${amt}`);
-    for (const mod of item.modifiers || []) {
+    for (const mod of visibleModifiers(item.modifiers)) {
       pushAr(`+ ${mod.name_ar}`);
     }
     for (const rem of item.removals || []) {
@@ -1111,6 +1115,9 @@ export function buildEscPosZReportBytes(
   bytes.push(...encodeLine(padPair('Opening Cash:', formatAmountNumber(metrics.opening_cash, code), width)));
   bytes.push(...encodeLine(padPair('Cash Sales:', formatAmountNumber(metrics.cash_sales, code), width)));
   bytes.push(...encodeLine(padPair('Card Sales:', formatAmountNumber(metrics.card_sales, code), width)));
+  if ((metrics.app_sales || 0) > 0) {
+    bytes.push(...encodeLine(padPair('  via Apps:', formatAmountNumber(metrics.app_sales || 0, code), width)));
+  }
   if ((metrics.credit_sales || 0) > 0) {
     bytes.push(...encodeLine(padPair('Credit Sales:', formatAmountNumber(metrics.credit_sales || 0, code), width)));
   }

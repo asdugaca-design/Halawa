@@ -508,6 +508,7 @@ export function DailyClosePanel({
               {[
                 ['بيع آجل', fmt(close.credit.total), `${close.credit.count} فاتورة`],
                 ['تحويلات بنكية', fmt(close.transfers.total), close.transfers.count > 0 ? 'تأكد أنها وصلت البنك' : 'لا يوجد'],
+                ...(close.apps.total > 0 ? [['مع تطبيقات التوصيل', fmt(close.apps.total), `${close.apps.count} طلب، ليست على جهاز الشبكة`]] : []),
                 ['مصروفات اليوم', fmt(close.expensesTotal), ''],
                 ['سداد موردين', fmt(close.suppliersPaid), ''],
               ].map(([label, value, sub]) => (

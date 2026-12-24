@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '../../components/ui';
 import type { CreditNote, Order, Tenant } from '../../contracts/types';
 import { hasSubscriptionFeature } from '../../services/entitlements';
+import { visibleModifiers } from '../../services/itemOptions';
 import {
   computeReturnTotalsForOrder,
   formatMoney,
@@ -112,6 +113,11 @@ export function ReturnModal({
       dec
     ).get('draft') ?? calc.totalRefund;
   const debtCut = roundMoney(calc.totalRefund - handedBack, dec);
+  // Two lines of the same item differ only in what was added or removed
+  const lineDetails = (key: string) => {
+    const line = (order.items || []).find((it, i) => getOrderItemKey(it, i) === key);
+    return line ? [...visibleModifiers(line.modifiers), ...(line.removals || [])].map((m) => m.name_ar).join('، ') : '';
+  };
   const totalSelected = draftItems.reduce((s, r) => s + r.return_qty, 0);
 
   const handleQtyChange = (idx: number, rawVal: number) => {
@@ -184,6 +190,7 @@ export function ReturnModal({
                   <p className="text-xs font-extrabold text-gray-900 truncate">
                     {row.emoji} {row.name_ar}
                   </p>
+                  {lineDetails(row.item_key) && <p className="text-[11px] font-bold text-gray-700">{lineDetails(row.item_key)}</p>}
                   <p className="text-[11px] text-gray-600">
                     السعر: {fmt(row.unit_price)} • المتاح للمرتجع: <strong>{row.max_qty}</strong>
                   </p>

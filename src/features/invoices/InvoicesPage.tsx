@@ -1,3 +1,4 @@
+import { channelLabel } from '../../services/channels';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
@@ -421,7 +422,7 @@ export function InvoicesPage() {
           ord.customer_name || '',
           ord.customer_phone || '',
           ord.source === 'QR' ? 'منيو QR' : 'كاشير POS',
-          ord.order_type === 'dine_in' ? `طاولة ${ord.table_number || '1'}` : 'سفري',
+          channelLabel(ord) || (ord.order_type === 'dine_in' ? `طاولة ${ord.table_number || '1'}` : 'سفري'),
           ord.payment_method === 'credit'
             ? `آجل (متبقي ${formatAmountNumber(getOrderCreditPortion(ord, dec), activeTenant.currency_code)})`
             : ord.payment_method === 'split'
@@ -867,9 +868,8 @@ export function InvoicesPage() {
                             {ord.source === 'QR' ? '📱 QR' : '🖥️ POS'}
                           </span>
                           <span className="text-[11px] font-bold text-gray-600">
-                            {ord.order_type === 'dine_in'
-                              ? `🍽️ طاولة ${ord.table_number || '1'}`
-                              : '🛍️ سفري'}
+                            {channelLabel(ord) ||
+                              (ord.order_type === 'dine_in' ? `🍽️ طاولة ${ord.table_number || '1'}` : '🛍️ سفري')}
                           </span>
                         </div>
                       </td>

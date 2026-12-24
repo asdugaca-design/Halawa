@@ -3,7 +3,11 @@ import { Modal } from '../../components/ui';
 import type { DisplayLangMode } from '../../contracts/constants';
 import type { OrderItem, Product, ProductModifier, ProductRemoval } from '../../contracts/types';
 import { smartTranslateFoodPhraseEn, uiLabel } from '../../services/bilingual';
+import { getAppPrefs, isFeatureOn } from '../../services/appPrefs';
+import { getChoiceGroups, getHalfCandidates, getSizes, makeHalf } from '../../services/itemOptions';
 import { formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
+import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
 
 interface ProductCustomizationModalProps {
   open: boolean;
@@ -48,15 +52,21 @@ export function ProductCustomizationModal({
   onConfirmEditCartItem,
 }: ProductCustomizationModalProps) {
   const [selectedModIds, setSelectedModIds] = useState<string[]>([]);
+  const [halfId, setHalfId] = useState('');
+  const tenant = useAuthStore((s) => s.activeTenant);
+  const products = useCatalogStore((s) => s.products);
   const [selectedRemIds, setSelectedRemIds] = useState<string[]>([]);
   const [itemNote, setItemNote] = useState('');
   const [qtyScope, setQtyScope] = useState<'split_one' | 'apply_all'>('apply_all');
 
   useEffect(() => {
     if (!open || !product) return;
+    // Groups start on their first option. A size is left for the cashier to pick, so none is sold by mistake
     setSelectedModIds(
-      existingCartItem?.modifiers?.map((m) => m.id) ?? []
+      existingCartItem?.modifiers?.map((m) => m.id) ??
+        getChoiceGroups(product).flatMap((g) => g.options[0]?.id ?? [])
     );
+    setHalfId(existingCartItem?.modifiers?.find((m) => m.kind === 'half')?.product_id ?? '');
     setSelectedRemIds(
       existingCartItem?.removals?.map((r) => r.id) ?? []
     );
@@ -89,7 +99,7 @@ export function ProductCustomizationModal({
   const modifiers: ProductModifier[] = [
     ...baseModifiers,
     ...(existingCartItem?.modifiers || []).filter(
-      (em) => !baseModifiers.some((bm) => bm.id === em.id)
+      (em) => em.kind !== 'half' && !baseModifiers.some((bm) => bm.id === em.id)
     ),
   ];
   const removals: ProductRemoval[] = [
@@ -99,10 +109,20 @@ export function ProductCustomizationModal({
     ),
   ];
 
-  const selectedMods = modifiers.filter((m) => selectedModIds.includes(m.id));
+  const dec = getCurrencyInfo(currencyCode).decimals;
+  const sizes = getSizes({ modifiers });
+  const groups = getChoiceGroups({ modifiers });
+  const extras = modifiers.filter((m) => !m.kind && !m.group);
+  const size = sizes.find((m) => selectedModIds.includes(m.id)) ?? (sizes.length === 1 ? sizes[0] : undefined);
+  const missingSize = sizes.length > 0 && !size;
+  const halves = isFeatureOn(tenant, 'halfHalf') && !missingSize ? getHalfCandidates(product, size, products) : [];
+  const otherHalf = halves.find((p) => p.id === halfId);
+  const selectedMods = [
+    ...modifiers.filter((m) => selectedModIds.includes(m.id) || m === size),
+    ...(otherHalf ? [makeHalf(product, size, otherHalf, getAppPrefs(tenant).half_price || 'max', dec)] : []),
+  ];
   const selectedRems = removals.filter((r) => selectedRemIds.includes(r.id));
   const extraPrice = selectedMods.reduce((s, m) => s + (Number(m.price) || 0), 0);
-  const dec = getCurrencyInfo(currencyCode).decimals;
   const computedPrice = roundMoney(Number(product.price) + extraPrice, dec);
 
   const toggleMod = (id: string) => {
@@ -111,6 +131,9 @@ export function ProductCustomizationModal({
     );
   };
 
+  const chooseOne = (options: ProductModifier[], id: string) =>
+    setSelectedModIds((prev) => [...prev.filter((x) => !options.some((o) => o.id === x)), id]);
+
   const toggleRem = (id: string) => {
     setSelectedRemIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -118,6 +141,7 @@ export function ProductCustomizationModal({
   };
 
   const handleConfirm = () => {
+    if (missingSize) return;
     if (existingCartItem && onConfirmEditCartItem) {
       onConfirmEditCartItem({
         editCartKey: existingCartItem.cart_key,
@@ -189,7 +213,47 @@ export function ProductCustomizationModal({
           </div>
         )}
 
-        {modifiers.length > 0 && (
+        {sizes.length > 0 && (
+          <OptionRow
+            title={uiLabel('📏 المقاس:', '📏 Size:', langMode)}
+            options={sizes.map((s) => ({
+              id: s.id,
+              label: uiLabel(s.name_ar, s.name_en || s.name_ar, langMode),
+              price: formatMoney(roundMoney(Number(product.price) + Number(s.price), dec), currencyCode, currencySymbol),
+            }))}
+            selectedId={size?.id}
+            onSelect={(id) => chooseOne(sizes, id)}
+            big
+          />
+        )}
+
+        {halves.length > 0 && (
+          <OptionRow
+            title={uiLabel('🍕 النص الثاني:', '🍕 Other Half:', langMode)}
+            options={[
+              { id: '', label: uiLabel('كلها نوع واحد', 'Whole', langMode) },
+              ...halves.map((p) => ({ id: p.id, label: uiLabel(p.name_ar, p.name_en, langMode) })),
+            ]}
+            selectedId={otherHalf?.id ?? ''}
+            onSelect={setHalfId}
+          />
+        )}
+
+        {groups.map((g) => (
+          <OptionRow
+            key={g.name}
+            title={`${g.name}:`}
+            options={g.options.map((o) => ({
+              id: o.id,
+              label: uiLabel(o.name_ar, o.name_en || smartTranslateFoodPhraseEn(o.name_ar), langMode),
+              price: Number(o.price) > 0 ? `+ ${formatMoney(o.price, currencyCode, currencySymbol)}` : undefined,
+            }))}
+            selectedId={g.options.find((o) => selectedModIds.includes(o.id))?.id}
+            onSelect={(id) => chooseOne(g.options, id)}
+          />
+        ))}
+
+        {extras.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-extrabold text-forest">
@@ -200,7 +264,7 @@ export function ProductCustomizationModal({
               </span>
             </div>
             <div className="space-y-2">
-              {modifiers.map((m) => {
+              {extras.map((m) => {
                 const checked = selectedModIds.includes(m.id);
                 const mEn = m.name_en || smartTranslateFoodPhraseEn(m.name_ar);
                 const label = uiLabel(m.name_ar, mEn, langMode);
@@ -293,8 +357,10 @@ export function ProductCustomizationModal({
         </div>
 
         <div className="flex items-center gap-2.5 pt-1">
-          <button type="button" onClick={handleConfirm} className="btn btn-primary btn-md flex-1">
-            {existingCartItem
+          <button type="button" onClick={handleConfirm} disabled={missingSize} className="btn btn-primary btn-md flex-1">
+            {missingSize
+              ? uiLabel('اختر المقاس أولًا', 'Choose a size first', langMode)
+              : existingCartItem
               ? uiLabel('✓ حفظ التخصيص في السلة', '✓ Save Customization', langMode)
               : uiLabel('+ إضافة إلى السلة', '+ Add to Cart', langMode)}
           </button>
@@ -304,5 +370,44 @@ export function ProductCustomizationModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+function OptionRow({
+  title,
+  options,
+  selectedId,
+  onSelect,
+  big = false,
+}: {
+  title: string;
+  options: Array<{ id: string; label: string; price?: string }>;
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
+  big?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={title} className="space-y-2">
+      <p className="text-xs font-extrabold text-forest">{title}</p>
+      <div className={big ? 'grid grid-cols-3 gap-2' : 'flex flex-wrap gap-2'}>
+        {options.map((o) => {
+          const active = o.id === selectedId;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(o.id)}
+              className={`rounded-2xl border px-3 text-sm font-extrabold transition-colors ${big ? 'min-h-[60px]' : 'min-h-[44px]'} ${
+                active ? 'border-forest bg-forest text-white' : 'border-gray-200 bg-stoneBg text-gray-800 hover:border-forest'
+              }`}
+            >
+              <span className="block">{o.label}</span>
+              {o.price && <span className={`block text-xs ${active ? 'text-white' : 'text-forest'}`}>{o.price}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

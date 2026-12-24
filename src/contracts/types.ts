@@ -169,6 +169,44 @@ export interface AppPrefs {
   off: string[];
   /** Staff whose screens differ from pos_view, by staff id */
   staff_view?: Record<string, 'simple' | 'pro'>;
+  /** Keys from OPTIONAL_SWITCHES that the shop switched on */
+  on?: string[];
+  /** What the shop does (ids from ACTIVITIES); decides which accounts it sees */
+  activities?: string[];
+  /** Which activity each menu category belongs to, when the shop has more than one */
+  category_activity?: Record<string, string>;
+  /** Food cost above this share of the price raises a warning */
+  cost_limit?: number;
+  /** Price of a half-and-half item: the dearer half, or the average of both */
+  half_price?: 'max' | 'avg';
+  delivery_apps?: DeliveryApp[];
+  stamps?: StampsConfig;
+  /** How each kitchen-made material (dough, sauce) is prepared, by its material id */
+  preps?: Record<string, PrepRecipe>;
+}
+
+export interface DeliveryApp {
+  id: string;
+  name: string;
+  /** Commission as % of the sale before VAT */
+  rate: number;
+}
+
+/** Buy N, get the next one free */
+export interface StampsConfig {
+  target: number;
+  /** Categories whose items earn a stamp; empty means every item */
+  category_ids: string[];
+}
+
+export interface PrepRecipe {
+  yield_qty: number;
+  lines: MaterialUse[];
+}
+
+export interface MaterialUse {
+  material_id: string;
+  qty: number;
 }
 
 export interface AttendancePersonConfig {
@@ -281,18 +319,34 @@ export interface ProductModifier {
   /** Optional wholesale unit price automatically applied to wholesale/B2B shop customers */
   wholesale_price?: number | null;
   cost: number;
+  /** Choices of one group replace each other (size, milk, crust). Without a group it is a free add-on */
+  group?: string;
+  /** size: carries the whole recipe of that size. half: the other half of a half-and-half item */
+  kind?: 'size' | 'half';
+  /** Materials taken from stock for one unit */
+  uses?: MaterialUse[];
+  /** Sizes only: how much of each add-on this size takes, compared with the smallest */
+  extra_factor?: number;
+  /** The choice is another menu item, such as the drink of a combo */
+  product_id?: string;
 }
 
 export interface ProductRemoval {
   id: string;
   name_ar: string;
   name_en: string;
+  /** Materials that stay in stock when this is chosen, one id per branch */
+  material_ids?: string[];
 }
 
 export interface ProductTags {
   spicy: boolean;
   isNew: boolean;
   veg: boolean;
+  /** Can be sold as half of a half-and-half item */
+  half?: boolean;
+  /** Its cost was taken from the recipe, so it follows today's material prices */
+  auto_cost?: boolean;
 }
 
 /** Contents of an assorted box sold at one price */
@@ -300,6 +354,8 @@ export interface BoxConfig {
   components: Array<{ product_id: string; qty: number }>;
   /** Materials used by the box itself: carton, ribbon, sticker */
   packaging: Array<{ material_id: string; qty: number }>;
+  /** combo: a meal at one price, counted as a combo in the accounts */
+  kind?: 'combo';
 }
 
 export interface Product {
@@ -401,6 +457,8 @@ export interface ShiftSnapshot {
   opening_cash: number;
   cash_sales: number;
   card_sales: number;
+  /** Part of card_sales collected by delivery apps, so it never passed through the card terminal */
+  app_sales?: number;
   credit_sales?: number;
   credit_cash_collections?: number;
   credit_card_collections?: number;
@@ -450,6 +508,22 @@ export interface OrderItem {
   modifiers: ProductModifier[];
   removals: ProductRemoval[];
   item_note: string;
+  /** What one unit really takes from stock; when missing, the item's plain recipe applies */
+  uses?: MaterialUse[];
+  /** Units given free by the stamp card */
+  free_qty?: number;
+}
+
+/** How the order reached the shop, and what that cost */
+export interface SaleInfo {
+  /** dine_in, takeaway, delivery, car, or app:<id> */
+  channel?: string;
+  channel_name?: string;
+  fee_rate?: number;
+  /** App commission in money, on the sale before VAT */
+  fee?: number;
+  stamps_earned?: number;
+  stamps_used?: number;
 }
 
 export type OrderSource = 'POS' | 'QR';
@@ -499,6 +573,7 @@ export interface Order {
   zatca_status: ZatcaStatus;
   zatca_xml?: string | null;
   vat_mode?: VatMode;
+  sale_info?: SaleInfo | null;
   created_at: string;
 }
 
@@ -511,6 +586,7 @@ export interface CreditNoteItem {
   qty: number;
   unit_price: number;
   unit_cost: number;
+  uses?: MaterialUse[];
 }
 
 export interface CreditNote {
@@ -575,6 +651,8 @@ export interface KdsTicket {
   table_number: string;
   notes: string;
   items: OrderItem[];
+  /** Label of the order channel, such as delivery or car */
+  channel?: string;
   status: KdsStatus;
   last_ring_at: string | null;
   created_at: string;
@@ -625,6 +703,8 @@ export interface Customer {
   custom_prices?: Record<string, number>;
   /** Optional 4-digit access PIN for B2B Wholesale Ordering Portal (/b2b/:slug) */
   portal_pin?: string;
+  /** Paid items counted towards the next free one */
+  stamps?: number;
   loyalty_points: number;
   redeemed_points: number;
   total_spent: number;
@@ -1158,6 +1238,7 @@ export interface HeldOrder {
   tenant_id: string;
   branch_id: string;
   order_type: OrderType;
+  channel?: string;
   table_number: string;
   customer_name: string;
   customer_phone: string;

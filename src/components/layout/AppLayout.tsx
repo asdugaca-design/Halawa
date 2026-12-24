@@ -569,8 +569,8 @@ export function AppLayout() {
   ).map((tab) =>
     tab.section === 'kds'
       ? !canManageInventory
-        ? { ...tab, icon: '🧁', label: 'شاشة التحضير' }
-        : { ...tab, icon: '🧁', label: isSweetsShop ? 'المعمل والمخزون' : 'المطبخ والمخزون' }
+        ? { ...tab, icon: isSweetsShop ? '🧁' : '👨‍🍳', label: 'شاشة التحضير' }
+        : { ...tab, icon: isSweetsShop ? '🧁' : '👨‍🍳', label: isSweetsShop ? 'المعمل والمخزون' : 'المطبخ والمخزون' }
       : tab
   );
 

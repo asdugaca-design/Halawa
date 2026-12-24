@@ -6,6 +6,7 @@
  */
 import type { CurrencyCode } from '../contracts/constants';
 import type { Customer, KdsTicket, Order, Tenant, WhatsAppAutomationConfig } from '../contracts/types';
+import { isAppOrder } from './channels';
 import type { CustomerBalanceSummary } from './creditLedger';
 import { getOrderCreditPortion } from './creditLedger';
 import { normalizePhoneForWhatsApp } from './formatters';
@@ -79,7 +80,9 @@ export function buildInvoiceWhatsAppMessage(order: Order, tenant: Tenant): strin
       order.payment_method === 'cash'
         ? 'نقدي'
         : order.payment_method === 'card'
-          ? 'شبكة / مدى'
+          ? isAppOrder(order)
+            ? `عن طريق ${order.sale_info?.channel_name || 'التطبيق'}`
+            : 'شبكة / مدى'
           : 'دفع مقسّم';
     lines.push(`طريقة الدفع: ${payLabel}`);
   }

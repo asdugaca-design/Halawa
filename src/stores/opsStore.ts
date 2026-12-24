@@ -22,6 +22,7 @@ import type {
 } from '../contracts/types';
 import { db, deleteWithOutbox, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { generateUuidV4 } from '../services/crypto';
+import { describeItem, stockLines } from '../services/itemOptions';
 import { buildSequentialNumber, normalizePhoneKey } from '../services/formatters';
 import { nextDocStamp } from '../services/invoiceSeries';
 import {
@@ -118,6 +119,7 @@ interface OpsState {
     tenantId: string;
     branchId: string;
     orderType: OrderType;
+    channel?: string;
     tableNumber: string;
     customerName: string;
     customerPhone: string;
@@ -665,7 +667,11 @@ export const useOpsStore = create<OpsState>((set, get) => ({
         };
       });
 
-      const selectedItems = buildCreditNoteItemsFromDraft(sanitizedDraft);
+      // What was really taken from stock goes back, not today's recipe
+      const selectedItems = buildCreditNoteItemsFromDraft(sanitizedDraft).map((row) => {
+        const sold = (order.items || []).find((i, idx) => (i.cart_key || `${i.product_id}_${idx}`) === row.item_key);
+        return sold?.uses ? { ...row, uses: sold.uses } : row;
+      });
       if (selectedItems.length === 0) {
         return { ok: false, error: '⚠️ حدد كمية صنف واحد على الأقل للاسترجاع.' };
       }
@@ -757,8 +763,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       const matMap = new Map(mats.map((m) => [m.id, { ...m }]));
 
       for (const retItem of selectedItems) {
-        const itemRecipes = recipes.filter((r) => r.product_id === retItem.product_id);
-        for (const rec of itemRecipes) {
+        for (const rec of stockLines(retItem, recipes)) {
           const mat = matMap.get(rec.material_id);
           if (!mat) continue;
           const addQty = roundMoney(rec.qty_per_unit * retItem.qty, 3);
@@ -822,6 +827,16 @@ export const useOpsStore = create<OpsState>((set, get) => ({
             visits_count: isFullReturn
               ? Math.max(0, (Number(existingCust.visits_count) || 0) - 1)
               : existingCust.visits_count,
+            ...(isFullReturn && (order.sale_info?.stamps_earned || order.sale_info?.stamps_used)
+              ? {
+                  stamps: Math.max(
+                    0,
+                    (Number(existingCust.stamps) || 0) -
+                      (Number(order.sale_info.stamps_earned) || 0) +
+                      (Number(order.sale_info.stamps_used) || 0)
+                  ),
+                }
+              : {}),
           };
         }
       }
@@ -902,6 +917,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
     tenantId,
     branchId,
     orderType,
+    channel = '',
     tableNumber,
     customerName,
     customerPhone,
@@ -917,6 +933,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       tenant_id: tenantId,
       branch_id: branchId,
       order_type: orderType,
+      channel,
       table_number: tableNumber,
       customer_name: customerName,
       customer_phone: customerPhone,
@@ -1590,7 +1607,9 @@ export const useOpsStore = create<OpsState>((set, get) => ({
     }
 
     const catState = useCatalogStore.getState();
-    const enrichedItems: OrderItem[] = (freshQr.items || []).map((i) => {
+    const optionData = { products: catState.products, recipes: catState.productRecipes, materials: catState.rawMaterials };
+    const enrichedItems: OrderItem[] = (freshQr.items || []).map((raw) => {
+      const i = describeItem(raw, optionData, 3);
       const currentCost = Number(i.unit_cost) || 0;
       if (currentCost > 0) return { ...i };
       const prod = catState.products.find((p) => p.id === i.product_id);

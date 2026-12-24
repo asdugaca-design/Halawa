@@ -338,6 +338,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   zatca_status text NOT NULL DEFAULT 'pending_report' CHECK (zatca_status IN ('pending_report', 'reported', 'cleared', 'failed')),
   zatca_xml text,
   vat_mode text CHECK (vat_mode IS NULL OR vat_mode IN ('exclusive', 'inclusive', 'none')),
+  sale_info jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.orders
@@ -367,6 +368,8 @@ BEGIN
     CHECK (payment_method IN ('cash', 'card', 'split', 'credit'));
 END $$;
 
+-- How the order arrived (dine-in, delivery, car, delivery app), the app's commission, and stamp card movement
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS sale_info jsonb NOT NULL DEFAULT '{}'::jsonb;
 CREATE INDEX IF NOT EXISTS orders_tenant_created_idx ON public.orders (tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS orders_shift_id_idx ON public.orders (shift_id);
 CREATE INDEX IF NOT EXISTS orders_branch_id_idx ON public.orders (branch_id);
@@ -437,12 +440,15 @@ CREATE TABLE IF NOT EXISTS public.kds_tickets (
   items jsonb NOT NULL DEFAULT '[]'::jsonb,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'preparing', 'ready', 'completed')),
   last_ring_at timestamptz,
+  channel text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now(),
   ready_at timestamptz,
   completed_at timestamptz
 );
 -- Idempotent column adjustment for existing databases (manual pager tickets have NULL order_id)
 ALTER TABLE public.kds_tickets ALTER COLUMN order_id DROP NOT NULL;
+-- Order channel shown to the kitchen
+ALTER TABLE public.kds_tickets ADD COLUMN IF NOT EXISTS channel text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS kds_tickets_tenant_branch_status_idx ON public.kds_tickets (tenant_id, branch_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS kds_tickets_order_id_idx ON public.kds_tickets (order_id);
 
@@ -526,6 +532,7 @@ CREATE TABLE IF NOT EXISTS public.customers (
   total_spent numeric(16, 3) NOT NULL DEFAULT 0 CHECK (total_spent >= 0),
   visits_count integer NOT NULL DEFAULT 0 CHECK (visits_count >= 0),
   last_order_at timestamptz,
+  stamps integer NOT NULL DEFAULT 0 CHECK (stamps >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   customer_type text NOT NULL DEFAULT 'retail' CHECK (customer_type IN ('retail', 'wholesale')),
   credit_enabled boolean NOT NULL DEFAULT false,
@@ -549,6 +556,8 @@ ALTER TABLE public.customers
   ADD COLUMN IF NOT EXISTS notes text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS custom_prices jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN IF NOT EXISTS portal_pin text NOT NULL DEFAULT '';
+-- Stamp card: buy N, get the next one free
+ALTER TABLE public.customers ADD COLUMN IF NOT EXISTS stamps integer NOT NULL DEFAULT 0 CHECK (stamps >= 0);
 CREATE INDEX IF NOT EXISTS customers_tenant_id_idx ON public.customers (tenant_id);
 CREATE INDEX IF NOT EXISTS customers_tenant_credit_idx ON public.customers (tenant_id, customer_type) WHERE credit_enabled = true;
 
@@ -1234,6 +1243,50 @@ BEGIN
 END;
 $$;
 
+-- What a sale or return takes from stock: each line's own list when it has one (sizes, choices, halves),
+-- otherwise the product's plain recipe
+CREATE OR REPLACE FUNCTION private.item_material_needs(p_tenant_id uuid, p_items jsonb)
+RETURNS TABLE (material_id uuid, need numeric, item_name text)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH lines AS (
+    SELECT
+      it,
+      CASE
+        WHEN coalesce(it ->> 'qty', '') ~ '^[0-9]+(\.[0-9]+)?$' THEN (it ->> 'qty')::numeric
+        ELSE 0
+      END AS qty,
+      nullif(trim(coalesce(it ->> 'name_ar', '')), '') AS item_name,
+      jsonb_typeof(it -> 'uses') IS NOT DISTINCT FROM 'array' AS has_uses
+    FROM jsonb_array_elements(p_items) it
+  )
+  SELECT
+    CASE
+      WHEN coalesce(u ->> 'material_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      THEN (u ->> 'material_id')::uuid
+    END,
+    l.qty * CASE
+      WHEN coalesce(u ->> 'qty', '') ~ '^[0-9]+(\.[0-9]+)?$' THEN (u ->> 'qty')::numeric
+      ELSE 0
+    END,
+    l.item_name
+  FROM lines l
+  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN l.has_uses THEN l.it -> 'uses' ELSE '[]'::jsonb END) u
+  UNION ALL
+  SELECT pr.material_id, l.qty * pr.qty_per_unit, l.item_name
+  FROM lines l
+  JOIN public.product_recipes pr
+    ON pr.tenant_id = p_tenant_id
+   AND pr.product_id = CASE
+     WHEN coalesce(l.it ->> 'product_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     THEN (l.it ->> 'product_id')::uuid
+   END
+  WHERE NOT l.has_uses;
+$$;
+
 -- Unified idempotent customer phone normalization matching client formatters.ts:normalizePhoneKey
 CREATE OR REPLACE FUNCTION private.normalize_customer_phone(p_raw text)
 RETURNS text
@@ -1359,6 +1412,7 @@ REVOKE ALL ON FUNCTION private.has_user_permission(uuid, text) FROM PUBLIC, anon
 REVOKE ALL ON FUNCTION private.is_tenant_subscription_active(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.advance_tenant_zatca_state(uuid, integer, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.normalize_customer_phone(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.item_material_needs(uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_super_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.get_user_tenant_ids() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.get_user_role_for_tenant(uuid) TO authenticated;
@@ -1367,6 +1421,7 @@ GRANT EXECUTE ON FUNCTION private.has_user_permission(uuid, text) TO authenticat
 GRANT EXECUTE ON FUNCTION private.is_tenant_subscription_active(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.advance_tenant_zatca_state(uuid, integer, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.normalize_customer_phone(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.item_material_needs(uuid, jsonb) TO authenticated;
 
 -- ============================================================================
 -- 6. ROW LEVEL SECURITY (STRICT MULTI-TENANT ISOLATION)
@@ -2178,6 +2233,7 @@ BEGIN
     OR NEW.credit_amount IS DISTINCT FROM OLD.credit_amount
     OR NEW.due_date IS DISTINCT FROM OLD.due_date
     OR NEW.pricing_tier IS DISTINCT FROM OLD.pricing_tier
+    OR NEW.sale_info IS DISTINCT FROM OLD.sale_info
     OR NEW.cashier_staff_id IS DISTINCT FROM OLD.cashier_staff_id
   THEN
     RAISE EXCEPTION 'FISCAL_RECORD_IMMUTABLE';
@@ -2524,12 +2580,19 @@ BEGIN
     'price', p.price, 'cost', 0, 'calories', p.calories,
     'tags', p.tags, 'allergens', p.allergens,
     'modifiers', coalesce((
-      SELECT jsonb_agg(m - 'cost')
+      -- Costs and recipes are the shop's own business
+      SELECT jsonb_agg(m - 'cost' - 'uses')
       FROM jsonb_array_elements(
         CASE WHEN jsonb_typeof(p.modifiers) = 'array' THEN p.modifiers ELSE '[]'::jsonb END
       ) m
     ), '[]'::jsonb),
-    'removals', p.removals, 'available', p.available, 'updated_at', p.updated_at
+    'removals', coalesce((
+      SELECT jsonb_agg(r - 'material_ids')
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(p.removals) = 'array' THEN p.removals ELSE '[]'::jsonb END
+      ) r
+    ), '[]'::jsonb),
+    'available', p.available, 'updated_at', p.updated_at
   ) ORDER BY p.name_ar ASC), '[]'::jsonb)
   INTO v_products
   FROM public.products p
@@ -3047,6 +3110,14 @@ DECLARE
     ELSE NULL
   END;
   v_invoice_number text := coalesce(nullif(trim(coalesce(p_payload ->> 'invoice_number', '')), ''), 'INV-' || left(v_client_event_id::text, 8));
+  v_sale_info jsonb := CASE WHEN jsonb_typeof(p_payload -> 'sale_info') = 'object' THEN p_payload -> 'sale_info' ELSE '{}'::jsonb END;
+  v_stamps integer := CASE
+    WHEN coalesce(v_sale_info ->> 'stamps_earned', '') ~ '^[0-9]{1,6}$' THEN (v_sale_info ->> 'stamps_earned')::integer
+    ELSE 0
+  END - CASE
+    WHEN coalesce(v_sale_info ->> 'stamps_used', '') ~ '^[0-9]{1,6}$' THEN (v_sale_info ->> 'stamps_used')::integer
+    ELSE 0
+  END;
 BEGIN
   IF NOT (v_tenant_id IN (SELECT private.get_user_tenant_ids()) OR (SELECT private.is_super_admin())) THEN
     RAISE EXCEPTION 'UNAUTHORIZED_TENANT';
@@ -3145,7 +3216,7 @@ BEGIN
     source, order_type, table_number, customer_id, customer_name, customer_phone, notes, items,
     subtotal, discount_amount, coupon_code, loyalty_points_redeemed, vat_amount, total, total_cost,
     payment_method, cash_paid, card_paid, credit_amount, due_date, pricing_tier, cash_received, cash_change,
-    cashier_staff_id, cashier_name, zatca_icv, zatca_uuid, zatca_hash, zatca_pih, zatca_status, zatca_xml, vat_mode, created_at
+    cashier_staff_id, cashier_name, zatca_icv, zatca_uuid, zatca_hash, zatca_pih, zatca_status, zatca_xml, vat_mode, sale_info, created_at
   )
   VALUES (
     CASE
@@ -3195,6 +3266,7 @@ BEGIN
     coalesce(p_payload ->> 'zatca_status', 'pending_report'),
     p_payload ->> 'zatca_xml',
     nullif(p_payload ->> 'vat_mode', ''),
+    v_sale_info,
     coalesce(nullif(trim(coalesce(p_payload ->> 'created_at', '')), '')::timestamptz, now())
   )
   ON CONFLICT (client_event_id) DO NOTHING
@@ -3211,7 +3283,7 @@ BEGIN
   -- Create KDS ticket atomically ONLY when items were not already cooked on an Open Table Tab
   IF NOT v_skip_kds AND jsonb_array_length(v_kds_items_json) > 0 THEN
     INSERT INTO public.kds_tickets (
-      id, tenant_id, branch_id, order_id, invoice_number, pager_number, order_type, table_number, notes, items, status
+      id, tenant_id, branch_id, order_id, invoice_number, pager_number, order_type, table_number, notes, items, channel, status
     )
     VALUES (
       v_req_kds_id, v_tenant_id, v_branch_id, v_order_id, v_invoice_number,
@@ -3220,6 +3292,7 @@ BEGIN
       coalesce(p_payload ->> 'table_number', ''),
       coalesce(p_payload ->> 'notes', ''),
       v_kds_items_json,
+      left(coalesce(v_sale_info ->> 'channel_name', ''), 60),
       'pending'
     )
     ON CONFLICT (id) DO NOTHING
@@ -3257,29 +3330,18 @@ BEGIN
   -- Deduct aggregated BOM inventory in globally sorted material_id order (prevents 40P01 multi-item deadlocks)
   FOR v_rec IN
     SELECT
-      pr.material_id,
+      n.material_id,
       rm.name AS material_name,
       rm.unit,
-      round(sum(pr.qty_per_unit * CASE
-        WHEN coalesce(it ->> 'qty', '') ~ '^[0-9]+(\.[0-9]+)?$'
-        THEN greatest(0, (it ->> 'qty')::numeric)
-        ELSE 0
-      END), 3) AS total_deduct,
-      string_agg(DISTINCT nullif(trim(coalesce(it ->> 'name_ar', '')), ''), '، ') AS item_names
-    FROM jsonb_array_elements(v_items_json) it
-    JOIN public.product_recipes pr
-      ON pr.tenant_id = v_tenant_id
-     AND pr.product_id = CASE
-       WHEN coalesce(it ->> 'product_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       THEN (it ->> 'product_id')::uuid
-       ELSE NULL
-     END
+      round(sum(n.need), 3) AS total_deduct,
+      string_agg(DISTINCT n.item_name, '، ') AS item_names
+    FROM private.item_material_needs(v_tenant_id, v_items_json) n
     JOIN public.raw_materials rm
-      ON rm.id = pr.material_id
+      ON rm.id = n.material_id
      AND rm.tenant_id = v_tenant_id
      AND rm.branch_id = v_branch_id
-    GROUP BY pr.material_id, rm.name, rm.unit
-    ORDER BY pr.material_id
+    GROUP BY n.material_id, rm.name, rm.unit
+    ORDER BY n.material_id
   LOOP
     v_deduct := coalesce(v_rec.total_deduct, 0);
     IF v_deduct > 0 THEN
@@ -3321,18 +3383,20 @@ BEGIN
     SET
       name = CASE WHEN v_cust_name <> '' THEN v_cust_name ELSE public.customers.name END,
       loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
+      stamps = greatest(0, public.customers.stamps + v_stamps),
       redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
       total_spent = public.customers.total_spent + v_total,
       visits_count = public.customers.visits_count + 1,
       last_order_at = now()
     WHERE id = v_existing_cust_id;
   ELSIF v_phone <> '' THEN
-    INSERT INTO public.customers (tenant_id, name, phone, loyalty_points, redeemed_points, total_spent, visits_count, last_order_at)
-    VALUES (v_tenant_id, v_cust_name, v_phone, greatest(0, v_earned_pts - v_redeemed_pts), v_redeemed_pts, v_total, 1, now())
+    INSERT INTO public.customers (tenant_id, name, phone, loyalty_points, redeemed_points, total_spent, visits_count, stamps, last_order_at)
+    VALUES (v_tenant_id, v_cust_name, v_phone, greatest(0, v_earned_pts - v_redeemed_pts), v_redeemed_pts, v_total, 1, greatest(0, v_stamps), now())
     ON CONFLICT (tenant_id, phone) DO UPDATE
     SET
       name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE public.customers.name END,
       loyalty_points = greatest(0, public.customers.loyalty_points + v_earned_pts - v_redeemed_pts),
+      stamps = greatest(0, public.customers.stamps + v_stamps),
       redeemed_points = public.customers.redeemed_points + v_redeemed_pts,
       total_spent = public.customers.total_spent + v_total,
       visits_count = public.customers.visits_count + 1,
@@ -3551,29 +3615,18 @@ BEGIN
   IF v_restock THEN
     FOR v_rec IN
       SELECT
-        pr.material_id,
+        n.material_id,
         rm.name AS material_name,
         rm.unit,
-        round(sum(pr.qty_per_unit * CASE
-          WHEN coalesce(it ->> 'qty', '') ~ '^[0-9]+(\.[0-9]+)?$'
-          THEN greatest(0, (it ->> 'qty')::numeric)
-          ELSE 0
-        END), 3) AS total_add,
-        string_agg(DISTINCT nullif(trim(coalesce(it ->> 'name_ar', '')), ''), '، ') AS item_names
-      FROM jsonb_array_elements(v_items_json) it
-      JOIN public.product_recipes pr
-        ON pr.tenant_id = v_tenant_id
-       AND pr.product_id = CASE
-         WHEN coalesce(it ->> 'product_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-         THEN (it ->> 'product_id')::uuid
-         ELSE NULL
-       END
+        round(sum(n.need), 3) AS total_add,
+        string_agg(DISTINCT n.item_name, '، ') AS item_names
+      FROM private.item_material_needs(v_tenant_id, v_items_json) n
       JOIN public.raw_materials rm
-        ON rm.id = pr.material_id
+        ON rm.id = n.material_id
        AND rm.tenant_id = v_tenant_id
        AND rm.branch_id = v_branch_id
-      GROUP BY pr.material_id, rm.name, rm.unit
-      ORDER BY pr.material_id
+      GROUP BY n.material_id, rm.name, rm.unit
+      ORDER BY n.material_id
     LOOP
       v_add := coalesce(v_rec.total_add, 0);
       IF v_add > 0 THEN
@@ -3615,7 +3668,19 @@ BEGIN
     UPDATE public.customers
     SET loyalty_points = greatest(0, loyalty_points - v_pts_to_reverse + v_pts_to_restore),
         total_spent = greatest(0, round(total_spent - v_refund_total, 3)),
-        visits_count = CASE WHEN v_is_full_return THEN greatest(0, visits_count - 1) ELSE visits_count END
+        visits_count = CASE WHEN v_is_full_return THEN greatest(0, visits_count - 1) ELSE visits_count END,
+        stamps = CASE
+          WHEN v_is_full_return THEN greatest(0, stamps
+            - CASE
+              WHEN coalesce(v_orig_order.sale_info ->> 'stamps_earned', '') ~ '^[0-9]{1,6}$' THEN (v_orig_order.sale_info ->> 'stamps_earned')::integer
+              ELSE 0
+            END
+            + CASE
+              WHEN coalesce(v_orig_order.sale_info ->> 'stamps_used', '') ~ '^[0-9]{1,6}$' THEN (v_orig_order.sale_info ->> 'stamps_used')::integer
+              ELSE 0
+            END)
+          ELSE stamps
+        END
     WHERE tenant_id = v_tenant_id
       AND private.normalize_customer_phone(phone) = v_orig_phone;
   END IF;
@@ -5053,7 +5118,7 @@ BEGIN
     'customAccent', v_accent,
     'customBgColor', '',
     'coverImage', '',
-    'tagline', 'أهلاً بكم — اطلب مباشرة من طاولتك بسهولة وسرعة!',
+    'tagline', 'أهلاً بكم، اطلب من جوالك بسهولة وسرعة!',
     'promoText', '',
     'featuredTitle', '🌟 اختيارات الشيف',
     'featuredProductIds', '[]'::jsonb,
@@ -5146,7 +5211,7 @@ BEGIN
     '',
     '',
     left(v_clean_phone, 32),
-    'شكراً لزيارتكم — حلوياتنا طازجة يومياً من المعمل!',
+    'شكراً لزيارتكم، ونتشرف بكم دائماً!',
     left(coalesce(nullif(trim(p_currency_code), ''), 'SAR'), 8),
     left(coalesce(nullif(trim(p_currency_symbol), ''), 'ر.س'), 16),
     v_vat_mode,

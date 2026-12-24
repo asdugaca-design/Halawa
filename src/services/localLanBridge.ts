@@ -141,7 +141,10 @@ export async function buildLocalPublicMenuBundle(tenantId: string): Promise<Publ
           name_en: m.name_en,
           price: m.price,
           cost: 0,
+          group: m.group,
+          kind: m.kind,
         })),
+        removals: (p.removals || []).map(({ material_ids: _ids, ...r }) => r),
       })),
     coupons: couponsFeatureEnabled
       ? coupons

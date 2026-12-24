@@ -39,7 +39,7 @@ describe('activity question at signup', () => {
       const beginner = getStarterPrefs(type, 'simple');
       expect(beginner.pos_view).toBe('simple');
       expect(beginner.off).toHaveLength(FEATURE_SWITCHES.length - BUSINESS_SETUP[type].on.length);
-      expect(getStarterPrefs(type, 'pro')).toEqual({ pos_view: 'pro', off: [] });
+      expect(getStarterPrefs(type, 'pro')).toMatchObject({ pos_view: 'pro', off: [], activities: [BUSINESS_SETUP[type].id] });
     }
   });
 

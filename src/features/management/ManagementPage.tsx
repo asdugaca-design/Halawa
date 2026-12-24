@@ -11,7 +11,9 @@ import {
   hasStaffPermission,
   hasSubscriptionFeature,
 } from '../../services/entitlements';
+import { getActivities, getAppPrefs } from '../../services/appPrefs';
 import { withCardFees } from '../../services/cardFees';
+import { ActivityAccountsPanel } from './ActivityAccountsPanel';
 import {
   computeCashFlowSummary,
   computeMonthlyPnlAndBreakEven,
@@ -71,7 +73,9 @@ export function ManagementPage() {
   const activeTenant = useAuthStore((s) => s.activeTenant);
   const activeStaff = useAuthStore((s) => s.activeStaff);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
-  const [view, setView] = useState<'money' | 'reports'>('money');
+  const hasActivity = getActivities(getAppPrefs(activeTenant).activities).length > 0;
+  const [picked, setPicked] = useState<'activity' | 'money' | 'reports' | null>(null);
+  const view = picked === null || (picked === 'activity' && !hasActivity) ? (hasActivity ? 'activity' : 'money') : picked;
   if (!activeTenant) return null;
   if (!isSuperAdmin && activeStaff?.role !== 'owner') return <DetailedReports viewSwitch={null} />;
 
@@ -79,14 +83,15 @@ export function ManagementPage() {
     <div data-tour="money-switch" className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
       {(
         [
-          ['money', 'أموالي وقراراتي'],
-          ['reports', 'التقارير التفصيلية'],
-        ] as const
+          ...(hasActivity ? [['activity', 'حسابات نشاطي'] as const] : []),
+          ['money', 'أموالي وقراراتي'] as const,
+          ['reports', 'التقارير التفصيلية'] as const,
+        ]
       ).map(([k, label]) => (
         <button
           key={k}
           type="button"
-          onClick={() => setView(k)}
+          onClick={() => setPicked(k)}
           className={`segmented-item flex-1 sm:flex-none ${view === k ? 'is-active' : ''}`}
         >
           {label}
@@ -94,10 +99,23 @@ export function ManagementPage() {
       ))}
     </div>
   );
+  if (view === 'activity') return <ActivityAccountsView tenant={activeTenant} viewSwitch={viewSwitch} />;
   return view === 'money' ? (
     <OwnerMoneyView tenant={activeTenant} viewSwitch={viewSwitch} />
   ) : (
     <DetailedReports viewSwitch={viewSwitch} />
+  );
+}
+
+function ActivityAccountsView({ tenant, viewSwitch }: { tenant: Tenant; viewSwitch: ReactNode }) {
+  const [editingProdId, setEditingProdId] = useState<string | null>(null);
+  const product = useCatalogStore((s) => s.products.find((p) => p.id === editingProdId) || null);
+  return (
+    <div className="space-y-5">
+      {viewSwitch}
+      <ActivityAccountsPanel tenant={tenant} onEditProduct={setEditingProdId} />
+      <ProductFormModal open={Boolean(editingProdId)} onClose={() => setEditingProdId(null)} product={product} />
+    </div>
   );
 }
 

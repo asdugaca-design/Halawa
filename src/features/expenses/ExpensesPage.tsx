@@ -18,7 +18,7 @@ import {
 import {
   getMissingRecurringTemplatesForMonth,
   mapOcrInvoiceToExpenseDraft,
-  QUICK_SWEETS_EXPENSE_PRESETS,
+  getExpensePresets,
   STARTER_RECURRING_EXPENSES,
 } from '../../services/expenseHelpers';
 import {
@@ -425,7 +425,7 @@ export function ExpensesPage() {
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_SWEETS_EXPENSE_PRESETS.map((preset) => (
+            {getExpensePresets(activeTenant).map((preset) => (
               <button
                 key={preset.label}
                 type="button"
@@ -658,7 +658,7 @@ export function ExpensesPage() {
                   }}
                   className="btn btn-soft btn-sm"
                 >
-                  ✨ قوالب معمل جاهزة
+                  ✨ قوالب جاهزة
                 </button>
               )}
               {canEditRecurring && (

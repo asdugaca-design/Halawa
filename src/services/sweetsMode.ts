@@ -1,3 +1,4 @@
+import { getActivities } from './appPrefs';
 import type { VatMode } from '../contracts/constants';
 import type { Category, Product, ProductRecipe, RawMaterial, Tenant } from '../contracts/types';
 import { db, writeWithOutbox } from '../db/dexie';
@@ -75,9 +76,12 @@ export function isTablesDisabledForTenant(
  * (either via business_type or via no-tables sweets mode).
  */
 export function isSweetsOrBakeryBusiness(
-  tenant: Pick<Tenant, 'business_type' | 'menu_design'> | null | undefined
+  tenant: (Pick<Tenant, 'business_type' | 'menu_design'> & Partial<Pick<Tenant, 'zatca_config'>>) | null | undefined
 ): boolean {
   if (!tenant) return false;
+  // A shop that said what it does is believed: a pizzeria without tables is not a bakery
+  const activities = getActivities(tenant.zatca_config?.app_prefs?.activities);
+  if (activities.length > 0) return activities.some((a) => a.accounts === 'workshop' || a.id === 'coffee-sweets');
   if (tenant.menu_design?.disableTables) return true;
   const bt = String(tenant.business_type || '');
   return /حلوي|مخبز|كيك|معجنات|sweet|bakery|pastry/i.test(bt);

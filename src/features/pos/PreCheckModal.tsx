@@ -1,3 +1,4 @@
+import { visibleModifiers } from '../../services/itemOptions';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '../../components/ui';
 import type { DisplayLangMode } from '../../contracts/constants';
@@ -204,7 +205,7 @@ export function PreCheckModal({
                 <tr key={`${item.cart_key}_${idx}`}>
                   <td className="py-1.5 font-bold">
                     <div>{uiLabel(item.name_ar, item.name_en, langMode)}</div>
-                    {(item.modifiers || []).map((m) => (
+                    {visibleModifiers(item.modifiers).map((m) => (
                       <span key={m.id} className="block text-[10px] text-emerald-700 font-bold">
                         + {uiLabel(m.name_ar, m.name_en || smartTranslateFoodPhraseEn(m.name_ar), langMode)}
                       </span>

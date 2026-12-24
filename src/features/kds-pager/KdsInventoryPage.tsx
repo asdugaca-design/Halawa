@@ -1,3 +1,5 @@
+import { channelLabel } from '../../services/channels';
+import { visibleModifiers } from '../../services/itemOptions';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Modal, PaginationBar } from '../../components/ui';
@@ -50,6 +52,7 @@ import { ProductFormModal } from '../saas-hub/ProductFormModal';
 import { BranchTransferPanel } from './BranchTransferPanel';
 import { DailyProductionTab } from './DailyProductionTab';
 import { LabelStudioModal } from './LabelStudioModal';
+import { PrepModal } from './PrepModal';
 import { SmartBakeryErpPanel } from './SmartBakeryErpPanel';
 import { StocktakePanel } from './StocktakePanel';
 
@@ -229,13 +232,14 @@ export function KdsInventoryPage() {
   const [matModalOpen, setMatModalOpen] = useState(false);
   const [editingMat, setEditingMat] = useState<RawMaterial | null>(null);
   const [matName, setMatName] = useState('');
-  const [matCategory, setMatCategory] = useState('مكسرات وفستق');
+  const [matCategory, setMatCategory] = useState('مواد خام');
   const [matUnit, setMatUnit] = useState('كجم');
   const [matStock, setMatStock] = useState('0');
   const [matMin, setMatMin] = useState('5');
   const [matCost, setMatCost] = useState('0');
 
   // Stock Adjust modal
+  const [prepOpen, setPrepOpen] = useState(false);
   const [adjustMat, setAdjustMat] = useState<RawMaterial | null>(null);
   const [adjustVal, setAdjustVal] = useState('0');
   const [adjustNote, setAdjustNote] = useState('');
@@ -453,7 +457,7 @@ export function KdsInventoryPage() {
     } else {
       setMatName('');
       setMatCategory(
-        isSweetsOrBakeryBusiness(activeTenant) ? 'دقيق ومخبوزات' : 'مكسرات وفستق'
+        isSweetsOrBakeryBusiness(activeTenant) ? 'دقيق ومخبوزات' : 'مواد خام'
       );
       setMatUnit('كجم');
       setMatStock('0');
@@ -588,7 +592,7 @@ export function KdsInventoryPage() {
               📟 {k.pager_number}
             </span>
             <span className="text-[11px] font-bold text-gray-600 bg-stoneBg px-2 py-0.5 rounded-lg">
-              {k.order_type === 'dine_in' ? `🍽️ طاولة ${k.table_number || '1'}` : '🛍️ سفري'}
+              {channelLabel(k) || (k.order_type === 'dine_in' ? `🍽️ طاولة ${k.table_number || '1'}` : '🛍️ سفري')}
             </span>
             {tabRoundInfo && (
               <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
@@ -636,7 +640,7 @@ export function KdsInventoryPage() {
                 <div>
                   {item.emoji} {uiLabel(item.name_ar, item.name_en, langMode)}
                 </div>
-                {item.modifiers?.map((m) => (
+                {visibleModifiers(item.modifiers).map((m) => (
                   <div key={m.id} className="text-[11px] text-emerald-700 pr-2">
                     + {uiLabel(m.name_ar, m.name_en || smartTranslateFoodPhraseEn(m.name_ar), langMode)}
                   </div>
@@ -787,9 +791,13 @@ export function KdsInventoryPage() {
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold text-gray-900">
             {canViewKdsBoard && canManageInventory
-              ? '🧁 المعمل والمخزون والمقادير وشاشة التحضير'
+              ? isSweetsOrBakeryBusiness(activeTenant)
+                ? '🧁 المعمل والمخزون والمقادير وشاشة التحضير'
+                : '👨‍🍳 المطبخ والمخزون والمقادير وشاشة التحضير'
               : canViewKdsBoard
-                ? '🧁 شاشة تحضير المعمل المباشرة'
+                ? isSweetsOrBakeryBusiness(activeTenant)
+                  ? '🧁 شاشة تحضير المعمل المباشرة'
+                  : '👨‍🍳 شاشة التحضير المباشرة'
                 : '📦 مخزون المواد الخام ومقادير الأصناف'}
           </h1>
           <p className="text-xs text-gray-500">
@@ -1136,7 +1144,7 @@ export function KdsInventoryPage() {
                 >
                   <p className="font-mono text-2xl font-extrabold text-blue-900">{k.pager_number}</p>
                   <p className="text-[11px] font-bold text-blue-700">
-                    {k.order_type === 'dine_in' ? `طاولة ${k.table_number || '1'}` : 'سفري'}
+                    {channelLabel(k) || (k.order_type === 'dine_in' ? `طاولة ${k.table_number || '1'}` : 'سفري')}
                   </p>
                 </div>
               ))}
@@ -1158,7 +1166,7 @@ export function KdsInventoryPage() {
                 >
                   <p className="font-mono text-3xl font-extrabold text-white">{k.pager_number}</p>
                   <p className="text-xs font-bold text-amber-200">
-                    {k.order_type === 'dine_in' ? `طاولة ${k.table_number || '1'}` : 'استلام'}
+                    {channelLabel(k) || (k.order_type === 'dine_in' ? `طاولة ${k.table_number || '1'}` : 'استلام')}
                   </p>
                   <div className="flex items-center justify-center gap-1.5">
                     <button
@@ -1254,7 +1262,12 @@ export function KdsInventoryPage() {
                   className="w-full h-9 pr-8 pl-3 bg-stoneBg border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:border-forest"
                 />
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {canManageInventory && isFeatureOn(activeTenant, 'preps') && (
+                  <button type="button" onClick={() => setPrepOpen(true)} className="btn btn-primary btn-sm">
+                    🥣 تجهيز خامة
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1778,6 +1791,16 @@ export function KdsInventoryPage() {
         </div>
       </Modal>
 
+      {activeBranch && (
+        <PrepModal
+          open={prepOpen}
+          onClose={() => setPrepOpen(false)}
+          tenant={activeTenant}
+          branchId={activeBranch.id}
+          actorName={activeStaff?.name || 'المطبخ'}
+        />
+      )}
+
       {/* Add/Edit Material Modal */}
       <Modal
         open={matModalOpen && canManageInventory}
@@ -2206,6 +2229,7 @@ export function KdsInventoryPage() {
             pager_number: printingTicket.pager_number,
             source: 'POS',
             order_type: printingTicket.order_type,
+            sale_info: { channel_name: printingTicket.channel },
             table_number: printingTicket.table_number,
             customer_name: orders.find((o) => o.id === printingTicket.order_id)?.customer_name || '',
             customer_phone: orders.find((o) => o.id === printingTicket.order_id)?.customer_phone || '',

@@ -1,3 +1,5 @@
+import { channelLabel, isAppOrder } from '../../services/channels';
+import { visibleModifiers } from '../../services/itemOptions';
 import { useEffect, useState } from 'react';
 import { Modal } from '../../components/ui';
 import type { DisplayLangMode } from '../../contracts/constants';
@@ -49,7 +51,9 @@ export function PrintableKitchenTicket({
 }) {
   if (!order) return null;
   const typeText =
-    order.order_type === 'dine_in'
+    channelLabel(order)
+      ? channelLabel(order)
+      : order.order_type === 'dine_in'
       ? `${uiLabel('محلي — طاولة', 'Dine-In — Table', langMode)} ${order.table_number || '1'}`
       : uiLabel('استلام مباشر / سفري', 'Direct Pickup / Takeaway', langMode);
 
@@ -88,7 +92,7 @@ export function PrintableKitchenTicket({
                 <span>{titleDisplay}</span>
                 <span className="border-2 border-gray-900 rounded px-1.5 text-base">×{item.qty}</span>
               </div>
-              {(item.modifiers || []).map((m) => (
+              {visibleModifiers(item.modifiers).map((m) => (
                 <div key={m.id} className="text-xs font-extrabold pr-2.5">
                   + {uiLabel(m.name_ar, m.name_en || smartTranslateFoodPhraseEn(m.name_ar), langMode)}
                 </div>
@@ -243,7 +247,7 @@ export function ReceiptModal({
             <div className="flex justify-between">
               <span>نوع الطلب:</span>
               <span className="font-semibold">
-                {order.order_type === 'dine_in' ? `محلي (طاولة ${order.table_number || '1'})` : 'سفري'}
+                {channelLabel(order) || (order.order_type === 'dine_in' ? `محلي (طاولة ${order.table_number || '1'})` : 'سفري')}
               </span>
             </div>
             <div className="flex justify-between">
@@ -255,6 +259,8 @@ export function ReceiptModal({
                   ? `مقسّم (نقدي ${formatAmountNumber(order.cash_paid, tenant.currency_code)} + شبكة ${formatAmountNumber(order.card_paid, tenant.currency_code)})`
                   : order.payment_method === 'cash'
                   ? 'نقدي (Cash)'
+                  : isAppOrder(order)
+                  ? `عن طريق ${order.sale_info?.channel_name || 'التطبيق'}`
                   : 'شبكة / مدى'}
               </span>
             </div>
@@ -305,7 +311,7 @@ export function ReceiptModal({
                 <tr key={`${item.cart_key}_${idx}`}>
                   <td className="py-1.5 font-bold">
                     <div>{uiLabel(item.name_ar, item.name_en, langMode)}</div>
-                    {(item.modifiers || []).map((m) => (
+                    {visibleModifiers(item.modifiers).map((m) => (
                       <span key={m.id} className="block text-[10px] text-emerald-700 font-bold">
                         + {uiLabel(m.name_ar, m.name_en || smartTranslateFoodPhraseEn(m.name_ar), langMode)}
                       </span>

@@ -1,3 +1,5 @@
+import { channelLabel } from '../../services/channels';
+import { visibleModifiers } from '../../services/itemOptions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -618,7 +620,7 @@ export function StandaloneKdsPage() {
                             ⏱ {mins} د
                           </span>
                           <span className="text-[11px] font-bold text-gray-600 bg-stoneBg px-2 py-0.5 rounded-lg">
-                            {k.order_type === 'dine_in' ? `🍽️ طاولة ${k.table_number || '1'}` : '🛍️ سفري'}
+                            {channelLabel(k) || (k.order_type === 'dine_in' ? `🍽️ طاولة ${k.table_number || '1'}` : '🛍️ سفري')}
                           </span>
                           {tabRoundInfo && (
                             <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
@@ -633,7 +635,7 @@ export function StandaloneKdsPage() {
                           <div key={`${i.cart_key}_${idx}`} className="flex items-start justify-between gap-2">
                             <div className="font-extrabold text-gray-900">
                               {i.emoji} {uiLabel(i.name_ar, i.name_en, langMode)}
-                              {i.modifiers?.map((m) => (
+                              {visibleModifiers(i.modifiers).map((m) => (
                                 <span key={m.id} className="block text-[11px] text-emerald-700 pr-2">
                                   + {uiLabel(m.name_ar, m.name_en || smartTranslateFoodPhraseEn(m.name_ar), langMode)}
                                 </span>

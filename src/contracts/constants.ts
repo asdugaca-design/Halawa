@@ -281,6 +281,9 @@ export const BUSINESS_TYPES = [
   'معمل حلويات شرقية وغربية',
   'مقهى وحلويات مختصة',
   'مطعم وكافيه',
+  'مطعم برجر',
+  'مطعم بيتزا',
+  'مقهى',
   'بقالة وتموينات',
   'متجر تجزئة',
 ] as const;
@@ -309,3 +312,6 @@ export const CASH_DENOMINATIONS_BY_CURRENCY: Record<CurrencyCode, number[]> = {
 };
 
 export const TABLE_PAGINATION_SIZE = 30;
+
+/** Orders that came through a delivery app carry this before the app id in sale_info.channel */
+export const APP_CHANNEL_PREFIX = 'app:';

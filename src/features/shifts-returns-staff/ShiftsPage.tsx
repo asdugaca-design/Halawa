@@ -558,6 +558,9 @@ export function ShiftsPage() {
                     <p className="text-sm font-extrabold text-blue-700 mt-1">
                       {fmt(openMetrics.card_sales)}
                     </p>
+                    {(openMetrics.app_sales || 0) > 0 && (
+                      <p className="text-[11px] font-bold text-blue-800">منها {fmt(openMetrics.app_sales || 0)} من تطبيقات التوصيل</p>
+                    )}
                   </div>
                   <div className="bg-rose-50/70 rounded-xl p-3 border border-rose-200">
                     <span className="text-rose-800 font-bold">مرتجعات الوردية</span>

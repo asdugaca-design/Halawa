@@ -1,4 +1,5 @@
 import {
+  APP_CHANNEL_PREFIX,
   CURRENCY_MAP,
   ZATCA_GENESIS_PIH,
   type CurrencyCode,
@@ -490,6 +491,7 @@ export function computeShiftMetrics(
 
   let cashSales = 0;
   let cardSales = 0;
+  let appSales = 0;
   let creditSales = 0;
   let totalVatCollected = 0;
   let totalDiscounts = 0;
@@ -517,6 +519,7 @@ export function computeShiftMetrics(
       cashSales = roundMoney(cashSales + tot, decimals);
     } else {
       cardSales = roundMoney(cardSales + tot, decimals);
+      if (o.sale_info?.channel?.startsWith(APP_CHANNEL_PREFIX)) appSales = roundMoney(appSales + tot, decimals);
     }
   }
 
@@ -564,6 +567,7 @@ export function computeShiftMetrics(
     opening_cash: openingCash,
     cash_sales: cashSales,
     card_sales: cardSales,
+    ...(appSales > 0 ? { app_sales: appSales } : {}),
     credit_sales: creditSales,
     credit_cash_collections: creditCashCollections,
     credit_card_collections: creditCardCollections,

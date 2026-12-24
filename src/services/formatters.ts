@@ -339,6 +339,7 @@ export function shareZReportWhatsApp(
     `🧾 عدد الفواتير: ${metrics.orders_count}`,
     `💵 مبيعات نقدية: ${fmt(metrics.cash_sales)}`,
     `💳 مبيعات شبكة/مدى: ${fmt(metrics.card_sales)}`,
+    (metrics.app_sales || 0) > 0 ? `📲 منها تطبيقات التوصيل: ${fmt(metrics.app_sales || 0)}` : '',
     (metrics.credit_sales || 0) > 0 ? `📋 مبيعات آجل (ذمم): ${fmt(metrics.credit_sales || 0)}` : '',
     metrics.total_discounts > 0 ? `🏷️ الخصومات: ${fmt(metrics.total_discounts)}` : '',
     metrics.cash_refunds + metrics.card_refunds + (metrics.credit_refunds || 0) > 0

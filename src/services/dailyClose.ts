@@ -9,7 +9,8 @@ import type {
   Shift,
   TableTab,
 } from '../contracts/types';
-import { getCardAmount } from './cardFees';
+import { getAppAmount, getCardAmount } from './cardFees';
+import { isAppOrder } from './channels';
 import { getOrderCreditPortion } from './creditLedger';
 import { sha256BytesSync, bytesToHex } from './crypto';
 import { computeShiftMetrics, refundCashByNote, roundMoney } from './mathEngine';
@@ -71,6 +72,8 @@ export interface DailyClose {
     difference: number;
   };
   card: { sales: number; collections: number; refunds: number; expected: number };
+  /** Collected by delivery apps and paid to the shop later */
+  apps: { count: number; total: number };
   transfers: { count: number; total: number };
   credit: { count: number; total: number };
   expensesTotal: number;
@@ -327,7 +330,11 @@ export function computeDailyClose(data: DailyCloseData, branchId: string, date: 
 
   const cardSales = r(sum(orders, getCardAmount));
   const cardCollections = r(sum(payments.filter((p) => p.method === 'card'), (p) => num(p.amount)));
-  const cardRefunds = r(sum(returns.filter((c) => c.refund_method === 'card'), handedBack));
+  const appOrderIds = new Set(data.orders.filter(isAppOrder).map((o) => o.id));
+  const cardRefunds = r(
+    sum(returns.filter((c) => c.refund_method === 'card' && !appOrderIds.has(c.original_order_id)), handedBack)
+  );
+  const appOrders = orders.filter((o) => getAppAmount(o) > 0);
   const transfers = payments.filter((p) => p.method === 'transfer');
   const transfersTotal = r(sum(transfers, (p) => num(p.amount)));
   const creditTotal = r(sum(creditOrders, (o) => getOrderCreditPortion(o, dec)));
@@ -352,6 +359,7 @@ export function computeDailyClose(data: DailyCloseData, branchId: string, date: 
       betweenShifts: r(betweenShifts), expected, counted, difference,
     },
     card: { sales: cardSales, collections: cardCollections, refunds: cardRefunds, expected: cardExpected },
+    apps: { count: appOrders.length, total: r(sum(appOrders, getAppAmount)) },
     transfers: { count: transfers.length, total: transfersTotal },
     credit: { count: creditOrders.length, total: creditTotal },
     expensesTotal,

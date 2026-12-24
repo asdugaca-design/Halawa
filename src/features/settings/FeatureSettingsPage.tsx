@@ -1,17 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AppPrefs } from '../../contracts/types';
 import {
+  ALL_SWITCHES,
   FEATURE_GROUPS,
-  FEATURE_SWITCHES,
   getAppPrefs,
+  isFeatureOn,
   PRESETS,
-  type FeatureSwitchKey,
+  toggleSwitch,
   type PosView,
 } from '../../services/appPrefs';
 import { updateAppPrefs } from '../../services/appPrefsRepo';
 import { useAuthStore } from '../../stores/authStore';
+import { useCatalogStore } from '../../stores/catalogStore';
 import { useUiStore } from '../../stores/uiStore';
+import { ActivityPicker } from './ActivityPicker';
+import { SwitchOptions } from './SwitchOptions';
 
 function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   return (
@@ -46,7 +50,14 @@ export function FeatureSettingsPage() {
   const tenant = useAuthStore((s) => s.activeTenant);
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
+  const branchId = useAuthStore((s) => s.activeBranch?.id ?? null);
+  const loadCatalog = useCatalogStore((s) => s.loadCatalog);
   const [saving, setSaving] = useState(0);
+  const tenantId = tenant?.id;
+  // The stamp card and the accounts of each activity ask about menu categories
+  useEffect(() => {
+    if (tenantId) void loadCatalog(tenantId, branchId);
+  }, [tenantId, branchId, loadCatalog]);
   if (!tenant) return null;
 
   const prefs = getAppPrefs(tenant);
@@ -61,16 +72,9 @@ export function FeatureSettingsPage() {
       setSaving((n) => n - 1);
     }
   };
-  const toggle = (key: FeatureSwitchKey) =>
-    void change((p) => ({
-      ...p,
-      off: p.off.includes(key) ? p.off.filter((k) => k !== key) : [...p.off, key],
-    }));
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((k) => b.includes(k));
   const activePreset = PRESETS.find(
-    (p) =>
-      p.prefs.pos_view === prefs.pos_view &&
-      p.prefs.off.length === prefs.off.length &&
-      p.prefs.off.every((k) => prefs.off.includes(k))
+    (p) => p.prefs.pos_view === prefs.pos_view && same(p.prefs.off, prefs.off) && same(p.prefs.on, prefs.on || [])
   );
 
   return (
@@ -85,8 +89,10 @@ export function FeatureSettingsPage() {
         </p>
       </header>
 
+      <ActivityPicker prefs={prefs} change={change} />
+
       <section className="space-y-2">
-        <h2 className="text-base font-extrabold text-gray-900">اختيار سريع حسب نشاطك</h2>
+        <h2 className="text-base font-extrabold text-gray-900">اختيار سريع</h2>
         <div className="grid gap-2 sm:grid-cols-3">
           {PRESETS.map((p) => {
             const active = activePreset?.id === p.id;
@@ -102,7 +108,7 @@ export function FeatureSettingsPage() {
                     message: 'سيتم تغيير كل أزرار التشغيل والإيقاف حسب هذا الاختيار. بياناتك لا تتأثر، وتقدر تعدل أي زر بعدها.',
                     confirmLabel: 'تطبيق',
                     onConfirm: () =>
-                      void change((prev) => ({ ...prev, ...p.prefs, off: [...p.prefs.off] }), `✅ تم تطبيق «${p.name}»`),
+                      void change((prev) => ({ ...prev, ...p.prefs }), `✅ تم تطبيق «${p.name}»`),
                   });
                 }}
                 className={`text-right rounded-2xl border p-4 space-y-1 transition-colors ${
@@ -149,15 +155,22 @@ export function FeatureSettingsPage() {
         <section key={g.id} className="space-y-2">
           <h2 className="text-base font-extrabold text-gray-900">{g.title}</h2>
           <ul className="bg-white rounded-2xl border border-gray-200 divide-y divide-gray-100">
-            {FEATURE_SWITCHES.filter((f) => f.group === g.id).map((f) => (
-              <li key={f.key} className="flex items-center justify-between gap-3 px-4 py-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-extrabold text-gray-900">
-                    {f.icon} {f.name}
-                  </p>
-                  <p className="text-xs text-gray-600">{f.hint}</p>
+            {ALL_SWITCHES.filter((f) => f.group === g.id).map((f) => (
+              <li key={f.key} className="px-4 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-gray-900">
+                      {f.icon} {f.name}
+                    </p>
+                    <p className="text-xs text-gray-600">{f.hint}</p>
+                  </div>
+                  <Switch
+                    on={isFeatureOn(tenant, f.key)}
+                    label={f.name}
+                    onToggle={() => void change((p) => toggleSwitch(p, f.key))}
+                  />
                 </div>
-                <Switch on={!prefs.off.includes(f.key)} label={f.name} onToggle={() => toggle(f.key)} />
+                <SwitchOptions tenant={tenant} switchKey={f.key} change={change} />
               </li>
             ))}
           </ul>

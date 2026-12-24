@@ -9,6 +9,7 @@ import {
   type PlanId,
   type VatMode,
 } from '../../contracts/constants';
+import { hasOwnStarter, seedActivityStarter } from '../../services/activityStarter';
 import { BUSINESS_SETUP, getStarterPrefs, type PosView } from '../../services/appPrefs';
 import { updateAppPrefs } from '../../services/appPrefsRepo';
 import { getPlanLabelAr } from '../../services/entitlements';
@@ -77,11 +78,11 @@ export function SignupPage() {
   const [nameAr, setNameAr] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
-  const [businessType, setBusinessType] = useState<BusinessType>(BUSINESS_TYPES[0]);
+  const [businessTypes, setBusinessTypes] = useState<BusinessType[]>([]);
   const [level, setLevel] = useState<PosView>('simple');
   const [currencyCode, setCurrencyCode] = useState<CurrencyCode>('SAR');
   const [vatMode, setVatMode] = useState<VatMode>('exclusive');
-  const [logoEmoji, setLogoEmoji] = useState('🧁');
+  const [pickedEmoji, setPickedEmoji] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -221,6 +222,10 @@ export function SignupPage() {
     };
   }, [slug]);
 
+  const activityIcons = businessTypes.map((t) => BUSINESS_SETUP[t].icon);
+  const logoEmoji = pickedEmoji || activityIcons[0] || EMOJI_CHOICES[0];
+  const emojiChoices = [...new Set([...activityIcons, ...EMOJI_CHOICES])];
+
   const handleCurrencyChange = (code: CurrencyCode) => {
     setCurrencyCode(code);
     const info = CURRENCY_MAP[code];
@@ -232,9 +237,14 @@ export function SignupPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (businessTypes.length === 0) {
+      setErrorMsg('اختر نشاطك أولًا، حتى نجهّز لك الشاشات والحسابات المناسبة.');
+      return;
+    }
     setErrorMsg('');
     setSubmitting(true);
     settingUpRef.current = true;
+    const ownStarters = businessTypes.map((t) => BUSINESS_SETUP[t].id).filter(hasOwnStarter);
     try {
       const res = await registerCloudTenant({
         phone,
@@ -243,12 +253,12 @@ export function SignupPage() {
         ownerPin,
         nameAr,
         slug,
-        businessType,
+        businessType: businessTypes[0],
         currencyCode,
         vatMode,
         vatRate: vatMode === 'none' ? 0 : selectedCurrency.defaultVat,
         logoEmoji,
-        seedStarterMenu,
+        seedStarterMenu: seedStarterMenu && ownStarters.length === 0,
       });
 
       if (!res.ok) {
@@ -259,8 +269,14 @@ export function SignupPage() {
       const created = useAuthStore.getState().activeTenant;
       if (created) {
         try {
-          const starter = getStarterPrefs(businessType, level);
+          const starter = getStarterPrefs(businessTypes, level);
           await updateAppPrefs(created, (prev) => ({ ...prev, ...starter }));
+          if (seedStarterMenu && ownStarters.length > 0) {
+            const category_activity = await seedActivityStarter(created, ownStarters);
+            if (businessTypes.length > 1) {
+              await updateAppPrefs(useAuthStore.getState().activeTenant || created, (prev) => ({ ...prev, category_activity }));
+            }
+          }
         } catch {
           // The account is ready either way
           showToast('تم إنشاء الحساب، لكن لم نقدر نضبط الشاشات لنشاطك. اضبطها من «تشغيل وإيقاف المميزات».', 'amber');
@@ -268,7 +284,7 @@ export function SignupPage() {
       }
 
       showToast(
-        '🎉 تم إنشاء حساب معملك وتفعيل تجربة 7 أيام مجانية بجميع المميزات!',
+        '🎉 تم إنشاء حسابك وتفعيل تجربة 7 أيام مجانية بجميع المميزات!',
         'forest'
       );
       navigate('/home', { replace: true });
@@ -345,7 +361,7 @@ export function SignupPage() {
               </span>
             </span>
             <h1 className="text-xl sm:text-2xl font-bold text-[#131E19] leading-[1.35]">
-              أنشئ حساب معمل أو محل الحلويات الآن
+              أنشئ حساب محلك الآن
             </h1>
             <p className="landing-prose text-xs sm:text-sm text-[#4A5550] leading-[1.8]">
               سجّل برقم جوالك فقط — يُجهّز النظام تلقائياً شاشة الكاشير، وحسابات العملاء والموردين، والمنيو الإلكتروني خلال ثوانٍ.
@@ -380,7 +396,7 @@ export function SignupPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label htmlFor="su-name" className="block font-semibold text-[#131E19] mb-1.5">
-                      اسم معمل الحلويات / المنشأة *
+                      اسم المحل / المنشأة *
                     </label>
                     <input
                       id="su-name"
@@ -449,16 +465,20 @@ export function SignupPage() {
                 </div>
 
                 <fieldset className="space-y-2">
-                  <legend className="block font-semibold text-[#131E19] mb-1.5">نشاطك إيه؟</legend>
+                  <legend className="block font-semibold text-[#131E19] mb-1.5">نشاطك إيه؟ (ممكن أكتر من واحد)</legend>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {BUSINESS_TYPES.map((bt) => (
                       <button
                         key={bt}
                         type="button"
-                        aria-pressed={businessType === bt}
-                        onClick={() => setBusinessType(bt)}
+                        aria-pressed={businessTypes.includes(bt)}
+                        onClick={() =>
+                          setBusinessTypes((prev) => {
+                            return prev.includes(bt) ? prev.filter((x) => x !== bt) : [...prev, bt];
+                          })
+                        }
                         className={`rounded-xl border p-2.5 text-right transition-colors ${
-                          businessType === bt
+                          businessTypes.includes(bt)
                             ? 'bg-[#EEF3F0] border-[#102E22] ring-2 ring-[#102E22]/15'
                             : 'bg-[#F8F7F4] border-[#E5E0D5] hover:bg-white'
                         }`}
@@ -541,12 +561,12 @@ export function SignupPage() {
                 <div>
                   <span className="block font-semibold text-[#131E19] mb-1.5">أيقونة الهوية المبدئية</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {EMOJI_CHOICES.map((em) => (
+                    {emojiChoices.map((em) => (
                       <button
                         key={em}
                         type="button"
                         aria-pressed={logoEmoji === em}
-                        onClick={() => setLogoEmoji(em)}
+                        onClick={() => setPickedEmoji(em)}
                         className={`w-10 h-10 rounded-xl border text-lg flex items-center justify-center transition-colors ${
                           logoEmoji === em
                             ? 'bg-[#EEF3F0] border-[#102E22] ring-2 ring-[#102E22]/15'
@@ -710,7 +730,7 @@ export function SignupPage() {
                 >
                   <span>
                     {submitting
-                      ? 'جاري إنشاء حساب معملك وتفعيل التجربة...'
+                      ? 'جاري إنشاء حسابك وتفعيل التجربة...'
                       : 'إنشاء الحساب وتفعيل 7 أيام مجاناً'}
                   </span>
                   <IconArrowLeft className="w-4 h-4" />
@@ -765,7 +785,7 @@ export function SignupPage() {
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
-                <span>شاشة تحضير المعمل + إدارة الإنتاج اليومي وحجوزات المناسبات</span>
+                <span>شاشة التحضير وتشغيل ما يناسب نشاطك من المميزات</span>
               </li>
               <li className="flex items-start gap-2">
                 <IconCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-0.5" />
@@ -792,7 +812,7 @@ export function SignupPage() {
             <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5 text-xs text-emerald-100/90 leading-[1.8] flex items-start gap-2.5">
               <IconShieldCheck className="w-4 h-4 text-[#E5B976] shrink-0 mt-1" />
               <span>
-                جميع بيانات معملك معزولة بالكامل في السحابة، ويمكنك ترقية الباقة أو تنزيل نسخة احتياطية من بياناتك في أي وقت.
+                جميع بيانات محلك معزولة بالكامل في السحابة، ويمكنك ترقية الباقة أو تنزيل نسخة احتياطية من بياناتك في أي وقت.
               </span>
             </div>
           </div>

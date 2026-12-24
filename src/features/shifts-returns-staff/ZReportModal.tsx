@@ -88,6 +88,12 @@ export function ZReportModal({
               <span>مبيعات شبكة / مدى:</span>
               <strong>{fmt(metrics.card_sales)}</strong>
             </div>
+            {(metrics.app_sales || 0) > 0 && (
+              <div className="flex justify-between text-gray-600">
+                <span>منها عن طريق تطبيقات التوصيل (ليست في جهاز الشبكة):</span>
+                <strong>{fmt(metrics.app_sales || 0)}</strong>
+              </div>
+            )}
             {(metrics.credit_sales || 0) > 0 && (
               <div className="flex justify-between text-amber-800">
                 <span>مبيعات آجل (ذمم عملاء):</span>

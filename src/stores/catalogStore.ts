@@ -13,6 +13,7 @@ import type {
 import { deleteWithOutbox, db, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { smartTranslateFoodPhraseEn } from '../services/bilingual';
 import { generateUuidV4 } from '../services/crypto';
+import { findChoicesUsing } from '../services/itemOptions';
 import { deleteTenantAssetImage } from '../services/imageCompressor';
 import { normalizePhoneKey } from '../services/formatters';
 import { getCurrencyInfo, roundMoney } from '../services/mathEngine';
@@ -520,6 +521,10 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     const usedIn = findBoxesUsing(productId, get().products);
     if (usedIn.length > 0) {
       throw new Error(`⚠️ الصنف موجود داخل: ${usedIn.map((b) => b.name_ar).join('، ')}. عدّل العلبة أولاً ثم احذفه.`);
+    }
+    const choiceIn = findChoicesUsing(productId, get().products);
+    if (choiceIn.length > 0) {
+      throw new Error(`⚠️ الصنف اختيار داخل: ${choiceIn.map((p) => p.name_ar).join('، ')}. احذفه من اختياراتها أولاً.`);
     }
     const existingProd =
       (await db.products.get(productId)) || get().products.find((p) => p.id === productId);

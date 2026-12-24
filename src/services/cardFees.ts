@@ -1,5 +1,6 @@
 import type { CardFeeConfig, CustomerPayment, Expense, Order, Tenant } from '../contracts/types';
 import { toLocalDateIso } from './formatters';
+import { isAppOrder, withAppFees } from './channels';
 import { roundMoney } from './mathEngine';
 
 /**
@@ -48,8 +49,17 @@ export function isComputedCardFee(expense: Pick<Expense, 'id'>): boolean {
   return expense.id.startsWith(CARD_FEE_ID_PREFIX);
 }
 
-/** Card part of a sale, before fees */
+/** Card part of a sale, before fees. Money a delivery app collected never passes the shop's terminal */
 export function getCardAmount(order: Order): number {
+  return isAppOrder(order) ? 0 : nonCashAmount(order);
+}
+
+/** What a delivery app collected and still owes the shop, before its commission */
+export function getAppAmount(order: Order): number {
+  return isAppOrder(order) ? nonCashAmount(order) : 0;
+}
+
+function nonCashAmount(order: Order): number {
   if (order.payment_method === 'cash') return 0;
   if (order.payment_method === 'card') return Math.max(0, num(order.total));
   return Math.max(0, num(order.card_paid));
@@ -57,6 +67,7 @@ export function getCardAmount(order: Order): number {
 
 /**
  * Returns the recorded expenses plus one computed fee entry per branch and day.
+ * Delivery app commissions are added the same way, so no profit figure can miss them.
  * Refunds do not reduce the fee, because banks commonly keep the fee of the original sale.
  */
 export function withCardFees(
@@ -70,6 +81,7 @@ export function withCardFees(
     decimals?: number;
   }
 ): Expense[] {
+  expenses = withAppFees(expenses, { tenantId: params.tenant?.id, orders: params.orders, decimals: params.decimals });
   const cfg = getCardFeeConfig(params.tenant);
   if (!cfg || cfg.rate <= 0 || !params.tenant) return expenses;
   const tenantId = params.tenant.id;

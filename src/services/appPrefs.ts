@@ -1,5 +1,5 @@
 import type { BusinessType } from '../contracts/constants';
-import type { AppPrefs, Tenant } from '../contracts/types';
+import type { AppPrefs, DeliveryApp, StampsConfig, Tenant } from '../contracts/types';
 import type { AppSectionKey } from './entitlements';
 
 /** Things a shop can switch off when it does not use them. Everything is on until someone switches it off. */
@@ -36,12 +36,29 @@ export const FEATURE_SWITCHES = [
   { key: 'aiAssistant', group: 'extras', icon: '✨', name: 'المساعد الذكي', hint: 'زر المساعد أعلى الشاشة.' },
 ] as const;
 
+/** Tools for restaurants and coffee shops. Off until the shop chooses them, so running shops see no change */
+export const OPTIONAL_SWITCHES = [
+  { key: 'sizes', group: 'menu', icon: '📏', name: 'المقاسات والأحجام', hint: 'صغير ووسط وكبير، لكل مقاس سعره ومقاديره.' },
+  { key: 'choices', group: 'menu', icon: '🥛', name: 'اختيارات الصنف', hint: 'اختيار واحد من مجموعة، مثل نوع الحليب أو السكر أو الأطراف.' },
+  { key: 'halfHalf', group: 'menu', icon: '🍕', name: 'نص ونص', hint: 'بيتزا نصها نوع والنص الثاني نوع آخر.' },
+  { key: 'combos', group: 'menu', icon: '🍟', name: 'وجبات الكومبو', hint: 'ساندوتش وبطاطس ومشروب بسعر واحد.' },
+  { key: 'preps', group: 'menu', icon: '🥣', name: 'خامات تجهّزها بنفسك', hint: 'عجنة أو صوص: سجّل ما دخلها وكم طلع منها.' },
+  { key: 'channels', group: 'menu', icon: '🛵', name: 'نوع الطلب', hint: 'محلي أو سفري أو توصيل أو سيارة.' },
+  { key: 'deliveryApps', group: 'menu', icon: '📲', name: 'تطبيقات التوصيل وعمولتها', hint: 'تعرف ربحك بعد عمولة كل تطبيق.' },
+  { key: 'stamps', group: 'menu', icon: '🎫', name: 'بطاقة الأختام', hint: 'اشترِ 9 والعاشر مجانًا، برقم جوال العميل.' },
+] as const;
+
+export const ALL_SWITCHES = [...FEATURE_SWITCHES, ...OPTIONAL_SWITCHES];
+
+export type OptionalSwitchKey = (typeof OPTIONAL_SWITCHES)[number]['key'];
 export type FeatureSwitchKey = (typeof FEATURE_SWITCHES)[number]['key'];
-export type FeatureGroup = (typeof FEATURE_SWITCHES)[number]['group'];
+export type SwitchKey = FeatureSwitchKey | OptionalSwitchKey;
+export type FeatureGroup = (typeof ALL_SWITCHES)[number]['group'];
 export type PosView = 'simple' | 'pro';
 
 export const FEATURE_GROUPS: ReadonlyArray<{ id: FeatureGroup; title: string }> = [
   { id: 'sales', title: 'شاشة المبيعات' },
+  { id: 'menu', title: 'المطعم والمقهى' },
   { id: 'staff', title: 'الموظفون' },
   { id: 'money', title: 'المصروفات والمشتريات' },
   { id: 'workshop', title: 'المعمل والمخزون' },
@@ -51,19 +68,22 @@ export const FEATURE_GROUPS: ReadonlyArray<{ id: FeatureGroup; title: string }> 
 const allExcept = (on: readonly FeatureSwitchKey[]): FeatureSwitchKey[] =>
   FEATURE_SWITCHES.map((f) => f.key).filter((k) => !on.includes(k));
 
+const OPTIONAL_KEYS: readonly string[] = OPTIONAL_SWITCHES.map((f) => f.key);
+const isOptional = (key: SwitchKey): key is OptionalSwitchKey => OPTIONAL_KEYS.includes(key);
+
 export const PRESETS: ReadonlyArray<{
   id: string;
   icon: string;
   name: string;
   hint: string;
-  prefs: { pos_view: PosView; off: FeatureSwitchKey[] };
+  prefs: { pos_view: PosView; off: FeatureSwitchKey[]; on: OptionalSwitchKey[] };
 }> = [
   {
     id: 'sell-only',
     icon: '🛍️',
     name: 'بيع فقط',
     hint: 'كاشير بسيط وفواتير ومصروفات. مناسب لأي محل صغير.',
-    prefs: { pos_view: 'simple', off: allExcept(['expenses', 'discounts']) },
+    prefs: { pos_view: 'simple', off: allExcept(['expenses', 'discounts']), on: [] },
   },
   {
     id: 'shop-workshop',
@@ -76,6 +96,7 @@ export const PRESETS: ReadonlyArray<{
         'customers', 'discounts', 'weightSales', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
         'prepScreen', 'inventory', 'production', 'boxes', 'bookings',
       ]),
+      on: [],
     },
   },
   {
@@ -83,14 +104,35 @@ export const PRESETS: ReadonlyArray<{
     icon: '🏢',
     name: 'كل المميزات',
     hint: 'الشاشة الاحترافية وكل الأقسام.',
-    prefs: { pos_view: 'pro', off: [] },
+    prefs: { pos_view: 'pro', off: [], on: OPTIONAL_SWITCHES.map((f) => f.key) },
   },
 ];
 
+/** Which accounts screen suits an activity */
+export type AccountsProfile = 'kitchen' | 'coffee' | 'workshop' | 'shop';
+
+interface ActivitySetup {
+  id: string;
+  icon: string;
+  /** Short name used beside other activities */
+  name: string;
+  /** As read after a noun: «حسابات مطعم البيتزا» */
+  title: string;
+  hint: string;
+  accounts: AccountsProfile;
+  on: readonly FeatureSwitchKey[];
+  extra: readonly OptionalSwitchKey[];
+}
+
 /** What each kind of business needs from day one. The keys are the business types offered at signup. */
-export const BUSINESS_SETUP: Readonly<Record<BusinessType, { icon: string; hint: string; on: readonly FeatureSwitchKey[] }>> = {
+export const BUSINESS_SETUP: Readonly<Record<BusinessType, ActivitySetup>> = {
   'مخبز وحلويات': {
+    id: 'sweets',
+    title: 'محل الحلويات',
     icon: '🧁',
+    name: 'محل حلويات',
+    accounts: 'workshop',
+    extra: [],
     hint: 'بيع وإنتاج وحجوزات مناسبات',
     on: [
       'customers', 'discounts', 'weightSales', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
@@ -98,7 +140,12 @@ export const BUSINESS_SETUP: Readonly<Record<BusinessType, { icon: string; hint:
     ],
   },
   'معمل حلويات شرقية وغربية': {
+    id: 'workshop',
+    title: 'معمل الحلويات',
     icon: '🏭',
+    name: 'معمل حلويات',
+    accounts: 'workshop',
+    extra: [],
     hint: 'إنتاج وتوزيع على المحلات بالآجل',
     on: [
       'customers', 'discounts', 'creditSales', 'weightSales', 'expenses', 'purchases', 'prepScreen', 'inventory',
@@ -106,12 +153,22 @@ export const BUSINESS_SETUP: Readonly<Record<BusinessType, { icon: string; hint:
     ],
   },
   'مقهى وحلويات مختصة': {
-    icon: '☕',
-    hint: 'مشروبات بإضافات ومنيو باركود',
+    id: 'coffee-sweets',
+    title: 'المقهى والحلويات',
+    icon: '🍰',
+    name: 'مقهى وحلويات',
+    accounts: 'coffee',
+    extra: ['sizes', 'choices', 'stamps', 'channels'],
+    hint: 'مشروبات وقطع حلا ومنيو باركود',
     on: ['discounts', 'heldOrders', 'itemOptions', 'expenses', 'purchases', 'prepScreen', 'inventory', 'qrMenu', 'loyalty'],
   },
   'مطعم وكافيه': {
+    id: 'restaurant',
+    title: 'المطعم',
     icon: '🍽️',
+    name: 'مطعم',
+    accounts: 'kitchen',
+    extra: ['sizes', 'choices', 'combos', 'channels', 'deliveryApps'],
     hint: 'طلبات للمطبخ ومنيو باركود',
     on: [
       'customers', 'discounts', 'splitPayment', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
@@ -119,20 +176,104 @@ export const BUSINESS_SETUP: Readonly<Record<BusinessType, { icon: string; hint:
     ],
   },
   'بقالة وتموينات': {
+    id: 'grocery',
+    title: 'البقالة',
     icon: '🥫',
+    name: 'بقالة',
+    accounts: 'shop',
+    extra: [],
     hint: 'بيع سريع وبالوزن وعلى الحساب',
     on: ['customers', 'discounts', 'creditSales', 'heldOrders', 'weightSales', 'quickItem', 'expenses', 'purchases', 'expiry'],
   },
+  'مطعم برجر': {
+    id: 'burger',
+    title: 'مطعم البرجر',
+    icon: '🍔',
+    name: 'برجر',
+    accounts: 'kitchen',
+    extra: ['sizes', 'choices', 'combos', 'preps', 'channels', 'deliveryApps'],
+    hint: 'كومبو وإضافات وتوصيل',
+    on: [
+      'customers', 'discounts', 'splitPayment', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
+      'prepScreen', 'inventory', 'stocktake', 'qrMenu',
+    ],
+  },
+  'مطعم بيتزا': {
+    id: 'pizza',
+    title: 'مطعم البيتزا',
+    icon: '🍕',
+    name: 'بيتزا',
+    accounts: 'kitchen',
+    extra: ['sizes', 'choices', 'halfHalf', 'combos', 'preps', 'channels', 'deliveryApps'],
+    hint: 'مقاسات ونص ونص وتوصيل',
+    on: [
+      'customers', 'discounts', 'splitPayment', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
+      'prepScreen', 'inventory', 'stocktake', 'qrMenu',
+    ],
+  },
+  'مقهى': {
+    id: 'coffee',
+    title: 'المقهى',
+    icon: '☕',
+    name: 'قهوة',
+    accounts: 'coffee',
+    extra: ['sizes', 'choices', 'stamps', 'channels'],
+    hint: 'أحجام وأنواع حليب وأختام',
+    on: [
+      'customers', 'discounts', 'heldOrders', 'itemOptions', 'expenses', 'purchases', 'prepScreen', 'inventory',
+      'stocktake', 'qrMenu', 'loyalty',
+    ],
+  },
   'متجر تجزئة': {
+    id: 'retail',
+    title: 'المتجر',
     icon: '🛍️',
+    name: 'متجر',
+    accounts: 'shop',
+    extra: [],
     hint: 'بيع وفواتير ومشتريات',
     on: ['customers', 'discounts', 'heldOrders', 'quickItem', 'expenses', 'purchases'],
   },
 };
 
-/** A beginner starts with only what the business needs; a professional starts with everything */
-export function getStarterPrefs(businessType: BusinessType, view: PosView): { pos_view: PosView; off: FeatureSwitchKey[] } {
-  return { pos_view: view, off: view === 'pro' ? [] : allExcept(BUSINESS_SETUP[businessType].on) };
+export const ACTIVITIES: ReadonlyArray<ActivitySetup & { type: BusinessType }> = (
+  Object.entries(BUSINESS_SETUP) as Array<[BusinessType, ActivitySetup]>
+).map(([type, setup]) => ({ ...setup, type }));
+
+export function getActivities(ids: readonly string[] | undefined): Array<ActivitySetup & { type: BusinessType }> {
+  return (ids || []).flatMap((id) => ACTIVITIES.find((a) => a.id === id) || []);
+}
+
+/** Every switch the chosen activities need together */
+export function getActivityPrefs(ids: readonly string[]): Required<Pick<AppPrefs, 'off' | 'on' | 'activities'>> {
+  const chosen = getActivities(ids);
+  return {
+    off: allExcept(chosen.flatMap((a) => a.on)),
+    on: OPTIONAL_SWITCHES.map((f) => f.key).filter((k) => chosen.some((a) => a.extra.includes(k))),
+    activities: chosen.map((a) => a.id),
+  };
+}
+
+/** A beginner starts with only what the business needs; a professional starts with everything it could use */
+export function getStarterPrefs(businessType: BusinessType | readonly BusinessType[], view: PosView): AppPrefs {
+  const types = typeof businessType === 'string' ? [businessType] : businessType;
+  const own = getActivityPrefs(types.map((t) => BUSINESS_SETUP[t].id));
+  return { pos_view: view, ...own, off: view === 'pro' ? [] : own.off };
+}
+
+/** What would appear and disappear if these preferences were applied, for the owner to read first */
+export function previewSwitches(prev: AppPrefs, next: Pick<AppPrefs, 'off' | 'on'>): { shown: SwitchKey[]; hidden: SwitchKey[] } {
+  const isOn = (p: Pick<AppPrefs, 'off' | 'on'>, k: SwitchKey) => (isOptional(k) ? Boolean(p.on?.includes(k)) : !p.off.includes(k));
+  const keys = ALL_SWITCHES.map((f) => f.key);
+  return {
+    shown: keys.filter((k) => !isOn(prev, k) && isOn(next, k)),
+    hidden: keys.filter((k) => isOn(prev, k) && !isOn(next, k)),
+  };
+}
+
+export function toggleSwitch(prefs: AppPrefs, key: SwitchKey): AppPrefs {
+  const flip = (list: readonly string[]) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  return isOptional(key) ? { ...prefs, on: flip(prefs.on || []) } : { ...prefs, off: flip(prefs.off) };
 }
 
 type PrefsTenant = Pick<Tenant, 'zatca_config'> | null | undefined;
@@ -143,7 +284,28 @@ export function getAppPrefs(tenant: PrefsTenant): AppPrefs {
     pos_view: raw?.pos_view === 'simple' ? 'simple' : 'pro',
     off: Array.isArray(raw?.off) ? raw.off : [],
     ...(raw?.staff_view ? { staff_view: raw.staff_view } : {}),
+    ...(Array.isArray(raw?.on) ? { on: raw.on } : {}),
+    ...(Array.isArray(raw?.activities) ? { activities: raw.activities } : {}),
+    ...(raw?.category_activity ? { category_activity: raw.category_activity } : {}),
+    ...(raw?.cost_limit ? { cost_limit: raw.cost_limit } : {}),
+    ...(raw?.half_price ? { half_price: raw.half_price } : {}),
+    ...(Array.isArray(raw?.delivery_apps) ? { delivery_apps: raw.delivery_apps } : {}),
+    ...(raw?.stamps ? { stamps: raw.stamps } : {}),
+    ...(raw?.preps ? { preps: raw.preps } : {}),
   };
+}
+
+export const DEFAULT_COST_LIMIT = 35;
+export const DEFAULT_STAMPS: StampsConfig = { target: 9, category_ids: [] };
+
+export function getStampsConfig(tenant: PrefsTenant): StampsConfig | null {
+  if (!isFeatureOn(tenant, 'stamps')) return null;
+  const cfg = getAppPrefs(tenant).stamps || DEFAULT_STAMPS;
+  return { target: Math.max(1, Math.floor(Number(cfg.target) || DEFAULT_STAMPS.target)), category_ids: cfg.category_ids || [] };
+}
+
+export function getDeliveryApps(tenant: PrefsTenant): DeliveryApp[] {
+  return isFeatureOn(tenant, 'deliveryApps') ? getAppPrefs(tenant).delivery_apps || [] : [];
 }
 
 /** The owner's choice for this person, or the shop's choice when none was made */
@@ -153,8 +315,10 @@ export function getStaffView(tenant: PrefsTenant, staffId: string): PosView {
   return own === 'simple' || own === 'pro' ? own : prefs.pos_view;
 }
 
-export function isFeatureOn(tenant: PrefsTenant, key: FeatureSwitchKey): boolean {
-  return !getAppPrefs(tenant).off.includes(key);
+export function isFeatureOn(tenant: PrefsTenant, key: SwitchKey): boolean {
+  const prefs = tenant?.zatca_config?.app_prefs;
+  const list = isOptional(key) ? prefs?.on : prefs?.off;
+  return isOptional(key) === (Array.isArray(list) && list.includes(key));
 }
 
 const SECTION_SWITCHES: Partial<Record<AppSectionKey, readonly FeatureSwitchKey[]>> = {

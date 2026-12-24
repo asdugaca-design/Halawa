@@ -1,21 +1,25 @@
 /**
  * Recurring Fixed Expenses, Quick Sweets-Shop Expense Presets, and Vision OCR Expense Mapping
  */
+import { getActivities, getAppPrefs, isFeatureOn } from './appPrefs';
 import type {
   Expense,
   ExpenseCostType,
   RecurringExpenseTemplate,
+  Tenant,
 } from '../contracts/types';
 import { inferExpenseCostType } from './financialAnalysis';
 import { toLocalDateIso } from './formatters';
 import type { OcrExtractedInvoice } from './purchaseOcr';
 
-export const QUICK_SWEETS_EXPENSE_PRESETS: ReadonlyArray<{
+interface ExpensePreset {
   label: string;
   title: string;
   category: string;
   costType: ExpenseCostType;
-}> = [
+}
+
+export const QUICK_SWEETS_EXPENSE_PRESETS: readonly ExpensePreset[] = [
   { label: '⛽ غاز أفران', title: 'غاز أفران المعمل', category: 'كهرباء ومياه', costType: 'variable' },
   { label: '📦 علب وتغليف', title: 'علب وأكياس تغليف حلويات', category: 'تغليف وعبوات', costType: 'variable' },
   { label: '🚚 بنزين وتوصيل', title: 'مصاريف بنزين وتوصيل طلبات', category: 'توصيل وشحن', costType: 'variable' },
@@ -25,6 +29,43 @@ export const QUICK_SWEETS_EXPENSE_PRESETS: ReadonlyArray<{
   { label: '🏠 إيجار', title: 'إيجار المعمل والمحل', category: 'إيجار', costType: 'fixed' },
   { label: '👥 رواتب', title: 'رواتب العمال والشيف', category: 'رواتب', costType: 'fixed' },
 ];
+
+const KITCHEN_EXPENSES: readonly ExpensePreset[] = [
+  { label: '⛽ غاز المطبخ', title: 'غاز المطبخ', category: 'كهرباء ومياه', costType: 'variable' },
+  { label: '📦 علب وأكياس', title: 'علب وأكياس الطلبات', category: 'تغليف وعبوات', costType: 'variable' },
+  { label: '🔧 صيانة المطبخ', title: 'صيانة الفرن والشواية والثلاجات', category: 'صيانة', costType: 'variable' },
+];
+const DELIVERY_COMMISSION: ExpensePreset = { label: '📲 عمولة توصيل', title: 'عمولة تطبيقات التوصيل', category: 'توصيل وشحن', costType: 'variable' };
+const COFFEE_EXPENSES: readonly ExpensePreset[] = [
+  { label: '☕ صيانة الماكينة', title: 'صيانة ماكينة القهوة والمطحنة', category: 'صيانة', costType: 'variable' },
+  { label: '💧 فلاتر ومياه', title: 'فلاتر ومياه الماكينة', category: 'كهرباء ومياه', costType: 'variable' },
+  { label: '🥤 أكواب ومناديل', title: 'أكواب وأغطية ومناديل', category: 'تغليف وعبوات', costType: 'variable' },
+];
+const SHOP_EXPENSES: readonly ExpensePreset[] = [
+  { label: '🛍️ أكياس', title: 'أكياس المحل', category: 'تغليف وعبوات', costType: 'variable' },
+  { label: '🔧 صيانة', title: 'صيانة الثلاجات والمعدات', category: 'صيانة', costType: 'variable' },
+];
+const COMMON_EXPENSES: readonly ExpensePreset[] = [
+  { label: '⚡ كهرباء ومياه', title: 'فاتورة كهرباء ومياه', category: 'كهرباء ومياه', costType: 'variable' },
+  { label: '🧹 نظافة', title: 'منظفات وتعقيم', category: 'أخرى', costType: 'variable' },
+  { label: '🏠 إيجار', title: 'إيجار المحل', category: 'إيجار', costType: 'fixed' },
+  { label: '👥 رواتب', title: 'رواتب الموظفين', category: 'رواتب', costType: 'fixed' },
+];
+
+/** Ready-made expenses for what the shop does; shops that never chose an activity keep the workshop list */
+export function getExpensePresets(tenant: Pick<Tenant, 'zatca_config'> | null | undefined): readonly ExpensePreset[] {
+  const kinds = new Set(getActivities(getAppPrefs(tenant).activities).map((a) => a.accounts));
+  if (kinds.size === 0) return QUICK_SWEETS_EXPENSE_PRESETS;
+  const own = [
+    ...(kinds.has('kitchen') ? KITCHEN_EXPENSES : []),
+    // Once the apps' rates are set the commission is computed by itself
+    ...(kinds.has('kitchen') && !isFeatureOn(tenant, 'deliveryApps') ? [DELIVERY_COMMISSION] : []),
+    ...(kinds.has('coffee') ? COFFEE_EXPENSES : []),
+    ...(kinds.has('shop') ? SHOP_EXPENSES : []),
+  ];
+  if (!kinds.has('workshop')) return [...own, ...COMMON_EXPENSES];
+  return [...own, ...QUICK_SWEETS_EXPENSE_PRESETS];
+}
 
 export const STARTER_RECURRING_EXPENSES: ReadonlyArray<Omit<RecurringExpenseTemplate, 'id'>> = [
   { title: 'إيجار المعمل والمحل', category: 'إيجار', amount: 4500, active: true },

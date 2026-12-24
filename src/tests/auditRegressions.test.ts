@@ -1927,8 +1927,8 @@ describe('Audit Regression Suite — Round 9 SQL-Client Parity, Cost Redaction &
     const invoicesSrc = readFileSync(resolve(process.cwd(), 'src/features/invoices/InvoicesPage.tsx'), 'utf8');
     const publicMenuSrc = readFileSync(resolve(process.cwd(), 'src/features/menu/PublicMenuPage.tsx'), 'utf8');
 
-    // Public menu bundle strips wholesale modifier cost
-    expect(sql).toContain("SELECT jsonb_agg(m - 'cost')");
+    // Public menu bundle strips wholesale modifier cost and the materials behind each choice
+    expect(sql).toContain("SELECT jsonb_agg(m - 'cost' - 'uses')");
 
     // Generic removals match across SQL & PublicMenuPage (including coffee shop gen_sugar & gen_ice)
     for (const id of ['gen_sauce', 'gen_salt', 'gen_sugar', 'gen_ice']) {
@@ -4069,7 +4069,7 @@ describe('Live Production QA Audit Regression Suite — PosLock Input, Mobile 39
       'utf8'
     );
     const prodSrc = readFileSync(
-      resolve(process.cwd(), 'src/features/saas-hub/ProductFormModal.tsx'),
+      resolve(process.cwd(), 'src/features/saas-hub/RecipeRowsEditor.tsx'),
       'utf8'
     );
     const shiftsSrc = readFileSync(
@@ -4083,8 +4083,8 @@ describe('Live Production QA Audit Regression Suite — PosLock Input, Mobile 39
 
     expect(cmdSrc).toContain('aria-label="بحث سريع في الأوامر والأصناف والفواتير"');
     expect(cmdSrc).toContain('bg-stoneBg border-t border-gray-100 flex items-center justify-between text-[10px] font-bold text-gray-600');
-    expect(prodSrc).toContain('aria-label={`المادة الخام في الوصفة ${rowIdx + 1}`}');
-    expect(prodSrc).toContain('aria-label={`الكمية المستخدمة في الوصفة ${rowIdx + 1}`}');
+    expect(prodSrc).toContain('aria-label={`المادة الخام في الوصفة ${idx + 1}`}');
+    expect(prodSrc).toContain('aria-label={`الكمية المستخدمة في الوصفة ${idx + 1}`}');
     expect(shiftsSrc).toContain('htmlFor="return-order-select"');
     expect(shiftsSrc).toContain('id="return-order-select"');
     expect(pinSrc).not.toContain('text-[10px] text-gray-500 font-mono');

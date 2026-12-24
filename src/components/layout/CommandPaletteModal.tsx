@@ -143,7 +143,7 @@ export function CommandPaletteModal({
         section: 'kds',
         to: '/kds',
         icon: '🧁',
-        title: canManageInventory ? 'المعمل والمخزون والمقادير' : 'شاشة التحضير المباشرة',
+        title: canManageInventory ? 'المخزون والمقادير والتحضير' : 'شاشة التحضير المباشرة',
         sub: 'التنقل السريع',
       },
       { id: 'nav-mgmt', section: 'management', to: '/management', icon: '📊', title: 'الحسابات والذمم والأرباح', sub: 'التنقل السريع' },

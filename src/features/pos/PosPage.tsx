@@ -36,7 +36,12 @@ import {
   normalizeQty,
   roundMoney,
 } from '../../services/mathEngine';
-import { isFeatureOn, type PosView } from '../../services/appPrefs';
+import { getStampsConfig, isFeatureOn, type PosView } from '../../services/appPrefs';
+import { getActiveChannel } from '../../services/channels';
+import { getSizes, needsChoice, visibleModifiers } from '../../services/itemOptions';
+import { computeStamps } from '../../services/stamps';
+import { ChannelPicker } from './ChannelPicker';
+import { StampsBar } from './StampsBar';
 import { useViewLevel, useWords } from '../../stores/viewLevel';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
@@ -180,6 +185,10 @@ export function PosPage() {
 
   const cart = usePosStore((s) => s.cart);
   const orderType = usePosStore((s) => s.orderType);
+  const channel = usePosStore((s) => s.channel);
+  const setChannel = usePosStore((s) => s.setChannel);
+  const useFreeItem = usePosStore((s) => s.useFreeItem);
+  const setUseFreeItem = usePosStore((s) => s.setUseFreeItem);
   const tableNumber = usePosStore((s) => s.tableNumber);
   const guestsCount = usePosStore((s) => s.guestsCount);
   const selectedCustomerId = usePosStore((s) => s.selectedCustomerId);
@@ -625,6 +634,20 @@ export function PosPage() {
     [customerPhone, customers, findCustomerByPhone]
   );
 
+  const stampsConfig = useMemo(() => getStampsConfig(activeTenant), [activeTenant]);
+  const stamps = useMemo(
+    () =>
+      computeStamps({
+        config: stampsConfig,
+        items: cart,
+        products,
+        saved: Number(matchedCustomer?.stamps) || 0,
+        useFree: useFreeItem && customerPhone.trim() !== '',
+        decimals: dec,
+      }),
+    [stampsConfig, cart, products, matchedCustomer?.stamps, useFreeItem, customerPhone, dec]
+  );
+
   // Mirror posStore integer-point clamping so displayed grandTotal matches charged grandTotal exactly
   const effectiveLoyaltyPoints = useMemo(() => {
     if (pendingLoyaltyPoints <= 0) return 0;
@@ -634,12 +657,12 @@ export function PosPage() {
         : roundMoney(Math.max(0, discountInput), dec);
     const remainingBeforeLoyalty = Math.max(
       0,
-      roundMoney(rawSubtotal - manualDisc - couponDiscount, dec)
+      roundMoney(rawSubtotal - manualDisc - couponDiscount - stamps.discount, dec)
     );
     const maxPtsForSubtotal = Math.floor(roundMoney(remainingBeforeLoyalty * 2, 4));
     const maxCustomerPts = Math.max(0, matchedCustomer?.loyalty_points || 0);
     return Math.min(pendingLoyaltyPoints, maxCustomerPts, maxPtsForSubtotal);
-  }, [pendingLoyaltyPoints, discountMode, discountInput, rawSubtotal, couponDiscount, matchedCustomer?.loyalty_points, dec]);
+  }, [pendingLoyaltyPoints, discountMode, discountInput, rawSubtotal, couponDiscount, stamps.discount, matchedCustomer?.loyalty_points, dec]);
 
   const loyaltyDiscount = useMemo(
     () => roundMoney(effectiveLoyaltyPoints * 0.5, dec),
@@ -652,12 +675,12 @@ export function PosPage() {
       discountMode,
       discountValue: discountInput,
       couponDiscount,
-      loyaltyDiscount,
+      loyaltyDiscount: loyaltyDiscount + stamps.discount,
       vatMode: activeTenant?.vat_mode || 'exclusive',
       vatRate: activeTenant?.vat_rate ?? 15,
       decimals: dec,
     });
-  }, [cart, discountMode, discountInput, couponDiscount, loyaltyDiscount, activeTenant?.vat_mode, activeTenant?.vat_rate, dec]);
+  }, [cart, discountMode, discountInput, couponDiscount, loyaltyDiscount, stamps.discount, activeTenant?.vat_mode, activeTenant?.vat_rate, dec]);
 
   const openMetrics = useMemo(() => {
     if (!activeOpenShift) return null;
@@ -795,6 +818,17 @@ export function PosPage() {
     }
   };
 
+  /** Adds the item, or asks for its size first. False means the options window took over */
+  const pickProduct = (product: Product, qty: number): boolean => {
+    if (needsChoice(product)) {
+      setCustModalCartItem(null);
+      setCustModalProduct(product);
+      return false;
+    }
+    addProductToCart(product, [], [], '', qty);
+    return true;
+  };
+
   const handleScannedBarcodeInput = (rawScanInput: string, fromCamera = false): boolean => {
     const rawScan = rawScanInput.trim();
     if (!rawScan) return false;
@@ -829,10 +863,11 @@ export function PosPage() {
     if (matched) {
       const qtyToAdd =
         matched.source === 'exact_barcode' && activeScaleWeightKg ? activeScaleWeightKg : matched.qty;
-      addProductToCart(matched.product, [], [], '', qtyToAdd);
-      if (manualWeightKg) setManualWeightKg('');
+      const added = pickProduct(matched.product, qtyToAdd);
       setSearchInput('');
       setDebouncedQuery('');
+      if (!added) return true;
+      if (manualWeightKg) setManualWeightKg('');
       if (matched.source === 'scale_weight') {
         showToast(
           `⚖️ باركود ميزان: أُضيف ${matched.product.name_ar} (${matched.qty} كجم)`,
@@ -868,7 +903,7 @@ export function PosPage() {
           (p.barcode && p.barcode.toLowerCase().includes(qClean)))
     );
     if (immediateMatches.length === 1) {
-      addProductToCart(immediateMatches[0], [], [], '', activeScaleWeightKg ?? 1);
+      pickProduct(immediateMatches[0], activeScaleWeightKg ?? 1);
       if (manualWeightKg) setManualWeightKg('');
       setSearchInput('');
       setDebouncedQuery('');
@@ -945,6 +980,7 @@ export function PosPage() {
         tenantId: activeTenant.id,
         branchId: activeBranch.id,
         orderType,
+        channel,
         tableNumber,
         customerName,
         customerPhone,
@@ -1249,6 +1285,7 @@ export function PosPage() {
   const customersOn = isFeatureOn(activeTenant, 'customers');
   const discountsOn = isFeatureOn(activeTenant, 'discounts');
   const itemOptionsOn = isFeatureOn(activeTenant, 'itemOptions') && !simpleView;
+  const activeChannel = getActiveChannel(activeTenant, channel, tablesDisabled ? 'takeaway' : orderType);
   const showCustomerButton = customerInUse || (customersOn && showCartMore);
   const showDiscountButton = discountInUse || (discountsOn && showCartMore);
   const showWeightButton = weightInUse || (isFeatureOn(activeTenant, 'weightSales') && showTools);
@@ -2212,8 +2249,7 @@ export function PosPage() {
                       disabled={!prod.available || !canSell}
                       onClick={() => {
                         if (!canSell) return;
-                        addProductToCart(prod, [], [], '', activeScaleWeightKg ?? 1);
-                        if (manualWeightKg) {
+                        if (pickProduct(prod, activeScaleWeightKg ?? 1) && manualWeightKg) {
                           showToast(`⚖️ أُضيف ${prod.name_ar} (${activeScaleWeightKg} كجم)`, 'forest');
                           setManualWeightKg('');
                         }
@@ -2260,6 +2296,7 @@ export function PosPage() {
                             },
                             pricingTier
                           );
+                          if (getSizes(prod).length > 1) return `من ${fmt(resolved.unitPrice)}`;
                           if (resolved.source === 'custom') return `${fmt(resolved.unitPrice)} ⭐`;
                           if (resolved.source === 'wholesale') return `${fmt(resolved.unitPrice)} 🏷️`;
                           return fmt(resolved.unitPrice);
@@ -2296,7 +2333,16 @@ export function PosPage() {
         >
           {/* Order Type & Table Picker Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100 lg:shrink-0">
-            {tablesDisabled && !activeTableTab ? (
+            {activeChannel && !activeTableTab ? (
+              <ChannelPicker
+                tenant={activeTenant}
+                value={activeChannel.id}
+                onChange={(next) => {
+                  setChannel(next);
+                  if (!tablesDisabled) setOrderType(next === 'dine_in' ? 'dine_in' : 'takeaway');
+                }}
+              />
+            ) : tablesDisabled && !activeTableTab ? (
               <div className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-forest-soft border border-forest/20 text-xs font-extrabold text-forest">
                 <span>🛍️</span>
                 <span>بيع مباشر / استلام من المحل</span>
@@ -2520,11 +2566,11 @@ export function PosPage() {
                             )}
                           </div>
                         )}
-                        {(item.modifiers?.length > 0 ||
+                        {(visibleModifiers(item.modifiers).length > 0 ||
                           item.removals?.length > 0 ||
                           item.item_note) && (
                           <div className="flex flex-wrap gap-1 mt-1">
-                            {item.modifiers?.map((m) => (
+                            {visibleModifiers(item.modifiers).map((m) => (
                               <span
                                 key={m.id}
                                 className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold"
@@ -2550,7 +2596,7 @@ export function PosPage() {
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {prodObj && isFeatureOn(activeTenant, 'itemOptions') && (
+                        {prodObj && (isFeatureOn(activeTenant, 'itemOptions') || needsChoice(prodObj)) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -2637,6 +2683,23 @@ export function PosPage() {
               })
             )}
           </div>
+
+          {stampsConfig && (
+            <StampsBar
+              phone={customerPhone}
+              onPhone={(phone) => {
+                setCustomerPhone(phone);
+                setPendingLoyaltyPoints(0);
+                setUseFreeItem(false);
+              }}
+              saved={Number(matchedCustomer?.stamps) || 0}
+              target={stampsConfig.target}
+              result={stamps}
+              useFree={useFreeItem}
+              onUseFree={setUseFreeItem}
+              formatPrice={fmt}
+            />
+          )}
 
           {/* Collapsible Extra Options: Customer & Loyalty & Notes + Discounts & Coupons */}
           {/* Active Wholesale / Credit Customer Banner */}
@@ -2812,7 +2875,7 @@ export function PosPage() {
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="📝 ملاحظة عامة للطلب / المعمل (اختياري)..."
+                placeholder="📝 ملاحظة عامة للطلب (اختياري)..."
                 className="w-full h-9 px-2.5 bg-white border border-gray-200 rounded-xl font-bold focus:outline-none focus:border-forest"
               />
             </div>

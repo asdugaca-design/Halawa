@@ -23,15 +23,17 @@ import type {
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { resolveCustomerProductPrice } from '../services/b2bDistribution';
 import { generateUuidV4 } from '../services/crypto';
-import { isFeatureOn } from '../services/appPrefs';
+import { getStampsConfig, isFeatureOn } from '../services/appPrefs';
+import { buildChannelInfo, getActiveChannel, isAppChannel } from '../services/channels';
+import { buildOptionItem, describeItem, resolveItemUses, stockLines, type OptionData } from '../services/itemOptions';
 import { nextDocStamp } from '../services/invoiceSeries';
 import { withBoxContentsNote } from '../services/productBoxes';
+import { computeStamps } from '../services/stamps';
 import {
   addDaysIso,
   computeCustomerBalanceSummary,
 } from '../services/creditLedger';
 import {
-  buildCustomizedOrderItem,
   buildNextPagerNumber,
   normalizePhoneKey,
   toLocalDateIso,
@@ -58,6 +60,7 @@ import { useSyncStore } from './syncStore';
 interface ClearedCartSnapshot {
   cart: OrderItem[];
   orderType: OrderType;
+  channel?: string;
   tableNumber: string;
   guestsCount: number;
   customerName: string;
@@ -73,6 +76,12 @@ interface ClearedCartSnapshot {
   activeTableTabUpdatedAt: string | null;
 }
 
+/** What sizes, choices and halves need from the menu and the branch's stock */
+export function getOptionData(): OptionData {
+  const cat = useCatalogStore.getState();
+  return { products: cat.products, recipes: cat.productRecipes, materials: cat.rawMaterials };
+}
+
 function getDraftStorageKey(tenantId: string, branchId?: string | null): string {
   return branchId
     ? `nuzum_pos_cart_draft_${tenantId}_${branchId}`
@@ -82,6 +91,10 @@ function getDraftStorageKey(tenantId: string, branchId?: string | null): string 
 interface PosState {
   cart: OrderItem[];
   orderType: OrderType;
+  /** How the order arrived; empty until the cashier picks one */
+  channel: string;
+  /** The customer is taking the free item of their stamp card in this sale */
+  useFreeItem: boolean;
   tableNumber: string;
   guestsCount: number;
   selectedCustomerId: string | null;
@@ -141,6 +154,8 @@ interface PosState {
   loadOrderForReorder: (order: Order) => void;
   loadQrPendingOrder: (qrOrder: QrPendingOrder) => void;
   setOrderType: (type: OrderType) => void;
+  setChannel: (channel: string) => void;
+  setUseFreeItem: (use: boolean) => void;
   setTableNumber: (table: string) => void;
   setGuestsCount: (count: number) => void;
   setCustomerName: (name: string) => void;
@@ -196,6 +211,8 @@ async function settlePreOrders(order: Order, dec: number): Promise<void> {
 export const usePosStore = create<PosState>((set, get) => ({
   cart: [],
   orderType: 'dine_in',
+  channel: '',
+  useFreeItem: false,
   tableNumber: '1',
   guestsCount: 1,
   selectedCustomerId: null,
@@ -242,13 +259,14 @@ export const usePosStore = create<PosState>((set, get) => ({
       resolved.unitPrice !== product.price
         ? { ...product, price: resolved.unitPrice }
         : product;
-    const newEntry = buildCustomizedOrderItem(
+    const newEntry = buildOptionItem(
       effectiveProduct,
       modifiers,
       removals,
       withBoxContentsNote(product, useCatalogStore.getState().products, itemNote),
       safeAddQty,
-      state.activeCurrencyDecimals
+      state.activeCurrencyDecimals,
+      getOptionData()
     );
     set((state) => {
       const idx = state.cart.findIndex((c) => c.cart_key === newEntry.cart_key);
@@ -309,13 +327,14 @@ export const usePosStore = create<PosState>((set, get) => ({
       const srcIdx = state.cart.findIndex((i) => i.cart_key === editCartKey);
       if (srcIdx === -1) return state;
       const srcItem = state.cart[srcIdx];
-      const nextEntry = buildCustomizedOrderItem(
+      const nextEntry = buildOptionItem(
         product,
         modifiers,
         removals,
         itemNote,
         1,
-        state.activeCurrencyDecimals
+        state.activeCurrencyDecimals,
+        getOptionData()
       );
       if (nextEntry.cart_key === srcItem.cart_key) return state;
 
@@ -352,6 +371,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       ? {
           cart: state.cart.map((i) => ({ ...i })),
           orderType: state.orderType,
+          channel: state.channel,
           tableNumber: state.tableNumber,
           guestsCount: state.guestsCount,
           customerName: state.customerName,
@@ -370,6 +390,8 @@ export const usePosStore = create<PosState>((set, get) => ({
 
     set({
       cart: [],
+      channel: '',
+      useFreeItem: false,
       tableNumber: state.tableNumber.includes('-') ? '1' : state.tableNumber,
       guestsCount: 1,
       discountInput: 0,
@@ -400,6 +422,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: [],
       orderType: 'dine_in',
+      channel: '',
+      useFreeItem: false,
       tableNumber: '1',
       guestsCount: 1,
       selectedCustomerId: null,
@@ -455,6 +479,8 @@ export const usePosStore = create<PosState>((set, get) => ({
       set({
         cart: [],
         orderType: 'dine_in',
+        channel: '',
+        useFreeItem: false,
         tableNumber: '1',
         guestsCount: 1,
         customerName: '',
@@ -492,6 +518,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: snap.cart.map((i) => ({ ...i })),
       orderType: snap.orderType,
+      channel: snap.channel || '',
       tableNumber: snap.tableNumber,
       guestsCount: snap.guestsCount ?? 1,
       customerName: snap.customerName,
@@ -524,6 +551,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         JSON.stringify({
           cart: s.cart,
           orderType: s.orderType,
+          channel: s.channel,
           tableNumber: s.tableNumber,
           guestsCount: s.guestsCount,
           customerName: s.customerName,
@@ -555,6 +583,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         set({
           cart: parsed.cart,
           orderType: parsed.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+          channel: parsed.channel || '',
           tableNumber: parsed.tableNumber || '1',
           guestsCount: Math.max(1, Math.min(99, Math.floor(Number(parsed.guestsCount) || 1))),
           customerName: parsed.customerName || '',
@@ -598,6 +627,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: held.items.map((i) => ({ ...i })),
       orderType: held.order_type,
+      channel: held.channel || '',
+      useFreeItem: false,
       tableNumber: held.table_number || '1',
       guestsCount: 1,
       customerName: held.customer_name || '',
@@ -691,7 +722,9 @@ export const usePosStore = create<PosState>((set, get) => ({
   loadQrPendingOrder: (qrOrder) => {
     const catState = useCatalogStore.getState();
     const isTakeaway = qrOrder.table_number === 'سفري' || !String(qrOrder.table_number || '').trim();
-    const enrichedCart = (qrOrder.items || []).map((i) => {
+    const optionData = getOptionData();
+    const enrichedCart = (qrOrder.items || []).map((raw) => {
+      const i = describeItem(raw, optionData, get().activeCurrencyDecimals);
       const currentCost = Number(i.unit_cost) || 0;
       if (currentCost > 0) return { ...i };
       const prod = catState.products.find((p) => p.id === i.product_id);
@@ -743,6 +776,19 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   setOrderType: (orderType) => set({ orderType }),
+  // An app collects the money itself, so its orders default to the non-cash method
+  setChannel: (channel) =>
+    set((s) => ({
+      channel,
+      paymentMethod:
+        isAppChannel(channel) && s.paymentMethod === 'cash'
+          ? 'card'
+          : isAppChannel(s.channel) && !isAppChannel(channel) && s.paymentMethod === 'card'
+          ? 'cash'
+          : s.paymentMethod,
+      ...(isAppChannel(channel) ? { cashReceived: 0 } : {}),
+    })),
+  setUseFreeItem: (useFreeItem) => set({ useFreeItem }),
   setTableNumber: (tableNumber) => set({ tableNumber }),
   setGuestsCount: (count) =>
     set({ guestsCount: Math.max(1, Math.min(99, Math.floor(Number(count) || 1))) }),
@@ -913,9 +959,18 @@ export const usePosStore = create<PosState>((set, get) => ({
       const phoneKeyPre = cleanPhonePre ? normalizePhoneKey(cleanPhonePre) : '';
       let safeLoyaltyPoints = 0;
       let existingCustPre: Customer | undefined;
+      let stamps = computeStamps({ config: null, items: [], products: [], saved: 0, useFree: false });
       if (phoneKeyPre) {
         const allCustomersPre = await db.customers.where('tenant_id').equals(tenant.id).toArray();
         existingCustPre = allCustomersPre.find((c) => normalizePhoneKey(c.phone) === phoneKeyPre);
+        stamps = computeStamps({
+          config: getStampsConfig(tenant),
+          items: state.cart,
+          products: useCatalogStore.getState().products,
+          saved: Number(existingCustPre?.stamps) || 0,
+          useFree: state.useFreeItem,
+          decimals: dec,
+        });
         if (state.pendingLoyaltyPoints > 0) {
           const manualDiscountPre =
             state.discountMode === 'percent'
@@ -923,7 +978,7 @@ export const usePosStore = create<PosState>((set, get) => ({
               : roundMoney(Math.max(0, state.discountInput), dec);
           const remainingBeforeLoyalty = Math.max(
             0,
-            roundMoney(rawSubtotal - manualDiscountPre - couponDiscount, dec)
+            roundMoney(rawSubtotal - manualDiscountPre - couponDiscount - stamps.discount, dec)
           );
           const maxPointsForSubtotal = Math.floor(roundMoney(remainingBeforeLoyalty * 2, 4));
           safeLoyaltyPoints = Math.min(
@@ -940,7 +995,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         discountMode: state.discountMode,
         discountValue: state.discountInput,
         couponDiscount,
-        loyaltyDiscount,
+        loyaltyDiscount: loyaltyDiscount + stamps.discount,
         vatMode: tenant.vat_mode,
         vatRate: tenant.vat_rate,
         decimals: dec,
@@ -1196,7 +1251,20 @@ export const usePosStore = create<PosState>((set, get) => ({
       });
       const hashBase64 = await computeSha256Base64(xml);
 
-      const catalogProducts = useCatalogStore.getState().products;
+      const catalogState = useCatalogStore.getState();
+      const catalogProducts = catalogState.products;
+      const [recipes, branchMats] = await Promise.all([
+        catalogState.loadedTenantId === tenant.id
+          ? catalogState.productRecipes
+          : db.product_recipes.where('tenant_id').equals(tenant.id).toArray(),
+        db.raw_materials.where('[tenant_id+branch_id]').equals([tenant.id, branch.id]).toArray(),
+      ]);
+      const optionData: OptionData = { products: catalogProducts, recipes, materials: branchMats };
+      const channelOption = getActiveChannel(tenant, state.channel, state.orderType);
+      const saleInfo = {
+        ...buildChannelInfo(channelOption, totals.baseAmount, dec),
+        ...(stamps.earned > 0 || stamps.used > 0 ? { stamps_earned: stamps.earned, stamps_used: stamps.used } : {}),
+      };
       const orderRecord: Order = {
         id: orderId,
         client_event_id: clientEventId,
@@ -1215,7 +1283,13 @@ export const usePosStore = create<PosState>((set, get) => ({
         // Boxes that came from the menu, a booking, or a quote also need their contents on the ticket
         items: state.cart.map((i) => {
           const sold = catalogProducts.find((p) => p.id === i.product_id);
-          return { ...i, item_note: sold ? withBoxContentsNote(sold, catalogProducts, i.item_note || '') : i.item_note };
+          const uses = resolveItemUses(i, optionData);
+          return {
+            ...i,
+            item_note: sold ? withBoxContentsNote(sold, catalogProducts, i.item_note || '') : i.item_note,
+            ...(uses ? { uses } : {}),
+            ...(stamps.freeKey === i.cart_key ? { free_qty: 1 } : {}),
+          };
         }),
         subtotal: totals.rawSubtotal,
         discount_amount: totals.totalDiscount,
@@ -1241,6 +1315,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         zatca_pih: prevPih,
         zatca_status: 'pending_report',
         zatca_xml: xml,
+        ...(Object.keys(saleInfo).length > 0 ? { sale_info: saleInfo } : {}),
         created_at: createdAt,
       };
 
@@ -1267,6 +1342,7 @@ export const usePosStore = create<PosState>((set, get) => ({
             table_number: orderRecord.table_number,
             notes: orderRecord.notes,
             items: kdsItemsForSale,
+            ...(channelOption ? { channel: channelOption.name } : {}),
             status: 'pending',
             last_ring_at: null,
             created_at: createdAt,
@@ -1288,22 +1364,12 @@ export const usePosStore = create<PosState>((set, get) => ({
         : null;
 
       // Pre-compute BOM deductions & customer loyalty record outside transaction
-      const catalogState = useCatalogStore.getState();
-      const recipes =
-        catalogState.loadedTenantId === tenant.id
-          ? catalogState.productRecipes
-          : await db.product_recipes.where('tenant_id').equals(tenant.id).toArray();
-      const branchMats = await db.raw_materials
-        .where('[tenant_id+branch_id]')
-        .equals([tenant.id, branch.id])
-        .toArray();
       const matMap = new Map(branchMats.map((m) => [m.id, { ...m }]));
       const touchedMatIds = new Set<string>();
       const stockMovements: StockMovement[] = [];
 
       for (const item of orderRecord.items) {
-        const itemRecipes = recipes.filter((r) => r.product_id === item.product_id);
-        for (const rec of itemRecipes) {
+        for (const rec of stockLines(item, recipes)) {
           const mat = matMap.get(rec.material_id);
           if (!mat) continue;
           const deduct = roundMoney(rec.qty_per_unit * item.qty, 3);
@@ -1341,10 +1407,15 @@ export const usePosStore = create<PosState>((set, get) => ({
         const existingCust = resolvedCreditCustomer || existingCustPre;
         const earned = Math.max(0, Math.floor(orderRecord.total / 10));
         const redeemed = safeLoyaltyPoints;
+        const nextStamps =
+          stamps.earned > 0 || stamps.used > 0
+            ? { stamps: Math.max(0, (Number(existingCust?.stamps) || 0) + stamps.earned - stamps.used) }
+            : {};
 
         if (existingCust) {
           updatedCustomer = {
             ...existingCust,
+            ...nextStamps,
             name: orderRecord.customer_name || existingCust.name,
             loyalty_points: Math.max(0, existingCust.loyalty_points + earned - redeemed),
             redeemed_points: existingCust.redeemed_points + redeemed,
@@ -1358,6 +1429,7 @@ export const usePosStore = create<PosState>((set, get) => ({
             tenant_id: tenant.id,
             name: orderRecord.customer_name || 'عميل مميز',
             phone: effectivePhoneKey,
+            ...nextStamps,
             loyalty_points: Math.max(0, earned - redeemed),
             redeemed_points: redeemed,
             total_spent: orderRecord.total,
@@ -1503,6 +1575,8 @@ export const usePosStore = create<PosState>((set, get) => ({
 
       set({
         cart: [],
+        channel: '',
+        useFreeItem: false,
         tableNumber: state.tableNumber.includes('-') ? '1' : state.tableNumber,
         discountInput: 0,
         discountMode: 'fixed',
@@ -1517,7 +1591,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         selectedCustomerId: null,
         selectedCustomerCustomPrices: {},
         pricingTier: 'retail',
-        paymentMethod: state.paymentMethod === 'credit' ? 'cash' : state.paymentMethod,
+        paymentMethod: state.paymentMethod === 'credit' || isAppChannel(state.channel) ? 'cash' : state.paymentMethod,
         customerName: '',
         customerPhone: '',
         notes: '',

@@ -14,18 +14,28 @@ import { calculateRecipeBomCost, formatMoney, getCurrencyInfo, roundMoney } from
 import { computeBoxCost, describeBoxContents, findBoxesUsing, isBox } from '../../services/productBoxes';
 import {
   computeSuggestedPriceFromMargin,
-  convertRecipeQtyToMaterialUnit,
-  getCompatibleRecipeUnits,
   isSweetsOrBakeryBusiness,
-  pickBestDisplayRecipeUnit,
   RESTAURANT_REMOVAL_PRESETS,
   SWEETS_REMOVAL_PRESETS,
 } from '../../services/sweetsMode';
-import { isFeatureOn } from '../../services/appPrefs';
+import { getActivities, getAppPrefs, isFeatureOn } from '../../services/appPrefs';
+import { costOfUses, getExtras } from '../../services/itemOptions';
 import { useAuthStore } from '../../stores/authStore';
 import { useCatalogStore } from '../../stores/catalogStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useViewLevel } from '../../stores/viewLevel';
+import {
+  buildGroups,
+  buildSizes,
+  ChoiceGroupsEditor,
+  draftGroups,
+  draftSizes,
+  OptionMaterials,
+  SizesEditor,
+  type DraftGroup,
+  type DraftOption,
+} from './ProductOptionsEditor';
+import { nextRecipeRow, RecipeRowsEditor, rowsFromUses, usesFromRows, type DraftRecipeRow } from './RecipeRowsEditor';
 
 interface ProductFormModalProps {
   open: boolean;
@@ -35,16 +45,9 @@ interface ProductFormModalProps {
 }
 
 interface DraftModifier extends ProductModifier {
+  rows?: DraftRecipeRow[];
   price_input?: string;
   cost_input?: string;
-}
-
-interface DraftRecipeRow {
-  _rowKey: string;
-  material_id: string;
-  qty_per_unit: number;
-  qty_input?: string;
-  input_unit?: string;
 }
 
 export function ProductFormModal({ open, onClose, inline = false, product }: ProductFormModalProps) {
@@ -81,6 +84,10 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
   const [allergens, setAllergens] = useState<string[]>([]);
   const [modifiers, setModifiers] = useState<DraftModifier[]>([]);
   const [removals, setRemovals] = useState<ProductRemoval[]>([]);
+  const [sizes, setSizes] = useState<DraftOption[]>([]);
+  const [groups, setGroups] = useState<DraftGroup[]>([]);
+  const [canHalf, setCanHalf] = useState(false);
+  const [isCombo, setIsCombo] = useState(false);
   const [recipeRows, setRecipeRows] = useState<DraftRecipeRow[]>([]);
   const [boxMode, setBoxMode] = useState(false);
   const [boxRows, setBoxRows] = useState<Array<{ _rowKey: string; product_id: string; qty_input: string }>>([]);
@@ -94,7 +101,6 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
   useEffect(() => {
     if (!open) return;
     setMoreOpen(false);
-    const branchMaterialIds = new Set(rawMaterials.map((m) => m.id));
     if (product) {
       setNameAr(product.name_ar);
       setNameEn(product.name_en || '');
@@ -107,7 +113,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           ? String(product.wholesale_price)
           : ''
       );
-      setCost(String(product.cost));
+      setCost(product.tags?.auto_cost || !(product.cost > 0) ? '' : String(product.cost));
       setCalories(product.calories != null ? String(product.calories) : '');
       setDescription(product.description || '');
       setImageUrl(product.image_url || '');
@@ -117,12 +123,20 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       setTagVeg(Boolean(product.tags?.veg));
       setAllergens(Array.isArray(product.allergens) ? product.allergens : []);
       setModifiers(
-        (product.modifiers || []).map((m) => ({
+        getExtras(product).map((m) => ({
           ...m,
+          rows: rowsFromUses(m.uses, rawMaterials),
           price_input: String(m.price ?? 0),
           cost_input: String(m.cost ?? 0),
         }))
       );
+      const plainRecipe = productRecipes
+        .filter((r) => r.product_id === product.id)
+        .map((r) => ({ material_id: r.material_id, qty: r.qty_per_unit }));
+      setSizes(draftSizes(product, plainRecipe, rawMaterials));
+      setGroups(draftGroups(product, rawMaterials));
+      setCanHalf(Boolean(product.tags?.half));
+      setIsCombo(product.box_config?.kind === 'combo');
       setRemovals(
         Array.isArray(product.removals) ? product.removals.map((r) => ({ ...r })) : []
       );
@@ -136,32 +150,18 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       );
       // A box shows only its own wrapping here; the rest of its recipe comes from its contents
       const ownRecipe = isBox(product)
-        ? (product.box_config?.packaging || []).map((p) => ({ material_id: p.material_id, qty_per_unit: p.qty }))
-        : productRecipes.filter((r) => r.product_id === product.id);
-      setRecipeRows(
-        ownRecipe
-          .filter((r) => branchMaterialIds.has(r.material_id))
-          .map((r) => {
-            const mat = rawMaterials.find((m) => m.id === r.material_id);
-            const best = pickBestDisplayRecipeUnit(r.qty_per_unit, mat?.unit || 'وحدة');
-            return {
-              _rowKey: generateUuidV4(),
-              material_id: r.material_id,
-              qty_per_unit: r.qty_per_unit,
-              qty_input: String(best.displayQty),
-              input_unit: best.unit,
-            };
-          })
-      );
+        ? product.box_config?.packaging || []
+        : plainRecipe;
+      setRecipeRows(rowsFromUses(ownRecipe, rawMaterials));
     } else {
       setNameAr('');
       setNameEn('');
       setCategoryId(categories[0]?.id || '');
-      setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🧁' : '🍰');
+      setEmoji(isSweetsOrBakeryBusiness(activeTenant) ? '🧁' : '🍽️');
       setBarcode('');
       setPrice(simple ? '' : '25');
       setWholesalePrice('');
-      setCost(simple ? '' : '10');
+      setCost('');
       setCalories('');
       setDescription('');
       setImageUrl('');
@@ -172,6 +172,10 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       setAllergens([]);
       setModifiers([]);
       setRemovals([]);
+      setSizes([]);
+      setGroups([]);
+      setCanHalf(false);
+      setIsCombo(false);
       setRecipeRows([]);
       setBoxMode(false);
       setBoxRows([]);
@@ -187,8 +191,22 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
   const dec = getCurrencyInfo(activeTenant.currency_code).decimals;
   const bomCost = calculateRecipeBomCost(recipeRows, rawMaterials, dec);
   const boxCandidates = products.filter((p) => p.id !== product?.id && !isBox(p));
+  const shared = {
+    materials: rawMaterials,
+    canUseMaterials: hasBomFeature,
+    currencyCode: activeTenant.currency_code,
+    currencySymbol: activeTenant.currency_symbol,
+    decimals: dec,
+  };
+  const builtSizes = boxMode ? null : buildSizes(sizes, rawMaterials, dec);
+  const showSizes = !boxMode && (sizes.length > 0 || isFeatureOn(activeTenant, 'sizes'));
+  const showChoices = groups.length > 0 || isFeatureOn(activeTenant, 'choices') || (boxMode && isCombo);
+  const boxesOn = isFeatureOn(activeTenant, 'boxes');
+  const combosOn = isFeatureOn(activeTenant, 'combos');
+  const boxWord = isCombo ? 'الوجبة' : 'العلبة';
   const boxConfig: BoxConfig | null = boxMode
     ? {
+        ...(isCombo ? { kind: 'combo' as const } : {}),
         components: boxRows
           .map((r) => ({ product_id: r.product_id, qty: roundMoney(Number(r.qty_input) || 0, 3) }))
           .filter((c) => c.qty > 0 && boxCandidates.some((p) => p.id === c.product_id)),
@@ -210,8 +228,11 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         .filter(Boolean)
     : [];
   const containingBoxes = product ? findBoxesUsing(product.id, products) : [];
-  const parsedPrice = Number(price);
-  const parsedCost = boxConfig ? boxCost : Number(cost);
+  const parsedPrice = builtSizes ? builtSizes.price : Number(price);
+  // Left empty, the cost is the recipe's and keeps following material prices
+  const recipeCost = hasBomFeature && !boxMode && !builtSizes ? costOfUses(usesFromRows(recipeRows, undefined, rawMaterials), rawMaterials) : null;
+  const autoCost = recipeCost !== null && !(Number(cost) > 0);
+  const parsedCost = boxConfig ? boxCost : builtSizes ? builtSizes.cost : autoCost ? recipeCost : Number(cost);
   const numericPrice = Number.isFinite(parsedPrice) ? roundMoney(Math.max(0, parsedPrice), dec) : 0;
   const numericCost = Number.isFinite(parsedCost) ? roundMoney(Math.max(0, parsedCost), dec) : 0;
   const netUnitPrice =
@@ -229,7 +250,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
     vatRate: activeTenant.vat_rate,
     decimals: dec,
   });
-  const removalPresets = isSweetsShop ? SWEETS_REMOVAL_PRESETS : RESTAURANT_REMOVAL_PRESETS;
+  const servesMeals = !isSweetsShop || getActivities(getAppPrefs(activeTenant).activities).some((a) => a.accounts === 'kitchen');
+  const removalPresets = [...new Set([...(servesMeals ? RESTAURANT_REMOVAL_PRESETS : []), ...(isSweetsShop ? SWEETS_REMOVAL_PRESETS : [])])];
 
   const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -261,12 +283,12 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       return;
     }
 
-    const rawPrice = Number(price);
+    const rawPrice = builtSizes ? builtSizes.price : Number(price);
     if (boxConfig && boxConfig.components.length === 0) {
-      showToast('⚠️ أضف صنفاً واحداً على الأقل داخل العلبة.', 'amber');
+      showToast(`⚠️ أضف صنفاً واحداً على الأقل داخل ${boxWord}.`, 'amber');
       return;
     }
-    const rawCost = boxConfig ? boxCost : cost.trim() === '' ? 0 : Number(cost);
+    const rawCost = boxConfig ? boxCost : builtSizes ? builtSizes.cost : autoCost ? recipeCost : cost.trim() === '' ? 0 : Number(cost);
     if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 1_000_000) {
       showToast('⚠️ أدخل سعر بيع صحيحاً.', 'amber');
       return;
@@ -307,9 +329,12 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         .filter((m) => m.name_ar.trim())
         .map((m) => {
           const mp = Number(m.price_input ?? m.price);
-          const mc = Number(m.cost_input ?? m.cost);
+          const uses = usesFromRows(m.rows || [], m.uses, rawMaterials);
+          const mc = costOfUses(uses, rawMaterials) ?? Number(m.cost_input ?? m.cost);
           return {
             id: m.id,
+            ...(m.wholesale_price != null ? { wholesale_price: m.wholesale_price } : {}),
+            ...(uses.length > 0 ? { uses } : {}),
             name_ar: m.name_ar.trim(),
             name_en: m.name_en.trim() || smartTranslateFoodPhraseEn(m.name_ar) || m.name_ar.trim(),
             price: Number.isFinite(mp) ? roundMoney(Math.max(0, Math.min(100_000, mp)), dec) : 0,
@@ -318,7 +343,11 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         });
 
       const branchMaterialIds = new Set(rawMaterials.map((m) => m.id));
-      const sanitizedRecipes = hasBomFeature
+      const sanitizedRecipes = hasBomFeature && builtSizes
+        ? builtSizes.recipe
+            .filter((u) => branchMaterialIds.has(u.material_id))
+            .map((u) => ({ material_id: u.material_id, qty_per_unit: u.qty }))
+        : hasBomFeature
         ? recipeRows
             .filter((r) => branchMaterialIds.has(r.material_id))
             .map((r) => {
@@ -359,9 +388,13 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           rawWholesale !== null && rawWholesale > 0 ? roundMoney(rawWholesale, dec) : null,
         cost: roundMoney(rawCost, dec),
         calories: safeCalories,
-        tags: { spicy: tagSpicy, isNew: tagNew, veg: tagVeg },
+        tags: { spicy: tagSpicy, isNew: tagNew, veg: tagVeg, ...(canHalf && !boxMode ? { half: true } : {}), ...(autoCost ? { auto_cost: true } : {}) },
         allergens,
-        modifiers: sanitizedModifiers,
+        modifiers: [
+          ...(builtSizes?.modifiers || []),
+          ...buildGroups(groups, products, rawMaterials, dec),
+          ...sanitizedModifiers,
+        ],
         removals: removals
           .filter((r) => r.name_ar.trim())
           .map((r) => ({
@@ -453,7 +486,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             </select>
           </div>
           <div>
-            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">{full ? 'السعر (قطاعي) *' : 'سعر البيع *'}</label>
+            <label htmlFor="prod-price-inp" className="font-bold text-gray-700 block mb-1">{builtSizes ? 'السعر يبدأ من' : full ? 'السعر (قطاعي) *' : 'سعر البيع *'}</label>
             <input
               id="prod-price-inp"
               type="number"
@@ -461,7 +494,9 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               min="0"
               step="any"
               dir="ltr"
-              value={price}
+              readOnly={Boolean(builtSizes)}
+              title={builtSizes ? 'سعر أصغر مقاس' : undefined}
+              value={builtSizes ? String(builtSizes.price) : price}
               onChange={(e) => setPrice(e.target.value)}
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-extrabold text-forest"
             />
@@ -490,9 +525,10 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               min="0"
               step="any"
               dir="ltr"
-              readOnly={boxMode}
-              title={boxMode ? 'تُحسب تلقائياً من محتويات العلبة' : undefined}
-              value={boxMode ? String(boxCost) : cost}
+              readOnly={boxMode || Boolean(builtSizes)}
+              title={boxMode ? 'تُحسب تلقائياً من المحتويات' : builtSizes ? 'تكلفة أصغر مقاس' : undefined}
+              value={boxMode ? String(boxCost) : builtSizes ? String(builtSizes.cost) : cost}
+              placeholder={recipeCost !== null ? `${roundMoney(recipeCost, dec)} من الخامات` : ''}
               onChange={(e) => setCost(e.target.value)}
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold text-amber-700"
             />
@@ -544,6 +580,25 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           </div>
         )}
 
+        {showSizes && (
+          <SizesEditor
+            sizes={sizes}
+            onChange={setSizes}
+            shared={shared}
+            startPrice={price}
+            startRows={recipeRows}
+          />
+        )}
+        {showChoices && (
+          <ChoiceGroupsEditor groups={groups} onChange={setGroups} products={products} selfId={product?.id} shared={shared} />
+        )}
+        {!boxMode && isFeatureOn(activeTenant, 'halfHalf') ? (
+          <label className="flex items-center gap-2 bg-stoneBg p-2.5 rounded-xl border border-gray-200 font-bold cursor-pointer">
+            <input name="product_can_half" type="checkbox" checked={canHalf} onChange={(e) => setCanHalf(e.target.checked)} className="w-4 h-4 accent-forest" />
+            🍕 ينفع يتباع «نص ونص» مع صنف آخر
+          </label>
+        ) : null}
+
         {full && (
         <>
         {/* Live Unit Profit & Margin Preview + Margin Pricing Calculator */}
@@ -551,11 +606,15 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-gray-600">
               💰 ربح القطعة الصافي:{' '}
-              <strong className={unitProfit >= 0 ? 'text-forest' : 'text-rose-700'}>
-                {formatMoney(unitProfit, activeTenant.currency_code, activeTenant.currency_symbol)}
-              </strong>
+              {numericCost > 0 ? (
+                <strong className={unitProfit >= 0 ? 'text-forest' : 'text-rose-700'}>
+                  {formatMoney(unitProfit, activeTenant.currency_code, activeTenant.currency_symbol)}
+                </strong>
+              ) : (
+                <strong className="text-amber-800">التكلفة ناقصة، اكتبها أو أضف الخامات ليظهر الربح</strong>
+              )}
             </span>
-            <span
+            {numericCost > 0 && <span
               className={`px-2 py-0.5 rounded-full font-extrabold ${
                 marginPct < 30
                   ? 'bg-rose-50 text-rose-700 border border-rose-200'
@@ -563,7 +622,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               }`}
             >
               هامش الربح: {marginPct}%
-            </span>
+            </span>}
           </div>
           {effectiveCostForPricing > 0 && (
             <div className="pt-1.5 border-t border-gray-200/80 flex flex-wrap items-center justify-between gap-2">
@@ -683,7 +742,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             </button>
           </div>
           {modifiers.map((m, idx) => (
-            <div key={m.id} className="grid grid-cols-12 gap-1.5 items-center">
+            <div key={m.id} className="space-y-1">
+            <div className="grid grid-cols-12 gap-1.5 items-center">
               <input name="product_form_modal_text_9"
                 type="text"
                 aria-label={`اسم الإضافة بالعربية ${idx + 1}`}
@@ -771,6 +831,13 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 ✕
               </button>
             </div>
+            <OptionMaterials
+              rows={m.rows || []}
+              onChange={(fn) => setModifiers((prev) => prev.map((x, i) => (i === idx ? { ...x, rows: fn(x.rows || []) } : x)))}
+              label="الخامة التي تستهلكها الإضافة"
+              shared={shared}
+            />
+            </div>
           ))}
         </div>
 
@@ -848,12 +915,43 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               >
                 ✕
               </button>
+              {hasBomFeature && rawMaterials.length > 0 && (
+                <label className="col-span-12 flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
+                  لا يخصم خامة:
+                  <select
+                    name="removal_material"
+                    value={(r.material_ids || []).find((id) => rawMaterials.some((mat) => mat.id === id)) || ''}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setRemovals((prev) =>
+                        prev.map((x, i) =>
+                          i === idx
+                            ? {
+                                ...x,
+                                material_ids: [
+                                  ...(x.material_ids || []).filter((y) => !rawMaterials.some((mat) => mat.id === y)),
+                                  ...(id ? [id] : []),
+                                ],
+                              }
+                            : x
+                        )
+                      );
+                    }}
+                    className="h-8 px-2 bg-white border border-gray-200 rounded-lg font-bold"
+                  >
+                    <option value="">لا شيء (ملاحظة للمطبخ فقط)</option>
+                    {rawMaterials.map((mat) => (
+                      <option key={mat.id} value={mat.id}>{mat.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           ))}
         </div>
 
         {/* Assorted box: one price, stock deducted from the items inside */}
-        {(boxMode || isFeatureOn(activeTenant, 'boxes')) && (
+        {(boxMode || boxesOn || combosOn) && sizes.length === 0 && (
         <div className={`rounded-2xl p-3 border space-y-2 ${boxMode ? 'bg-amber-50 border-amber-300' : 'bg-stoneBg border-gray-200'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 font-extrabold text-gray-800 cursor-pointer">
@@ -864,14 +962,21 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 disabled={containingBoxes.length > 0}
                 onChange={(e) => {
                   setBoxMode(e.target.checked);
+                  if (e.target.checked && !product?.box_config) setIsCombo(combosOn && (!boxesOn || !isSweetsShop));
                   if (e.target.checked && boxRows.length === 0 && boxCandidates[0]) {
                     setBoxRows([{ _rowKey: generateUuidV4(), product_id: boxCandidates[0].id, qty_input: '1' }]);
                   }
                 }}
                 className="w-4 h-4 accent-forest"
               />
-              🎁 علبة مشكّلة بسعر واحد
+              {(boxMode ? isCombo : !boxesOn) ? '🍟 وجبة كومبو بسعر واحد' : combosOn ? '🎁 علبة أو وجبة كومبو بسعر واحد' : '🎁 علبة مشكّلة بسعر واحد'}
             </label>
+            {boxMode && combosOn && boxesOn && (
+              <select aria-label="النوع" value={isCombo ? 'combo' : 'box'} onChange={(e) => setIsCombo(e.target.value === 'combo')} className="h-8 px-2 bg-white border border-gray-200 rounded-lg font-bold">
+                <option value="box">علبة مشكّلة</option>
+                <option value="combo">وجبة كومبو</option>
+              </select>
+            )}
             {boxMode && (
               <button
                 type="button"
@@ -879,14 +984,14 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                   const used = new Set(boxRows.map((r) => r.product_id));
                   const next = boxCandidates.find((p) => !used.has(p.id));
                   if (!next) {
-                    showToast('كل الأصناف مضافة داخل العلبة بالفعل', 'amber');
+                    showToast(`كل الأصناف مضافة داخل ${boxWord} بالفعل`, 'amber');
                     return;
                   }
                   setBoxRows((prev) => [...prev, { _rowKey: generateUuidV4(), product_id: next.id, qty_input: '1' }]);
                 }}
                 className="btn btn-soft btn-sm"
               >
-                + صنف داخل العلبة
+                + صنف داخل {boxWord}
               </button>
             )}
           </div>
@@ -898,7 +1003,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           {boxMode && (
             <>
               <p className="text-[11px] font-semibold text-gray-600">
-                عند بيع العلبة تُخصم خامات كل صنف بداخلها تلقائياً. الكمية بنفس وحدة بيع الصنف (قطعة أو كيلو).
+                عند بيع {boxWord} تُخصم خامات كل صنف بداخلها تلقائياً. الكمية بنفس وحدة بيع الصنف (قطعة أو كيلو).
+                {isCombo && ' ولو العميل يختار المشروب، أضف «يختار صنفًا من المنيو» من الأعلى.'}
               </p>
               {boxRows.map((row, i) => (
                 <div key={row._rowKey} className="flex items-center gap-1.5">
@@ -953,7 +1059,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 </div>
               ))}
               <p className="font-extrabold text-gray-800">
-                تكلفة العلبة:{' '}
+                تكلفة {boxWord}:{' '}
                 <strong className="text-forest">
                   {formatMoney(boxCost, activeTenant.currency_code, activeTenant.currency_symbol)}
                 </strong>
@@ -969,11 +1075,11 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         )}
 
         {/* BOM Recipe Linking (requires inventoryBom subscription feature) */}
-        {hasBomFeature && rawMaterials.length > 0 && (
+        {hasBomFeature && rawMaterials.length > 0 && !builtSizes && (
           <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-extrabold text-gray-800">
-                {boxMode ? '📦 خامات العلبة نفسها (الكرتون، الشريط)' : '📦 مكونات الوصفة (BOM)'} — التكلفة المحسوبة:{' '}
+                {boxMode ? `📦 خامات ${boxWord} نفسها (الكرتون، الكيس)` : '📦 مكونات الوصفة (BOM)'} — التكلفة المحسوبة:{' '}
                 <strong className="text-forest">
                   {formatMoney(bomCost, activeTenant.currency_code, activeTenant.currency_symbol)}
                 </strong>
@@ -982,42 +1088,20 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
                 {recipeRows.length > 0 && !boxMode && (
                   <button
                     type="button"
-                    onClick={() => setCost(String(bomCost))}
+                    disabled={autoCost}
+                    onClick={() => setCost('')}
                     className="btn btn-secondary btn-sm"
                   >
-                    اعتماد التكلفة
+                    {autoCost ? '✓ التكلفة من الخامات' : 'اعتماد التكلفة'}
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() =>
-                    setRecipeRows((prev) => {
-                      const used = new Set(prev.map((r) => r.material_id));
-                      const nextMat = rawMaterials.find((m) => !used.has(m.id));
-                      if (!nextMat) {
-                        showToast('تمت إضافة جميع المواد الخام المتاحة في هذه الوصفة بالفعل', 'amber');
-                        return prev;
-                      }
-                      const units = getCompatibleRecipeUnits(nextMat.unit);
-                      const defaultUnit = units[0]?.label || nextMat.unit;
-                      const defaultDisplayQty = defaultUnit === 'جم' || defaultUnit === 'مل' ? 100 : 1;
-                      const baseQty = convertRecipeQtyToMaterialUnit(
-                        defaultDisplayQty,
-                        defaultUnit,
-                        nextMat.unit
-                      );
-                      return [
-                        ...prev,
-                        {
-                          _rowKey: generateUuidV4(),
-                          material_id: nextMat.id,
-                          qty_per_unit: baseQty,
-                          qty_input: String(defaultDisplayQty),
-                          input_unit: defaultUnit,
-                        },
-                      ];
-                    })
-                  }
+                  onClick={() => {
+                    const next = nextRecipeRow(recipeRows, rawMaterials);
+                    if (next) setRecipeRows((prev) => [...prev, next]);
+                    else showToast('تمت إضافة جميع المواد الخام المتاحة في هذه الوصفة بالفعل', 'amber');
+                  }}
                   className="btn btn-soft btn-sm"
                 >
                   + مكون
@@ -1027,131 +1111,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             <p className="text-[10px] text-gray-500 font-semibold">
               💡 يمكنك إدخال الكمية بالجرام (جم) أو المليلتر (مل) مباشرة — سيحوّل النظام التكلفة والخصم آلياً حسب وحدة المخزون.
             </p>
-            {recipeRows.map((row, rowIdx) => {
-              const selectedMat = rawMaterials.find((m) => m.id === row.material_id);
-              const unitOpts = getCompatibleRecipeUnits(selectedMat?.unit || 'وحدة');
-              const activeUnit = row.input_unit || unitOpts[0]?.label || selectedMat?.unit || 'وحدة';
-              const lineCost = roundMoney(
-                (Number(row.qty_per_unit) || 0) * (Number(selectedMat?.unit_cost) || 0),
-                dec
-              );
-              return (
-                <div key={row._rowKey} className="grid grid-cols-12 gap-1.5 items-center">
-                  <select name="product_form_modal_select_15"
-                    aria-label={`المادة الخام في الوصفة ${rowIdx + 1}`}
-                    value={row.material_id}
-                    onChange={(e) => {
-                      const nextMatId = e.target.value;
-                      const nextMat = rawMaterials.find((m) => m.id === nextMatId);
-                      const nextUnits = getCompatibleRecipeUnits(nextMat?.unit || 'وحدة');
-                      const nextUnit = nextUnits[0]?.label || nextMat?.unit || 'وحدة';
-                      const parsed = Number(row.qty_input ?? 0);
-                      const nextBase = convertRecipeQtyToMaterialUnit(
-                        Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
-                        nextUnit,
-                        nextMat?.unit || 'وحدة'
-                      );
-                      setRecipeRows((prev) =>
-                        prev.map((r) =>
-                          r._rowKey === row._rowKey
-                            ? {
-                                ...r,
-                                material_id: nextMatId,
-                                input_unit: nextUnit,
-                                qty_per_unit: nextBase,
-                              }
-                            : r
-                        )
-                      );
-                    }}
-                    className="col-span-5 h-8 px-2 bg-white border border-gray-200 rounded-lg font-bold"
-                  >
-                    {rawMaterials.map((mat) => (
-                      <option key={mat.id} value={mat.id}>
-                        {mat.name} ({mat.unit})
-                      </option>
-                    ))}
-                  </select>
-                  <input name="product_form_modal_number_16"
-                    type="number"
-                    min="0.001"
-                    max="100000"
-                    step="any"
-                    dir="ltr"
-                    aria-label={`الكمية المستخدمة في الوصفة ${rowIdx + 1}`}
-                    value={row.qty_input ?? String(row.qty_per_unit)}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      const parsed = Number(raw);
-                      const baseQty = convertRecipeQtyToMaterialUnit(
-                        Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
-                        activeUnit,
-                        selectedMat?.unit || 'وحدة'
-                      );
-                      setRecipeRows((prev) =>
-                        prev.map((r) =>
-                          r._rowKey === row._rowKey
-                            ? {
-                                ...r,
-                                qty_input: raw,
-                                qty_per_unit: baseQty,
-                              }
-                            : r
-                        )
-                      );
-                    }}
-                    className="col-span-2 h-8 px-1.5 bg-white border border-gray-200 rounded-lg font-bold text-center"
-                  />
-                  <select name="product_form_modal_select_17"
-                    aria-label={`وحدة الكمية في الوصفة ${rowIdx + 1}`}
-                    value={activeUnit}
-                    onChange={(e) => {
-                      const nextUnit = e.target.value;
-                      const parsed = Number(row.qty_input ?? 0);
-                      const baseQty = convertRecipeQtyToMaterialUnit(
-                        Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
-                        nextUnit,
-                        selectedMat?.unit || 'وحدة'
-                      );
-                      setRecipeRows((prev) =>
-                        prev.map((r) =>
-                          r._rowKey === row._rowKey
-                            ? {
-                                ...r,
-                                input_unit: nextUnit,
-                                qty_per_unit: baseQty,
-                              }
-                            : r
-                        )
-                      );
-                    }}
-                    className="col-span-2 h-8 px-1 bg-white border border-gray-200 rounded-lg font-extrabold text-center text-[11px]"
-                  >
-                    {unitOpts.map((u) => (
-                      <option key={u.label} value={u.label}>
-                        {u.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span
-                    className="col-span-2 text-[10px] font-extrabold text-forest text-center truncate"
-                    title="تكلفة هذا المكون في القطعة"
-                  >
-                    {formatMoney(lineCost, activeTenant.currency_code, activeTenant.currency_symbol)}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`حذف مكون الوصفة ${rowIdx + 1}`}
-                    onClick={() =>
-                      setRecipeRows((prev) => prev.filter((r) => r._rowKey !== row._rowKey))
-                    }
-                    className="col-span-1 btn btn-danger btn-icon-sm !w-full !h-8"
-                  >
-                    ✕
-                  </button>
-                </div>
-              );
-            })}
+            <RecipeRowsEditor rows={recipeRows} onChange={setRecipeRows} {...shared} />
           </div>
         )}
 

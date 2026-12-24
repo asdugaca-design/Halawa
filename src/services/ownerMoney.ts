@@ -13,7 +13,9 @@ import type {
   Supplier,
   WasteLog,
 } from '../contracts/types';
-import { getCardAmount, isComputedCardFee } from './cardFees';
+import { getAppAmount, getCardAmount, isComputedCardFee } from './cardFees';
+import { isComputedAppFee } from './channels';
+import { stockLines, type SoldUses } from './itemOptions';
 import { addDaysIso } from './creditLedger';
 import { detectBomCostDrift } from './financialAnalysis';
 import { localDayKey, toLocalDateIso } from './formatters';
@@ -106,7 +108,7 @@ export function computeCashMovement(
     salesIn += paidAtSale(o, dec);
     const card = getCardAmount(o);
     cardGross += card;
-    bankIn += card;
+    bankIn += card + getAppAmount(o);
   }
   for (const p of data.customerPayments) {
     if (!inPeriod(dayKey(p.payment_date || p.created_at))) continue;
@@ -130,7 +132,7 @@ export function computeCashMovement(
     if (!inPeriod(dayKey(e.expense_date))) continue;
     const amt = Math.max(0, num(e.amount));
     expensesOut += amt;
-    if (isComputedCardFee(e)) {
+    if (isComputedCardFee(e) || isComputedAppFee(e)) {
       cardFees += amt;
       bankIn -= amt;
     }
@@ -510,11 +512,23 @@ export function computeMoneyDecisions(
     const linked = new Set<string>();
     for (const rec of data.productRecipes) {
       const mat = materialById.get(rec.material_id);
-      if (!mat) continue;
-      const key = nameKey(mat.name);
-      linked.add(key);
-      usage.set(key, (usage.get(key) || 0) + Math.max(0, perProduct.get(rec.product_id)?.qty || 0) * num(rec.qty_per_unit));
+      if (mat) linked.add(nameKey(mat.name));
     }
+    const recipesOf = new Map<string, typeof data.productRecipes>();
+    for (const rec of data.productRecipes) recipesOf.set(rec.product_id, [...(recipesOf.get(rec.product_id) || []), rec]);
+    const addUsage = (items: Array<SoldUses & { qty: number }> | undefined, sign: 1 | -1) => {
+      for (const it of items || []) {
+        for (const line of stockLines(it, recipesOf.get(it.product_id) || [])) {
+          const mat = materialById.get(line.material_id);
+          if (!mat) continue;
+          const key = nameKey(mat.name);
+          linked.add(key);
+          usage.set(key, (usage.get(key) || 0) + sign * num(it.qty) * num(line.qty_per_unit));
+        }
+      }
+    };
+    orders.forEach((o) => addUsage(o.items, 1));
+    returns.forEach((c) => addUsage(c.items, -1));
     const pooled = new Map<string, { name: string; qty: number; value: number }>();
     for (const m of data.rawMaterials) {
       const key = nameKey(m.name);

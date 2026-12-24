@@ -88,13 +88,16 @@ interface SoldLine {
   emoji?: string;
   unit?: string;
   qty: number;
+  /** Menu items the customer chose inside a combo */
+  modifiers?: Array<{ product_id?: string; group?: string }>;
 }
 
 /** Turns a sold box into the items the workshop actually baked; other lines pass through */
 export function explodeSoldLine<T extends SoldLine>(line: T, productById: Map<string, Product>): SoldLine[] {
   const box = line.product_id ? productById.get(line.product_id) : undefined;
   if (!box?.box_config || !isBox(box)) return [line];
-  return box.box_config.components.flatMap((c) => {
+  const chosen = (line.modifiers || []).flatMap((m) => (m.group && m.product_id ? { product_id: m.product_id, qty: 1 } : []));
+  return [...box.box_config.components, ...chosen].flatMap((c) => {
     const p = productById.get(c.product_id);
     return p
       ? [{ product_id: p.id, name_ar: p.name_ar, emoji: p.emoji, qty: roundMoney(Number(line.qty) * c.qty, 3) }]
