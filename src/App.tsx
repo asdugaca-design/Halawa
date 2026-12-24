@@ -11,6 +11,8 @@ const LoginPage = lazy(() => import('./features/auth/LoginPage'));
 const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage'));
 const AdminPortalPage = lazy(() => import('./features/admin-portal/AdminPortalPage'));
 const PosPage = lazy(() => import('./features/pos/PosPage'));
+const HomePage = lazy(() => import('./features/start/HomePage'));
+const TrainingPage = lazy(() => import('./features/start/TrainingPage'));
 const InvoicesPage = lazy(() => import('./features/invoices/InvoicesPage'));
 const ShiftsPage = lazy(() => import('./features/shifts-returns-staff/ShiftsPage'));
 const KdsInventoryPage = lazy(() => import('./features/kds-pager/KdsInventoryPage'));
@@ -81,6 +83,22 @@ export function App() {
                 element={
                   <RouteGuard section="pos">
                     <PosPage />
+                  </RouteGuard>
+                }
+              />
+              <Route
+                path="/home"
+                element={
+                  <RouteGuard section="pos">
+                    <HomePage />
+                  </RouteGuard>
+                }
+              />
+              <Route
+                path="/training"
+                element={
+                  <RouteGuard section="pos">
+                    <TrainingPage />
                   </RouteGuard>
                 }
               />

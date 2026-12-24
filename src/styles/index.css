@@ -944,3 +944,11 @@ textarea:focus-visible {
     padding: 12px;
   }
 }
+
+/* Guided explanation bubble (driver.js), right to left with readable text */
+.driver-popover.halawa-tour { direction: rtl; font-family: inherit; border-radius: 16px; }
+.driver-popover.halawa-tour .driver-popover-title { font-family: inherit; font-size: 18px; font-weight: 800; padding-left: 28px; }
+.driver-popover.halawa-tour .driver-popover-description { font-family: inherit; font-size: 15px; font-weight: 600; }
+.driver-popover.halawa-tour .driver-popover-close-btn { right: auto; left: 0; }
+.driver-popover.halawa-tour .driver-popover-footer button { font-family: inherit; font-size: 14px; font-weight: 800; padding: 6px 14px; text-shadow: none; border-radius: 10px; }
+.driver-popover.halawa-tour .driver-popover-next-btn { background: var(--primary); color: #fff; }

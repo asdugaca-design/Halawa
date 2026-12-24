@@ -111,6 +111,8 @@ export function subscribeLocalBroadcastSync(
 }
 
 export function formatScreenLabelAr(pathname: string): string {
+  if (pathname.startsWith('/home')) return 'البداية';
+  if (pathname.startsWith('/training')) return 'التدريب';
   if (pathname.startsWith('/pos')) return 'الكاشير';
   if (pathname.startsWith('/kds')) return 'المطبخ والإنتاج';
   if (pathname.startsWith('/invoices')) return 'الفواتير والحجوزات';

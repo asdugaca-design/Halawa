@@ -284,6 +284,7 @@ export const BUSINESS_TYPES = [
   'بقالة وتموينات',
   'متجر تجزئة',
 ] as const;
+export type BusinessType = (typeof BUSINESS_TYPES)[number];
 
 export const ALLERGEN_LABELS: Record<string, { ar: string; en: string; icon: string }> = {
   gluten: { ar: 'جلوتين', en: 'Gluten', icon: '🌾' },

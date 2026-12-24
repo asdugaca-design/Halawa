@@ -76,7 +76,7 @@ export function ManagementPage() {
   if (!isSuperAdmin && activeStaff?.role !== 'owner') return <DetailedReports viewSwitch={null} />;
 
   const viewSwitch = (
-    <div className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
+    <div data-tour="money-switch" className="segmented-group w-full sm:w-auto sm:inline-flex print:hidden">
       {(
         [
           ['money', 'أموالي وقراراتي'],

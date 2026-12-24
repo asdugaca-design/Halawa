@@ -49,6 +49,8 @@ import {
 } from '../../services/localLanBridge';
 import { isFeatureOn, isSectionOn } from '../../services/appPrefs';
 import { isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
+import { hasTour, markTourSeen, startTour, stopTour, wasTourSeen } from '../../services/tours';
+import { useViewLevel } from '../../stores/viewLevel';
 import { AutoDailyRunner } from './AutoDailyRunner';
 import { CommandPaletteModal } from './CommandPaletteModal';
 
@@ -70,6 +72,7 @@ interface NavDef {
   label: string;
 }
 
+const HOME_TAB: NavDef = { to: '/home', section: 'pos', icon: '🏠', label: 'البداية' };
 const PRIMARY_TABS: NavDef[] = [
   { to: '/pos', section: 'pos', icon: '🖥️', label: 'الكاشير' },
   { to: '/invoices', section: 'invoices', icon: '🧾', label: 'الفواتير' },
@@ -404,6 +407,35 @@ export function AppLayout() {
     };
   }, [activeTenant, commandOpen, setPosLocked]);
 
+  const { simple } = useViewLevel();
+  const staffId = activeStaff?.id;
+  const path = location.pathname;
+  const learnScreen = () => {
+    startTour(path)
+      .then((shown) => {
+        if (!shown) showToast('انتظر حتى تظهر الشاشة ثم اضغط مرة ثانية', 'amber');
+      })
+      .catch(() => showToast('تعذر فتح الشرح. تأكد من الإنترنت وحاول مرة ثانية', 'amber'));
+  };
+
+  // A beginner sees the explanation by itself once on the start screen and once on the sales screen
+  useEffect(() => {
+    const firstTime =
+      simple && !posLocked && staffId && (path === '/home' || path === '/pos') && !wasTourSeen(staffId, path);
+    const timer = firstTime
+      ? window.setTimeout(() => {
+          if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+          startTour(path)
+            .then((shown) => shown && markTourSeen(staffId, path))
+            .catch(() => undefined);
+        }, 1500)
+      : undefined;
+    return () => {
+      window.clearTimeout(timer);
+      stopTour();
+    };
+  }, [simple, posLocked, staffId, path]);
+
   const canMutateTenantSettings = isOwnerOrSuperAdmin(isSuperAdmin, activeStaff);
 
   const handleCurrencyChange = async (code: CurrencyCode) => {
@@ -525,7 +557,7 @@ export function AppLayout() {
     hasStaffPermission(activeStaff, 'canManageCatalog') ||
     hasStaffPermission(activeStaff, 'canManagePurchases');
   const isSweetsShop = isSweetsOrBakeryBusiness(activeTenant);
-  const accessiblePrimaryTabs = PRIMARY_TABS.filter(
+  const accessiblePrimaryTabs = (simple ? [HOME_TAB, ...PRIMARY_TABS] : PRIMARY_TABS).filter(
     (tab) =>
       canStaffAccessSection(tab.section, isSuperAdmin, activeStaff) &&
       isSectionOn(activeTenant, tab.section)
@@ -790,6 +822,16 @@ export function AppLayout() {
                           </span>
                         </button>
                       )}
+                      {canStaffAccessSection('pos', isSuperAdmin, activeStaff) && (
+                        <Link
+                          to="/training"
+                          onClick={() => setMoreOpen(false)}
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-gray-700 hover:bg-stoneBg"
+                        >
+                          <span>🎓</span>
+                          <span>تدريب على البيع (لا يُحفظ)</span>
+                        </Link>
+                      )}
                       {moreItems.map((item) => (
                         <Link
                           key={item.to}
@@ -871,7 +913,7 @@ export function AppLayout() {
                     }`}
                   >
                     <span>{hasAiAccess ? '✨' : '🔒'}</span>
-                    <span className="hidden xl:inline text-[11px]">مساعد AI</span>
+                    <span className={`hidden text-[11px] ${simple ? '2xl:inline' : 'xl:inline'}`}>مساعد AI</span>
                   </button>
                 );
               })()}
@@ -1064,6 +1106,19 @@ export function AppLayout() {
                           </span>
                         </button>
                       )}
+                      {!simple && hasTour(path) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPrefsOpen(false);
+                            learnScreen();
+                          }}
+                          className="btn btn-ghost btn-sm w-full justify-start gap-2 px-3"
+                        >
+                          <span>💡</span>
+                          <span>علّمني هذه الشاشة</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={handleToggleFullscreen}
@@ -1164,6 +1219,14 @@ export function AppLayout() {
         {/* Outside the per-page boundary, so moving between screens does not restart it */}
         {activeTenant && (
           <AutoDailyRunner tenant={activeTenant} showOwnerCard={canMutateTenantSettings && !posLocked} />
+        )}
+        {simple && hasTour(path) && (
+          <div className="flex justify-end mb-3 print:hidden">
+            <button type="button" data-tour="learn" onClick={learnScreen} className="btn btn-secondary btn-sm">
+              <span aria-hidden="true">💡</span>
+              <span>علّمني</span>
+            </button>
+          </div>
         )}
         <ErrorBoundary key={location.pathname} scopeName="main-route">
           <Suspense

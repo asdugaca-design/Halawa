@@ -1345,7 +1345,7 @@ export function PosPage() {
 
       {/* Compact 1-line Shift Utility Bar */}
       {!activeOpenShift ? (
-        <div className="rounded-xl px-3.5 py-2 border border-rose-200 bg-rose-50 flex flex-wrap items-center justify-between gap-2">
+        <div data-tour="shift-bar" className="rounded-xl px-3.5 py-2 border border-rose-200 bg-rose-50 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-rose-900 font-extrabold">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
             <span>
@@ -1389,7 +1389,7 @@ export function PosPage() {
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl px-3 py-2 border border-gray-200">
+        <div data-tour="shift-bar" className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl px-3 py-2 border border-gray-200">
           <div className="flex items-center gap-1.5 flex-wrap">
             {/* Clickable Shift Popover Trigger */}
             <div ref={shiftPopoverRef} className="relative">
@@ -2088,7 +2088,7 @@ export function PosPage() {
           </div>
 
           {/* Categories Filter Strip */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div data-tour="products" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             <button
               type="button"
               onClick={() => setSelectedCatId('ALL')}
@@ -2996,7 +2996,7 @@ export function PosPage() {
           )}
           {/* Payment Method Segmented Selector */}
           <div className="space-y-2">
-            <div className="segmented-group w-full grid grid-flow-col auto-cols-fr">
+            <div data-tour="pay" className="segmented-group w-full grid grid-flow-col auto-cols-fr">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('cash', totals.grandTotal)}
@@ -3309,6 +3309,7 @@ export function PosPage() {
 
           {/* Final Checkout Button */}
           <button
+            data-tour="sell"
             type="button"
             disabled={!canSell || cart.length === 0 || isSubmittingSale || isSendingToKitchen || !activeOpenShift}
             onClick={() => void handleCheckout()}

@@ -445,7 +445,7 @@ export function OwnerMoneyPanel({ tenant, refreshToken, busy, onEditProduct }: O
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Where the money is */}
-        <section className="lg:col-span-5 bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 space-y-3 text-sm">
+        <section data-tour="money-where" className="lg:col-span-5 bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 space-y-3 text-sm">
           <div>
             <h2 className="text-base font-extrabold text-gray-900">أين أموالك الآن</h2>
             <p className="text-xs text-gray-600">كل الفروع معًا</p>

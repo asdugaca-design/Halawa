@@ -4167,7 +4167,9 @@ describe('Live Production QA Audit Regression Suite — PosLock Input, Mobile 39
 
     // RouteGuard, LoginPage, StaffPinModal, and PosLockOverlay use getDefaultStaffRoute for smart /kds landing
     expect(routeGuardSrc).toContain("if (section === 'pos' && fallbackRoute.section !== 'pos')");
-    expect(loginSrc).toContain('getDefaultStaffRoute(');
+    // LoginPage goes to /home, which sends everyone but beginners to their own screen
+    expect(loginSrc).toContain("navigate('/home', { replace: true })");
+    expect(readFileSync(resolve(process.cwd(), 'src/features/start/HomePage.tsx'), 'utf8')).toContain('getDefaultStaffRoute(isSuperAdmin, staff)');
     expect(pinModalSrc).toContain('getDefaultStaffRoute(isSuperAdmin, res.staff)');
     expect(lockOverlaySrc).toContain('getDefaultStaffRoute(isSuperAdmin, res.staff)');
   });

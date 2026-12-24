@@ -204,7 +204,7 @@ export function LandingPage() {
       const { useAuthStore } = await import('../../stores/authStore');
       const res = await useAuthStore.getState().enterInteractiveDemo();
       if (res.ok) {
-        navigate('/pos');
+        navigate('/home');
       } else {
         navigate('/login');
       }

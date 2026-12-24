@@ -8,7 +8,7 @@ import {
   useAuthStore,
 } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
-import { getDefaultStaffRoute, getPlanLabelAr } from '../../services/entitlements';
+import { getPlanLabelAr } from '../../services/entitlements';
 import { ensureLandingFontsLoaded } from '../../services/landingFonts';
 import {
   BrandMarkIcon,
@@ -54,7 +54,7 @@ export function LoginPage() {
     if ((isSuperAdmin || session.type === 'super_admin') && !session.preview_tenant_id) {
       navigate('/admin-portal', { replace: true });
     } else if (activeTenant) {
-      navigate(getDefaultStaffRoute(isSuperAdmin, activeStaff).path, { replace: true });
+      navigate('/home', { replace: true });
     }
   }, [initialized, session, isSuperAdmin, activeTenant, activeStaff, navigate]);
 
@@ -90,8 +90,7 @@ export function LoginPage() {
         navigate('/admin-portal', { replace: true });
       } else {
         showToast('✅ تم تسجيل الدخول بنجاح', 'forest');
-        const st = useAuthStore.getState();
-        navigate(getDefaultStaffRoute(st.isSuperAdmin, st.activeStaff).path, { replace: true });
+        navigate('/home', { replace: true });
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر تسجيل الدخول — حاول مجدداً');
@@ -116,8 +115,7 @@ export function LoginPage() {
         return;
       }
       showToast('🧪 تم فتح المعاينة التجريبية المعزولة بنجاح', 'forest');
-      const st = useAuthStore.getState();
-      navigate(getDefaultStaffRoute(st.isSuperAdmin, st.activeStaff).path, { replace: true });
+      navigate('/home', { replace: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر فتح المعاينة التجريبية');
     } finally {

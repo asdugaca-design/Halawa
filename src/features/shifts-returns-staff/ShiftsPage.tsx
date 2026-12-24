@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PaginationBar } from '../../components/ui';
 import { TABLE_PAGINATION_SIZE } from '../../contracts/constants';
 import type { CreditNote, Order, Shift } from '../../contracts/types';
@@ -69,6 +69,7 @@ export function ShiftsPage() {
   const w = useWords();
   const showToast = useUiStore((s) => s.showToast);
   const openConfirm = useUiStore((s) => s.openConfirm);
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const canManageStaffEarly = canManageStaffAccounts(isSuperAdmin, activeStaff);
@@ -154,6 +155,8 @@ export function ShiftsPage() {
   const [openShiftOpen, setOpenShiftOpen] = useState(false);
   const [cashMoveOpen, setCashMoveOpen] = useState(false);
   const [closeShiftOpen, setCloseShiftOpen] = useState(false);
+  const [opsReady, setOpsReady] = useState(false);
+  const [sellAfterOpening, setSellAfterOpening] = useState(false);
   const [zReportShift, setZReportShift] = useState<Shift | null>(null);
   const [staffSwitchOpen, setStaffSwitchOpen] = useState(false);
 
@@ -174,10 +177,17 @@ export function ShiftsPage() {
     setReturnTargetOrder(null);
     setPendingSupReturnOrder(null);
     setPreviewCreditNote(null);
+    setOpsReady(false);
+    let current = true;
     if (activeTenant && !posLocked) {
-      void loadOps(activeTenant.id, activeBranch?.id ?? null);
-      void loadFinance(activeTenant.id, activeBranch?.id ?? null);
+      void Promise.all([
+        loadOps(activeTenant.id, activeBranch?.id ?? null),
+        loadFinance(activeTenant.id, activeBranch?.id ?? null),
+      ]).then(() => current && setOpsReady(true));
     }
+    return () => {
+      current = false;
+    };
   }, [activeTenant?.id, activeBranch?.id, activeStaff?.id, posLocked, loadOps, loadFinance]);
 
   const activeOpenShift = useMemo(
@@ -212,6 +222,20 @@ export function ShiftsPage() {
         : null,
     [activeOpenShift, orders, creditNotes, dec, customerPayments]
   );
+
+  // The start screen links straight to opening or closing. Closing waits for the sales, so the expected cash is right.
+  const requestedAction = searchParams.get('action');
+  useEffect(() => {
+    if (!requestedAction || !opsReady) return;
+    if (hasShiftsReturnsFeature && (isSuperAdmin || hasStaffPermission(activeStaff, 'canManageShift'))) {
+      if (requestedAction === 'close' && activeOpenShift) setCloseShiftOpen(true);
+      if (requestedAction === 'open' && !activeOpenShift) {
+        setSellAfterOpening(true);
+        setOpenShiftOpen(true);
+      }
+    }
+    setSearchParams({}, { replace: true });
+  }, [requestedAction, opsReady, activeOpenShift, activeStaff, isSuperAdmin, hasShiftsReturnsFeature, setSearchParams]);
 
   const financeExpenses = useFinanceStore((s) => s.expenses);
   const financePurchases = useFinanceStore((s) => s.purchases);
@@ -369,6 +393,7 @@ export function ShiftsPage() {
             canManageShift && (
               <button
                 type="button"
+                data-tour="shift-button"
                 onClick={() => setCloseShiftOpen(true)}
                 className="btn btn-danger btn-md"
               >
@@ -380,6 +405,7 @@ export function ShiftsPage() {
             canManageShift && (
               <button
                 type="button"
+                data-tour="shift-button"
                 onClick={() => setOpenShiftOpen(true)}
                 className="btn btn-primary btn-md"
               >
@@ -392,7 +418,7 @@ export function ShiftsPage() {
       </div>
 
       {/* Sub-Navigation Tabs */}
-      <div className="segmented-group overflow-x-auto max-w-full">
+      <div data-tour="shift-tabs" className="segmented-group overflow-x-auto max-w-full">
         <button
           type="button"
           onClick={() => handleSelectTab('shifts')}
@@ -948,7 +974,10 @@ export function ShiftsPage() {
       {/* Modals */}
       <OpenShiftModal
         open={openShiftOpen}
-        onClose={() => setOpenShiftOpen(false)}
+        onClose={() => {
+          setOpenShiftOpen(false);
+          setSellAfterOpening(false);
+        }}
         staffName={activeStaff.name}
         currencyCode={activeTenant.currency_code}
         currencySymbol={activeTenant.currency_symbol}
@@ -968,6 +997,7 @@ export function ShiftsPage() {
               return false;
             }
             showToast(`🟢 تم فتح الوردية ${res.shift?.shift_number}`, 'forest');
+            if (sellAfterOpening) navigate('/pos');
             return true;
           } catch (err) {
             showToast(err instanceof Error ? err.message : 'تعذر فتح الوردية', 'rose');

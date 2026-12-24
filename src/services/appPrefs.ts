@@ -1,3 +1,4 @@
+import type { BusinessType } from '../contracts/constants';
 import type { AppPrefs, Tenant } from '../contracts/types';
 import type { AppSectionKey } from './entitlements';
 
@@ -85,6 +86,54 @@ export const PRESETS: ReadonlyArray<{
     prefs: { pos_view: 'pro', off: [] },
   },
 ];
+
+/** What each kind of business needs from day one. The keys are the business types offered at signup. */
+export const BUSINESS_SETUP: Readonly<Record<BusinessType, { icon: string; hint: string; on: readonly FeatureSwitchKey[] }>> = {
+  'مخبز وحلويات': {
+    icon: '🧁',
+    hint: 'بيع وإنتاج وحجوزات مناسبات',
+    on: [
+      'customers', 'discounts', 'weightSales', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
+      'prepScreen', 'inventory', 'production', 'boxes', 'bookings',
+    ],
+  },
+  'معمل حلويات شرقية وغربية': {
+    icon: '🏭',
+    hint: 'إنتاج وتوزيع على المحلات بالآجل',
+    on: [
+      'customers', 'discounts', 'creditSales', 'weightSales', 'expenses', 'purchases', 'prepScreen', 'inventory',
+      'production', 'expiry', 'boxes', 'bookings', 'quotations', 'delivery', 'trays',
+    ],
+  },
+  'مقهى وحلويات مختصة': {
+    icon: '☕',
+    hint: 'مشروبات بإضافات ومنيو باركود',
+    on: ['discounts', 'heldOrders', 'itemOptions', 'expenses', 'purchases', 'prepScreen', 'inventory', 'qrMenu', 'loyalty'],
+  },
+  'مطعم وكافيه': {
+    icon: '🍽️',
+    hint: 'طلبات للمطبخ ومنيو باركود',
+    on: [
+      'customers', 'discounts', 'splitPayment', 'heldOrders', 'itemOptions', 'expenses', 'purchases',
+      'prepScreen', 'inventory', 'qrMenu',
+    ],
+  },
+  'بقالة وتموينات': {
+    icon: '🥫',
+    hint: 'بيع سريع وبالوزن وعلى الحساب',
+    on: ['customers', 'discounts', 'creditSales', 'heldOrders', 'weightSales', 'quickItem', 'expenses', 'purchases', 'expiry'],
+  },
+  'متجر تجزئة': {
+    icon: '🛍️',
+    hint: 'بيع وفواتير ومشتريات',
+    on: ['customers', 'discounts', 'heldOrders', 'quickItem', 'expenses', 'purchases'],
+  },
+};
+
+/** A beginner starts with only what the business needs; a professional starts with everything */
+export function getStarterPrefs(businessType: BusinessType, view: PosView): { pos_view: PosView; off: FeatureSwitchKey[] } {
+  return { pos_view: view, off: view === 'pro' ? [] : allExcept(BUSINESS_SETUP[businessType].on) };
+}
 
 type PrefsTenant = Pick<Tenant, 'zatca_config'> | null | undefined;
 

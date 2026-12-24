@@ -1,13 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BUSINESS_TYPES,
   CURRENCY_MAP,
   SUPPORTED_CURRENCIES,
+  type BusinessType,
   type CurrencyCode,
   type PlanId,
   type VatMode,
 } from '../../contracts/constants';
+import { BUSINESS_SETUP, getStarterPrefs, type PosView } from '../../services/appPrefs';
+import { updateAppPrefs } from '../../services/appPrefsRepo';
 import { getPlanLabelAr } from '../../services/entitlements';
 import { ensureLandingFontsLoaded } from '../../services/landingFonts';
 import { normalizeAsciiDigits, normalizeLoginPhoneDigits } from '../../services/phoneAuth';
@@ -60,19 +63,22 @@ export function SignupPage() {
     void bootstrap();
   }, [bootstrap]);
 
+  // While the account is being set up, the submit handler decides when to leave this page
+  const settingUpRef = useRef(false);
   useEffect(() => {
-    if (!initialized || !session || session.demo_mode) return;
+    if (settingUpRef.current || !initialized || !session || session.demo_mode) return;
     if (isSuperAdmin && !activeTenant) {
       navigate('/admin-portal', { replace: true });
     } else if (activeTenant) {
-      navigate('/pos', { replace: true });
+      navigate('/home', { replace: true });
     }
   }, [initialized, session, isSuperAdmin, activeTenant, navigate]);
 
   const [nameAr, setNameAr] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
-  const [businessType, setBusinessType] = useState<string>(BUSINESS_TYPES[0]);
+  const [businessType, setBusinessType] = useState<BusinessType>(BUSINESS_TYPES[0]);
+  const [level, setLevel] = useState<PosView>('simple');
   const [currencyCode, setCurrencyCode] = useState<CurrencyCode>('SAR');
   const [vatMode, setVatMode] = useState<VatMode>('exclusive');
   const [logoEmoji, setLogoEmoji] = useState('🧁');
@@ -228,6 +234,7 @@ export function SignupPage() {
     if (submitting) return;
     setErrorMsg('');
     setSubmitting(true);
+    settingUpRef.current = true;
     try {
       const res = await registerCloudTenant({
         phone,
@@ -249,14 +256,26 @@ export function SignupPage() {
         return;
       }
 
+      const created = useAuthStore.getState().activeTenant;
+      if (created) {
+        try {
+          const starter = getStarterPrefs(businessType, level);
+          await updateAppPrefs(created, (prev) => ({ ...prev, ...starter }));
+        } catch {
+          // The account is ready either way
+          showToast('تم إنشاء الحساب، لكن لم نقدر نضبط الشاشات لنشاطك. اضبطها من «تشغيل وإيقاف المميزات».', 'amber');
+        }
+      }
+
       showToast(
         '🎉 تم إنشاء حساب معملك وتفعيل تجربة 7 أيام مجانية بجميع المميزات!',
         'forest'
       );
-      navigate('/pos', { replace: true });
+      navigate('/home', { replace: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر إنشاء الحساب — حاول مجدداً');
     } finally {
+      settingUpRef.current = false;
       setSubmitting(false);
     }
   };
@@ -269,7 +288,7 @@ export function SignupPage() {
       const res = await enterInteractiveDemo();
       if (res.ok) {
         showToast('🧪 تم فتح المعاينة التجريبية المعزولة بنجاح', 'forest');
-        navigate('/pos');
+        navigate('/home');
       } else {
         setErrorMsg(res.error || 'تعذر فتح المعاينة التجريبية');
       }
@@ -429,26 +448,58 @@ export function SignupPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label htmlFor="su-type" className="block font-semibold text-[#131E19] mb-1.5">
-                      نوع النشاط
-                    </label>
-                    <select
-                      id="su-type"
-                      name="business-type"
-                      value={businessType}
-                      onChange={(e) => setBusinessType(e.target.value)}
-                      className="w-full min-h-[42px] px-3 bg-[#F8F7F4] border border-[#E5E0D5] rounded-xl text-xs font-semibold text-[#131E19] focus:outline-none focus:border-[#102E22] focus:bg-white"
-                    >
-                      {BUSINESS_TYPES.map((bt) => (
-                        <option key={bt} value={bt}>
-                          {bt}
-                        </option>
-                      ))}
-                    </select>
+                <fieldset className="space-y-2">
+                  <legend className="block font-semibold text-[#131E19] mb-1.5">نشاطك إيه؟</legend>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {BUSINESS_TYPES.map((bt) => (
+                      <button
+                        key={bt}
+                        type="button"
+                        aria-pressed={businessType === bt}
+                        onClick={() => setBusinessType(bt)}
+                        className={`rounded-xl border p-2.5 text-right transition-colors ${
+                          businessType === bt
+                            ? 'bg-[#EEF3F0] border-[#102E22] ring-2 ring-[#102E22]/15'
+                            : 'bg-[#F8F7F4] border-[#E5E0D5] hover:bg-white'
+                        }`}
+                      >
+                        <span aria-hidden="true" className="block text-xl">{BUSINESS_SETUP[bt].icon}</span>
+                        <span className="block text-xs font-bold text-[#131E19]">{bt}</span>
+                        <span className="block text-[11px] text-[#5A6560] mt-0.5">{BUSINESS_SETUP[bt].hint}</span>
+                      </button>
+                    ))}
                   </div>
+                </fieldset>
 
+                <fieldset className="space-y-2">
+                  <legend className="block font-semibold text-[#131E19] mb-1.5">استخدمت نظام كاشير قبل كده؟</legend>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        ['simple', '🌱 لا، أول مرة', 'شاشات بسيطة، ونشغّل لك ما يناسب نشاطك فقط.'],
+                        ['pro', '⭐ نعم، عندي خبرة', 'الشاشة الاحترافية وكل المميزات من البداية.'],
+                      ] as const
+                    ).map(([v, label, hint]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={level === v}
+                        onClick={() => setLevel(v)}
+                        className={`rounded-xl border p-2.5 text-right transition-colors ${
+                          level === v
+                            ? 'bg-[#EEF3F0] border-[#102E22] ring-2 ring-[#102E22]/15'
+                            : 'bg-[#F8F7F4] border-[#E5E0D5] hover:bg-white'
+                        }`}
+                      >
+                        <span className="block text-xs font-bold text-[#131E19]">{label}</span>
+                        <span className="block text-[11px] text-[#5A6560] mt-0.5">{hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-[#5A6560]">تقدر تغيّر كل هذا بعدين من الإعدادات.</p>
+                </fieldset>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="su-curr" className="block font-semibold text-[#131E19] mb-1.5">
                       الدولة والعملة

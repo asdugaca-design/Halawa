@@ -16,7 +16,9 @@ export default defineConfig({
       display: 'standalone',
       dir: 'rtl',
       lang: 'ar',
-      start_url: '/pos',
+      // Keeps the identity of copies already installed, which was their old start address
+      id: '/pos',
+      start_url: '/home',
       icons: [
         {
           src: '/pwa-192.png',
