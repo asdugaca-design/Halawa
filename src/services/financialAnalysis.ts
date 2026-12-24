@@ -961,6 +961,7 @@ export function detectBomCostDrift(params: {
 
   const driftItems: BomCostDriftItem[] = [];
   for (const prod of params.products) {
+    if (prod.box_config) continue; // Box cost follows its contents automatically
     const recipes = params.productRecipes.filter((r) => r.product_id === prod.id);
     if (recipes.length === 0) continue;
     if (filterMatSet && !recipes.some((r) => filterMatSet.has(r.material_id))) continue;

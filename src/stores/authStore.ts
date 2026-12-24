@@ -259,6 +259,11 @@ interface AuthState {
   switchActiveBranch: (branchId: string) => Promise<void>;
   switchStaffByPin: (pin: string) => Promise<{ ok: boolean; staff?: StaffMember; error?: string }>;
   verifySupervisorPin: (pin: string) => Promise<{ ok: boolean; staff?: StaffMember; error?: string }>;
+  /** Identifies any active staff member without switching the signed-in cashier */
+  verifyStaffPin: (
+    pin: string,
+    requireSupervisor?: boolean
+  ) => Promise<{ ok: boolean; staff?: StaffMember; error?: string }>;
   setPosLocked: (locked: boolean) => void;
   logout: () => Promise<void>;
   recordAuditEvent: (eventType: AuditEventType, actorLabel: string, details: string, tenantId?: string | null) => Promise<void>;
@@ -1693,7 +1698,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return { ok: true, staff: matched };
   },
 
-  verifySupervisorPin: async (rawPin) => {
+  verifySupervisorPin: (rawPin) => get().verifyStaffPin(rawPin, true),
+
+  verifyStaffPin: async (rawPin, requireSupervisor = false) => {
+    const roleAllowed = (s: StaffMember) => !requireSupervisor || s.role === 'owner' || s.role === 'manager';
     const tenant = get().activeTenant;
     if (!tenant) return { ok: false, error: 'لا توجد منشأة نشطة' };
 
@@ -1722,7 +1730,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             const { data: rpcRes, error: rpcErr } = await sbClient.rpc('verify_staff_pin', {
               p_tenant_id: tenant.id,
               p_pin_hash: pinHash,
-              p_require_supervisor: true,
+              p_require_supervisor: requireSupervisor,
             });
             if (!rpcErr && rpcRes && typeof rpcRes === 'object') {
               cloudAuthoritativeChecked = true;
@@ -1734,10 +1742,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               };
               if (verified.locked) {
                 const secs = Math.max(1, Number(verified.retry_after_sec) || 60);
-                cloudLockError = `🛡️ تم إيقاف محاولات PIN المشرف مؤقتاً من الخادم لمدة ${secs} ثانية.`;
+                cloudLockError = `🛡️ تم إيقاف محاولات PIN مؤقتاً من الخادم لمدة ${secs} ثانية.`;
               } else if (verified.verified && verified.staff_id) {
                 matched = get().staffList.find(
-                  (s) => s.id === verified.staff_id && s.active && (s.role === 'owner' || s.role === 'manager')
+                  (s) => s.id === verified.staff_id && s.active && roleAllowed(s)
                 );
                 if (!matched) {
                   const { data: freshRows } = await sbClient
@@ -1753,7 +1761,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     await db.staff_members.bulkPut(merged);
                     set({ staffList: merged });
                     matched = merged.find(
-                      (s) => s.id === verified.staff_id && s.active && (s.role === 'owner' || s.role === 'manager')
+                      (s) => s.id === verified.staff_id && s.active && roleAllowed(s)
                     );
                   }
                 } else if (matched.pin_hash !== pinHash) {
@@ -1766,7 +1774,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 }
               } else {
                 const staleRows = get().staffList.filter(
-                  (s) => (s.role === 'owner' || s.role === 'manager') && s.pin_hash === pinHash
+                  (s) => roleAllowed(s) && s.pin_hash === pinHash
                 );
                 if (staleRows.length > 0) {
                   const cleared = staleRows.map((s) => ({ ...s, pin_hash: '' }));
@@ -1791,7 +1799,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     if (!matched && !cloudAuthoritativeChecked) {
       matched = get().staffList.find(
-        (s) => s.active && (s.role === 'owner' || s.role === 'manager') && s.pin_hash === pinHash
+        (s) => s.active && roleAllowed(s) && s.pin_hash === pinHash
       );
     }
 
@@ -1799,18 +1807,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const nextFails = pinLock.failedAttempts + 1;
       if (nextFails >= 5) {
         writeLockoutStorage(PIN_LOCKOUT_KEY, { failedAttempts: 0, lockoutUntil: Date.now() + 30_000 });
-        await get().recordAuditEvent('pin_override', tenant.name_ar, 'إيقاف مؤقت بعد 5 محاولات PIN مشرف فاشلة', tenant.id);
+        await get().recordAuditEvent('pin_override', tenant.name_ar, 'إيقاف مؤقت بعد 5 محاولات PIN فاشلة', tenant.id);
         return {
           ok: false,
           error: '🛡️ تم إيقاف محاولات رمز PIN مؤقتاً لمدة 30 ثانية بسبب تكرار الإدخال الخاطئ',
         };
       }
       writeLockoutStorage(PIN_LOCKOUT_KEY, { failedAttempts: nextFails, lockoutUntil: 0 });
-      await get().recordAuditEvent('pin_override', tenant.name_ar, 'محاولة تأكيد PIN مشرف فاشلة', tenant.id);
-      return { ok: false, error: '❌ رمز PIN المشرف غير صحيح أو غير مخوّل' };
+      await get().recordAuditEvent('pin_override', tenant.name_ar, requireSupervisor ? 'محاولة تأكيد PIN مشرف فاشلة' : 'محاولة PIN فاشلة عند تسجيل الحضور', tenant.id);
+      return { ok: false, error: requireSupervisor ? '❌ رمز PIN المشرف غير صحيح أو غير مخوّل' : '❌ رمز PIN غير صحيح' };
     }
     writeLockoutStorage(PIN_LOCKOUT_KEY, { failedAttempts: 0, lockoutUntil: 0 });
-    await get().recordAuditEvent('pin_override', `${matched.name} (${tenant.name_ar})`, 'تأكيد عملية حساسة برمز PIN المشرف', tenant.id);
+    if (requireSupervisor) {
+      await get().recordAuditEvent('pin_override', `${matched.name} (${tenant.name_ar})`, 'تأكيد عملية حساسة برمز PIN المشرف', tenant.id);
+    }
     return { ok: true, staff: matched };
   },
 

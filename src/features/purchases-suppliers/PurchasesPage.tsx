@@ -91,6 +91,7 @@ export function PurchasesPage() {
   const rawMaterials = useCatalogStore((s) => s.rawMaterials);
   const products = useCatalogStore((s) => s.products);
   const productRecipes = useCatalogStore((s) => s.productRecipes);
+  const refreshBoxes = useCatalogStore((s) => s.refreshBoxes);
   const updateProductPriceOrCost = useCatalogStore((s) => s.updateProductPriceOrCost);
   const catalogLoadedKey = useCatalogStore((s) => s.loadedKey);
   const loadCatalog = useCatalogStore((s) => s.loadCatalog);
@@ -645,6 +646,7 @@ export function PurchasesPage() {
       const affectedMaterialIds = pur.items
         .map((it) => it.linked_material_id)
         .filter((id): id is string => Boolean(id));
+      await refreshBoxes(activeTenant.id);
       if (affectedMaterialIds.length > 0 && productRecipes.length > 0) {
         const freshMats = await db.raw_materials
           .where('tenant_id')

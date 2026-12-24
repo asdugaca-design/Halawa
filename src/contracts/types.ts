@@ -157,6 +157,31 @@ export interface ZatcaConfig {
   proxy_url: string;
   /** Kept in this private JSON column so existing databases need no migration */
   card_fees?: CardFeeConfig;
+  /** Work hours and payroll rules, kept here for the same reason */
+  attendance?: AttendanceConfig;
+}
+
+export interface AttendancePersonConfig {
+  start?: string;
+  end?: string;
+  off_days?: number[];
+  /** Not tracked: never counted late or absent */
+  skip?: boolean;
+}
+
+export interface AttendanceConfig {
+  start: string;
+  end: string;
+  grace_minutes: number;
+  /** 0 = Sunday … 6 = Saturday */
+  off_days: number[];
+  overtime_multiplier: number;
+  deduct_late: boolean;
+  deduct_absence: boolean;
+  pay_overtime: boolean;
+  /** Absence is counted from this date; set when the owner first saves the hours */
+  counted_from: string;
+  people: Record<string, AttendancePersonConfig>;
 }
 
 export interface Tenant {
@@ -260,6 +285,13 @@ export interface ProductTags {
   veg: boolean;
 }
 
+/** Contents of an assorted box sold at one price */
+export interface BoxConfig {
+  components: Array<{ product_id: string; qty: number }>;
+  /** Materials used by the box itself: carton, ribbon, sticker */
+  packaging: Array<{ material_id: string; qty: number }>;
+}
+
 export interface Product {
   id: string;
   tenant_id: string;
@@ -280,6 +312,7 @@ export interface Product {
   modifiers: ProductModifier[];
   removals: ProductRemoval[];
   available: boolean;
+  box_config?: BoxConfig | null;
   updated_at: string;
 }
 
@@ -945,6 +978,24 @@ export interface StaffPayrollEntry {
   created_at: string;
 }
 
+export interface AttendanceRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  staff_id: string | null;
+  employee_name: string;
+  work_date: string;
+  /** leave = approved day off, not deducted */
+  kind: 'work' | 'leave';
+  check_in: string | null;
+  check_out: string | null;
+  note: string;
+  /** Who recorded or last corrected it: the employee by PIN, or a manager */
+  recorded_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type TrayCustodyStatus = 'open' | 'partial' | 'returned' | 'lost';
 
 export interface TrayCustody {
@@ -1070,6 +1121,7 @@ export type SyncEntityType =
   | 'staff_payroll_entry'
   | 'tray_custody'
   | 'daily_closing'
+  | 'staff_attendance'
   | 'feedback'
   | 'audit_log';
 

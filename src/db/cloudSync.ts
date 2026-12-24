@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Table } from 'dexie';
 import type { PlanDefinition } from '../contracts/constants';
 import type {
+  AttendanceRecord,
   AuditLog,
   Branch,
   Category,
@@ -266,6 +267,7 @@ export async function pullTenantCloudData(
     payrollRes,
     trayCustodiesRes,
     dailyClosingsRes,
+    attendanceRes,
     fbRes,
     auditRes,
     tableTabsRes,
@@ -507,6 +509,15 @@ export async function pullTenantCloudData(
         .order('id', { ascending: false })
         .range(from, to)
     ),
+    fetchPaginated<AttendanceRecord>((from, to) =>
+      client
+        .from('staff_attendance')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('work_date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     client
       .from('feedbacks')
       .select('*')
@@ -572,6 +583,7 @@ export async function pullTenantCloudData(
       db.staff_payroll_entries,
       db.tray_custodies,
       db.daily_closings,
+      db.staff_attendance,
       db.feedbacks,
       db.audit_logs,
       db.table_tabs,
@@ -968,6 +980,17 @@ export async function pullTenantCloudData(
           pendingIds: pendingEntityIds,
           pendingDeleteIds,
           allowFullDelete: dailyClosingsRes.complete,
+        });
+      }
+
+      if (!attendanceRes.error && attendanceRes.data) {
+        await reconcileTenantTable({
+          table: db.staff_attendance,
+          tenantId,
+          cloudRows: attendanceRes.data,
+          pendingIds: pendingEntityIds,
+          pendingDeleteIds,
+          allowFullDelete: attendanceRes.complete,
         });
       }
 

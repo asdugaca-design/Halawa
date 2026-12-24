@@ -36,6 +36,7 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   staff_payroll_entry: 'staff_payroll_entries',
   tray_custody: 'tray_custodies',
   daily_closing: 'daily_closings',
+  staff_attendance: 'staff_attendance',
   feedback: 'feedbacks',
   audit_log: 'audit_logs',
   table_tab: 'table_tabs',

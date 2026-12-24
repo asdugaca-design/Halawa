@@ -2068,6 +2068,7 @@ describe('Audit Regression Suite — Round 10 Schema Parity, Overflow Safety & S
       Feedback: 'feedbacks',
       AuditLog: 'audit_logs',
       TableTab: 'table_tabs',
+      AttendanceRecord: 'staff_attendance',
     };
 
     const diffs: string[] = [];

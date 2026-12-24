@@ -2732,7 +2732,8 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     const nowIso = new Date().toISOString();
     const record: StaffPayrollEntry = {
       id: existing?.id || id || generateUuidV4(),
-      client_event_id: existing?.client_event_id || generateUuidV4(),
+      // A caller-chosen id is reused here so two devices posting the same row merge instead of clashing
+      client_event_id: existing?.client_event_id || id || generateUuidV4(),
       tenant_id: tenantId,
       branch_id: branchId,
       staff_id: staff_id || null,

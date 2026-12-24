@@ -92,7 +92,7 @@ export function dailyClosingId(branchId: string, date: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function dayMembership(data: DailyCloseData, branchId: string) {
+export function dayMembership(data: DailyCloseData, branchId: string) {
   const shiftDay = new Map(
     data.shifts.filter((s) => s.branch_id === branchId).map((s) => [s.id, dayKey(s.opened_at)])
   );

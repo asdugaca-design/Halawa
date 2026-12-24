@@ -7,6 +7,7 @@ import {
   canManageStaffAccounts,
   hasStaffPermission,
   hasSubscriptionFeature,
+  isOwnerOrSuperAdmin,
 } from '../../services/entitlements';
 import { exportCsvFile, formatDateTime, toLocalDateIso } from '../../services/formatters';
 import {
@@ -23,6 +24,7 @@ import { selectActiveOpenShift, useOpsStore } from '../../stores/opsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { StaffPinModal } from '../auth/StaffPinModal';
 import { SupervisorPinModal } from '../auth/SupervisorPinModal';
+import { AttendancePanel } from './AttendancePanel';
 import { CashMovementModal } from './CashMovementModal';
 import { CloseShiftModal } from './CloseShiftModal';
 import { CreditNoteModal } from './CreditNoteModal';
@@ -33,7 +35,7 @@ import { StaffManagerPanel } from './StaffManagerPanel';
 import { StaffPayrollPanel } from './StaffPayrollPanel';
 import { ZReportModal } from './ZReportModal';
 
-type SubTab = 'daily' | 'shifts' | 'returns' | 'staff' | 'payroll';
+type SubTab = 'daily' | 'shifts' | 'returns' | 'staff' | 'attendance' | 'payroll';
 
 export function ShiftsPage() {
   const activeTenant = useAuthStore((s) => s.activeTenant);
@@ -73,7 +75,9 @@ export function ShiftsPage() {
     isSuperAdmin || canManageStaffEarly || hasStaffPermission(activeStaff, 'canManageExpenses');
   const requestedTab = searchParams.get('tab');
   const initialTab: SubTab =
-    requestedTab === 'payroll' && canManagePayroll
+    requestedTab === 'attendance'
+      ? 'attendance'
+      : requestedTab === 'payroll' && canManagePayroll
       ? 'payroll'
       : !hasShiftsReturnsFeature && canManageStaffEarly
         ? 'staff'
@@ -91,6 +95,10 @@ export function ShiftsPage() {
 
   useEffect(() => {
     const qTab = searchParams.get('tab');
+    if (qTab === 'attendance') {
+      setTab('attendance');
+      return;
+    }
     if (!hasShiftsReturnsFeature && canManageStaffEarly) {
       setTab('staff');
       if (qTab !== 'staff') {
@@ -408,6 +416,13 @@ export function ShiftsPage() {
             👥 حسابات الموظفين والصلاحيات
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => handleSelectTab('attendance')}
+          className={`segmented-item ${tab === 'attendance' ? 'is-active' : ''}`}
+        >
+          🕒 الحضور والانصراف
+        </button>
         {canManagePayroll && (
           <button
             type="button"
@@ -892,6 +907,18 @@ export function ShiftsPage() {
 
       {/* TAB 3: Staff Manager Panel */}
       {tab === 'staff' && canManageStaff && <StaffManagerPanel />}
+
+      {tab === 'attendance' && (
+        <AttendancePanel
+          tenant={activeTenant}
+          branch={activeBranch}
+          staff={activeStaff}
+          staffList={staffList}
+          payrollEntries={payrollEntries}
+          canManage={canManagePayroll}
+          canEditSettings={isOwnerOrSuperAdmin(isSuperAdmin, activeStaff)}
+        />
+      )}
 
       {/* TAB 4: Staff Payroll & Cash Advances */}
       {tab === 'payroll' && canManagePayroll && (

@@ -48,6 +48,7 @@ import {
   syncHostOpsToLan,
 } from '../../services/localLanBridge';
 import { isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
+import { AutoDailyRunner } from './AutoDailyRunner';
 import { CommandPaletteModal } from './CommandPaletteModal';
 
 const AiAssistantModal = lazy(() =>
@@ -1154,6 +1155,10 @@ export function AppLayout() {
       </header>
 
       <main ref={mainRef} className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {/* Outside the per-page boundary, so moving between screens does not restart it */}
+        {activeTenant && (
+          <AutoDailyRunner tenant={activeTenant} showOwnerCard={canMutateTenantSettings && !posLocked} />
+        )}
         <ErrorBoundary key={location.pathname} scopeName="main-route">
           <Suspense
             fallback={

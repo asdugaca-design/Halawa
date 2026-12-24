@@ -24,6 +24,7 @@ import type {
 import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { resolveCustomerProductPrice } from '../services/b2bDistribution';
 import { generateUuidV4 } from '../services/crypto';
+import { withBoxContentsNote } from '../services/productBoxes';
 import {
   addDaysIso,
   computeCustomerBalanceSummary,
@@ -245,7 +246,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       effectiveProduct,
       modifiers,
       removals,
-      itemNote,
+      withBoxContentsNote(product, useCatalogStore.getState().products, itemNote),
       safeAddQty,
       state.activeCurrencyDecimals
     );
@@ -1194,6 +1195,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       });
       const hashBase64 = await computeSha256Base64(xml);
 
+      const catalogProducts = useCatalogStore.getState().products;
       const orderRecord: Order = {
         id: orderId,
         client_event_id: clientEventId,
@@ -1209,7 +1211,11 @@ export const usePosStore = create<PosState>((set, get) => ({
         customer_name: state.customerName.trim() || resolvedCreditCustomer?.name || '',
         customer_phone: state.customerPhone.trim() || resolvedCreditCustomer?.phone || '',
         notes: state.notes.trim(),
-        items: state.cart.map((i) => ({ ...i })),
+        // Boxes that came from the menu, a booking, or a quote also need their contents on the ticket
+        items: state.cart.map((i) => {
+          const sold = catalogProducts.find((p) => p.id === i.product_id);
+          return { ...i, item_note: sold ? withBoxContentsNote(sold, catalogProducts, i.item_note || '') : i.item_note };
+        }),
         subtotal: totals.rawSubtotal,
         discount_amount: totals.totalDiscount,
         coupon_code: couponDiscount > 0 && validCoupon ? validCoupon.code : null,

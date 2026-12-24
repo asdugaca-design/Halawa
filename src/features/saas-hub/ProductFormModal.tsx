@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Modal } from '../../components/ui';
 import { ALLERGEN_LABELS } from '../../contracts/constants';
-import type { Product, ProductModifier, ProductRemoval } from '../../contracts/types';
+import type { BoxConfig, Product, ProductModifier, ProductRemoval } from '../../contracts/types';
 import { smartTranslateFoodPhraseEn } from '../../services/bilingual';
 import { generateUuidV4 } from '../../services/crypto';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../services/entitlements';
 import { uploadTenantAssetImage } from '../../services/imageCompressor';
 import { calculateRecipeBomCost, formatMoney, getCurrencyInfo, roundMoney } from '../../services/mathEngine';
+import { computeBoxCost, describeBoxContents, findBoxesUsing, isBox } from '../../services/productBoxes';
 import {
   computeSuggestedPriceFromMargin,
   convertRecipeQtyToMaterialUnit,
@@ -79,6 +80,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
   const [modifiers, setModifiers] = useState<DraftModifier[]>([]);
   const [removals, setRemovals] = useState<ProductRemoval[]>([]);
   const [recipeRows, setRecipeRows] = useState<DraftRecipeRow[]>([]);
+  const [boxMode, setBoxMode] = useState(false);
+  const [boxRows, setBoxRows] = useState<Array<{ _rowKey: string; product_id: string; qty_input: string }>>([]);
   const [targetMarginPct, setTargetMarginPct] = useState<number>(60);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -117,9 +120,21 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       setRemovals(
         Array.isArray(product.removals) ? product.removals.map((r) => ({ ...r })) : []
       );
+      setBoxMode(isBox(product));
+      setBoxRows(
+        (product.box_config?.components || []).map((c) => ({
+          _rowKey: generateUuidV4(),
+          product_id: c.product_id,
+          qty_input: String(c.qty),
+        }))
+      );
+      // A box shows only its own wrapping here; the rest of its recipe comes from its contents
+      const ownRecipe = isBox(product)
+        ? (product.box_config?.packaging || []).map((p) => ({ material_id: p.material_id, qty_per_unit: p.qty }))
+        : productRecipes.filter((r) => r.product_id === product.id);
       setRecipeRows(
-        productRecipes
-          .filter((r) => r.product_id === product.id && branchMaterialIds.has(r.material_id))
+        ownRecipe
+          .filter((r) => branchMaterialIds.has(r.material_id))
           .map((r) => {
             const mat = rawMaterials.find((m) => m.id === r.material_id);
             const best = pickBestDisplayRecipeUnit(r.qty_per_unit, mat?.unit || 'وحدة');
@@ -152,6 +167,8 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
       setModifiers([]);
       setRemovals([]);
       setRecipeRows([]);
+      setBoxMode(false);
+      setBoxRows([]);
     }
     // Reset cleanly when modal opens, product changes, or active tenant/branch switches
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,8 +180,32 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
     isSuperAdmin || hasSubscriptionFeature(activeTenant, planMatrix, 'inventoryBom');
   const dec = getCurrencyInfo(activeTenant.currency_code).decimals;
   const bomCost = calculateRecipeBomCost(recipeRows, rawMaterials, dec);
+  const boxCandidates = products.filter((p) => p.id !== product?.id && !isBox(p));
+  const boxConfig: BoxConfig | null = boxMode
+    ? {
+        components: boxRows
+          .map((r) => ({ product_id: r.product_id, qty: roundMoney(Number(r.qty_input) || 0, 3) }))
+          .filter((c) => c.qty > 0 && boxCandidates.some((p) => p.id === c.product_id)),
+        packaging: [
+          ...recipeRows
+            .filter((r) => r.qty_per_unit > 0)
+            .map((r) => ({ material_id: r.material_id, qty: roundMoney(r.qty_per_unit, 3) })),
+          // Wrapping set up from another branch stays as it is
+          ...(product?.box_config?.packaging || []).filter((p) => !rawMaterials.some((m) => m.id === p.material_id)),
+        ],
+      }
+    : null;
+  const boxCost = boxConfig ? computeBoxCost(boxConfig, products, rawMaterials, dec) : 0;
+  const boxContents = describeBoxContents(boxConfig, products);
+  const boxMissingRecipe = boxConfig
+    ? boxConfig.components
+        .filter((c) => !productRecipes.some((r) => r.product_id === c.product_id))
+        .map((c) => products.find((p) => p.id === c.product_id)?.name_ar)
+        .filter(Boolean)
+    : [];
+  const containingBoxes = product ? findBoxesUsing(product.id, products) : [];
   const parsedPrice = Number(price);
-  const parsedCost = Number(cost);
+  const parsedCost = boxConfig ? boxCost : Number(cost);
   const numericPrice = Number.isFinite(parsedPrice) ? roundMoney(Math.max(0, parsedPrice), dec) : 0;
   const numericCost = Number.isFinite(parsedCost) ? roundMoney(Math.max(0, parsedCost), dec) : 0;
   const netUnitPrice =
@@ -215,7 +256,11 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
     }
 
     const rawPrice = Number(price);
-    const rawCost = cost.trim() === '' ? 0 : Number(cost);
+    if (boxConfig && boxConfig.components.length === 0) {
+      showToast('⚠️ أضف صنفاً واحداً على الأقل داخل العلبة.', 'amber');
+      return;
+    }
+    const rawCost = boxConfig ? boxCost : cost.trim() === '' ? 0 : Number(cost);
     if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 1_000_000) {
       showToast('⚠️ أدخل سعر بيع صحيحاً.', 'amber');
       return;
@@ -299,7 +344,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
         category_id: resolvedCategoryId,
         name_ar: nameAr.trim(),
         name_en: nameEn.trim() || smartTranslateFoodPhraseEn(nameAr) || nameAr.trim(),
-        description: description.trim(),
+        description: description.trim() || (boxContents ? `تحتوي على: ${boxContents}` : ''),
         barcode: barcode.trim(),
         emoji: emoji.trim() || '🧁',
         image_url: imageUrl,
@@ -319,6 +364,7 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
             name_en: r.name_en.trim() || smartTranslateFoodPhraseEn(r.name_ar) || r.name_ar.trim(),
           })),
         available,
+        box_config: boxConfig,
         updated_at: new Date().toISOString(),
       };
       await saveProduct({ product: record, recipes: sanitizedRecipes });
@@ -434,7 +480,9 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
               min="0"
               step="any"
               dir="ltr"
-              value={cost}
+              readOnly={boxMode}
+              title={boxMode ? 'تُحسب تلقائياً من محتويات العلبة' : undefined}
+              value={boxMode ? String(boxCost) : cost}
               onChange={(e) => setCost(e.target.value)}
               className="w-full h-9 px-2.5 bg-stoneBg border border-gray-200 rounded-xl font-bold text-amber-700"
             />
@@ -770,18 +818,132 @@ export function ProductFormModal({ open, onClose, inline = false, product }: Pro
           ))}
         </div>
 
+        {/* Assorted box: one price, stock deducted from the items inside */}
+        <div className={`rounded-2xl p-3 border space-y-2 ${boxMode ? 'bg-amber-50 border-amber-300' : 'bg-stoneBg border-gray-200'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 font-extrabold text-gray-800 cursor-pointer">
+              <input
+                name="product_is_box"
+                type="checkbox"
+                checked={boxMode}
+                disabled={containingBoxes.length > 0}
+                onChange={(e) => {
+                  setBoxMode(e.target.checked);
+                  if (e.target.checked && boxRows.length === 0 && boxCandidates[0]) {
+                    setBoxRows([{ _rowKey: generateUuidV4(), product_id: boxCandidates[0].id, qty_input: '1' }]);
+                  }
+                }}
+                className="w-4 h-4 accent-forest"
+              />
+              🎁 علبة مشكّلة بسعر واحد
+            </label>
+            {boxMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  const used = new Set(boxRows.map((r) => r.product_id));
+                  const next = boxCandidates.find((p) => !used.has(p.id));
+                  if (!next) {
+                    showToast('كل الأصناف مضافة داخل العلبة بالفعل', 'amber');
+                    return;
+                  }
+                  setBoxRows((prev) => [...prev, { _rowKey: generateUuidV4(), product_id: next.id, qty_input: '1' }]);
+                }}
+                className="btn btn-soft btn-sm"
+              >
+                + صنف داخل العلبة
+              </button>
+            )}
+          </div>
+          {containingBoxes.length > 0 && (
+            <p className="text-[11px] font-semibold text-gray-600">
+              هذا الصنف موجود داخل: {containingBoxes.map((b) => b.name_ar).join('، ')}
+            </p>
+          )}
+          {boxMode && (
+            <>
+              <p className="text-[11px] font-semibold text-gray-600">
+                عند بيع العلبة تُخصم خامات كل صنف بداخلها تلقائياً. الكمية بنفس وحدة بيع الصنف (قطعة أو كيلو).
+              </p>
+              {boxRows.map((row, i) => (
+                <div key={row._rowKey} className="flex items-center gap-1.5">
+                  <select
+                    name="box_item"
+                    aria-label={`الصنف ${i + 1} داخل العلبة`}
+                    value={row.product_id}
+                    onChange={(e) =>
+                      setBoxRows((prev) =>
+                        prev.map((r) => (r._rowKey === row._rowKey ? { ...r, product_id: e.target.value } : r))
+                      )
+                    }
+                    className="flex-1 min-w-0 h-9 px-2 bg-white border border-gray-200 rounded-lg font-bold"
+                  >
+                    {!boxCandidates.some((p) => p.id === row.product_id) && (
+                      <option value={row.product_id}>صنف محذوف</option>
+                    )}
+                    {boxCandidates.map((p) => (
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        disabled={p.id !== row.product_id && boxRows.some((r) => r.product_id === p.id)}
+                      >
+                        {p.name_ar}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    name="box_item_qty"
+                    type="number"
+                    min="0.001"
+                    max="10000"
+                    step="any"
+                    dir="ltr"
+                    aria-label={`كمية الصنف ${i + 1} داخل العلبة`}
+                    value={row.qty_input}
+                    onChange={(e) =>
+                      setBoxRows((prev) =>
+                        prev.map((r) => (r._rowKey === row._rowKey ? { ...r, qty_input: e.target.value } : r))
+                      )
+                    }
+                    className="w-20 h-9 px-2 bg-white border border-gray-200 rounded-lg font-bold text-center"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`حذف الصنف ${i + 1} من العلبة`}
+                    onClick={() => setBoxRows((prev) => prev.filter((r) => r._rowKey !== row._rowKey))}
+                    className="btn btn-danger btn-icon-sm shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <p className="font-extrabold text-gray-800">
+                تكلفة العلبة:{' '}
+                <strong className="text-forest">
+                  {formatMoney(boxCost, activeTenant.currency_code, activeTenant.currency_symbol)}
+                </strong>
+              </p>
+              {boxMissingRecipe.length > 0 && (
+                <p className="text-[11px] font-bold text-amber-900">
+                  ⚠️ بدون وصفة، فلن يُخصم لها مخزون: {boxMissingRecipe.join('، ')}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
         {/* BOM Recipe Linking (requires inventoryBom subscription feature) */}
         {hasBomFeature && rawMaterials.length > 0 && (
           <div className="bg-stoneBg rounded-2xl p-3 border border-gray-200 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-extrabold text-gray-800">
-                📦 مكونات الوصفة (BOM) — التكلفة المحسوبة:{' '}
+                {boxMode ? '📦 خامات العلبة نفسها (الكرتون، الشريط)' : '📦 مكونات الوصفة (BOM)'} — التكلفة المحسوبة:{' '}
                 <strong className="text-forest">
                   {formatMoney(bomCost, activeTenant.currency_code, activeTenant.currency_symbol)}
                 </strong>
               </span>
               <div className="flex items-center gap-1">
-                {recipeRows.length > 0 && (
+                {recipeRows.length > 0 && !boxMode && (
                   <button
                     type="button"
                     onClick={() => setCost(String(bomCost))}

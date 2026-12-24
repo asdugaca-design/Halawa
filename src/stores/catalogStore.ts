@@ -15,7 +15,14 @@ import { smartTranslateFoodPhraseEn } from '../services/bilingual';
 import { generateUuidV4 } from '../services/crypto';
 import { deleteTenantAssetImage } from '../services/imageCompressor';
 import { normalizePhoneKey } from '../services/formatters';
-import { roundMoney } from '../services/mathEngine';
+import { getCurrencyInfo, roundMoney } from '../services/mathEngine';
+import {
+  boxRecipeId,
+  buildBoxRecipeLines,
+  computeBoxCost,
+  findBoxesUsing,
+  isBox,
+} from '../services/productBoxes';
 import { useSyncStore } from './syncStore';
 
 interface CatalogState {
@@ -51,6 +58,8 @@ interface CatalogState {
     recipes: Array<{ material_id: string; qty_per_unit: number }>;
   }) => Promise<void>;
   deleteProduct: (productId: string, tenantId: string) => Promise<void>;
+  /** Rebuilds the recipe and cost of boxes; pass a product to limit it to boxes containing that product */
+  refreshBoxes: (tenantId: string, containing?: string) => Promise<void>;
   toggleProductAvailability: (productId: string) => Promise<Product | null>;
   duplicateProduct: (
     productId: string,
@@ -262,6 +271,14 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       .filter((p) => p.category_id === categoryId)
       .toArray();
     const affectedProductIds = new Set(affectedProducts.map((p) => p.id));
+    const brokenBoxes = get().products.filter(
+      (b) => !affectedProductIds.has(b.id) && b.box_config?.components?.some((c) => affectedProductIds.has(c.product_id))
+    );
+    if (brokenBoxes.length > 0) {
+      throw new Error(
+        `⚠️ أصناف من هذا القسم موجودة داخل: ${brokenBoxes.map((b) => b.name_ar).join('، ')}. عدّل العلبة أولاً ثم احذف القسم.`
+      );
+    }
 
     await deleteWithOutbox({
       table: db.categories,
@@ -328,10 +345,26 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     }
   },
 
-  saveProduct: async ({ product, recipes }) => {
+  saveProduct: async ({ product: submitted, recipes }) => {
+    let product = submitted;
     const prevProduct = await db.products.get(product.id);
     const branchMaterialIds = new Set(get().rawMaterials.map((m) => m.id));
     const allProductRecipes = await db.product_recipes.where('product_id').equals(product.id).toArray();
+    const boxConfig = isBox(product) ? product.box_config : null;
+    if (boxConfig) {
+      if (findBoxesUsing(product.id, get().products).length > 0) {
+        throw new Error('⚠️ هذا الصنف موجود داخل علبة أخرى، فلا يمكن تحويله إلى علبة.');
+      }
+      const [tenantRecipes, tenantMaterials, tenantProducts, tenant] = await Promise.all([
+        db.product_recipes.where('tenant_id').equals(product.tenant_id).toArray(),
+        db.raw_materials.where('tenant_id').equals(product.tenant_id).toArray(),
+        db.products.where('tenant_id').equals(product.tenant_id).toArray(),
+        db.tenants.get(product.tenant_id),
+      ]);
+      const decimals = getCurrencyInfo(tenant?.currency_code ?? 'SAR').decimals;
+      product = { ...product, cost: computeBoxCost(boxConfig, tenantProducts, tenantMaterials, decimals) };
+      recipes = buildBoxRecipeLines(boxConfig, tenantRecipes, new Set(tenantMaterials.map((m) => m.id)));
+    }
 
     // Deduplicate & merge duplicate material_id entries; validate finiteness & enforce rounded > 0
     // so Postgres CHECK (qty_per_unit > 0) and UNIQUE(product_id, material_id) never reject sync
@@ -350,17 +383,23 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
     // Scope recipe replacement strictly to active branch's materials (or explicitly submitted material_ids)
     // so editing a product in a branch with 0 raw materials NEVER wipes another branch's BOM!
+    // A box recipe is generated for every branch at once, so it is replaced as a whole.
     const existingRecipes = allProductRecipes.filter(
-      (r) => branchMaterialIds.has(r.material_id) || dedupMap.has(r.material_id)
+      (r) =>
+        boxConfig ||
+        prevProduct?.box_config ||
+        branchMaterialIds.has(r.material_id) ||
+        dedupMap.has(r.material_id)
     );
 
     const newRecipes: ProductRecipe[] = Array.from(dedupMap.entries()).map(([material_id, qty]) => ({
-      id: generateUuidV4(),
+      id: boxConfig ? boxRecipeId(product.id, material_id) : generateUuidV4(),
       tenant_id: product.tenant_id,
       product_id: product.id,
       material_id,
       qty_per_unit: qty,
     }));
+    const keptIds = new Set(newRecipes.map((r) => r.id));
 
     const replacedIds = new Set(existingRecipes.map((r) => r.id));
     const skipOutbox = shouldSkipOutboxForTenant(product.tenant_id);
@@ -384,6 +423,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       }
 
       for (const oldR of existingRecipes) {
+        if (keptIds.has(oldR.id)) continue; // Upserted below under the same id
         await db.product_recipes.delete(oldR.id);
         if (!skipOutbox) {
           await db.sync_outbox.put({
@@ -437,12 +477,50 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     if (prevProduct?.image_url && prevProduct.image_url !== product.image_url) {
       void deleteTenantAssetImage(prevProduct.image_url, product.tenant_id);
     }
+    if (!boxConfig) await get().refreshBoxes(product.tenant_id, product.id);
     if (!skipOutbox) {
       useSyncStore.getState().scheduleAutoSync();
     }
   },
 
+  refreshBoxes: async (tenantId, containing) => {
+    const products = await db.products.where('tenant_id').equals(tenantId).toArray();
+    const boxes = (containing ? findBoxesUsing(containing, products) : products).filter(isBox);
+    if (boxes.length === 0) return;
+    const [recipes, materials, tenant] = await Promise.all([
+      db.product_recipes.where('tenant_id').equals(tenantId).toArray(),
+      db.raw_materials.where('tenant_id').equals(tenantId).toArray(),
+      db.tenants.get(tenantId),
+    ]);
+    const known = new Set(materials.map((m) => m.id));
+    const decimals = getCurrencyInfo(tenant?.currency_code ?? 'SAR').decimals;
+    const signature = (lines: Array<{ material_id: string; qty_per_unit: number }>) =>
+      lines
+        .map((l) => `${l.material_id}:${Number(l.qty_per_unit)}`)
+        .sort()
+        .join('|');
+
+    for (const box of boxes) {
+      const config = box.box_config!;
+      const cost = computeBoxCost(config, products, materials, decimals);
+      const wanted = signature(buildBoxRecipeLines(config, recipes, known));
+      const current = signature(recipes.filter((r) => r.product_id === box.id));
+      if (wanted === current && cost === Number(box.cost)) continue;
+      const updated: Product = { ...box, cost, updated_at: new Date().toISOString() };
+      if (wanted !== current) {
+        await get().saveProduct({ product: updated, recipes: [] });
+        continue;
+      }
+      await writeWithOutbox({ table: db.products, record: updated, tenantId, entityType: 'product' });
+      set((state) => ({ products: state.products.map((p) => (p.id === box.id ? updated : p)) }));
+    }
+  },
+
   deleteProduct: async (productId, tenantId) => {
+    const usedIn = findBoxesUsing(productId, get().products);
+    if (usedIn.length > 0) {
+      throw new Error(`⚠️ الصنف موجود داخل: ${usedIn.map((b) => b.name_ar).join('، ')}. عدّل العلبة أولاً ثم احذفه.`);
+    }
     const existingProd =
       (await db.products.get(productId)) || get().products.find((p) => p.id === productId);
     const existingRecipes = await db.product_recipes.where('product_id').equals(productId).toArray();
@@ -555,6 +633,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       products: state.products.map((p) => (p.id === productId ? updated : p)),
     }));
     void useSyncStore.getState().refreshStats();
+    if (field === 'cost' && !isBox(existing)) await get().refreshBoxes(existing.tenant_id, productId);
     return updated;
   },
 

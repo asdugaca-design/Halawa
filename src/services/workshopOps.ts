@@ -11,6 +11,7 @@ import type {
   WasteLog,
 } from '../contracts/types';
 import { toLocalDateIso } from './formatters';
+import { explodeSoldLine } from './productBoxes';
 import { formatMoney, getCurrencyInfo, roundMoney } from './mathEngine';
 
 export interface ProductionYieldMetrics {
@@ -208,7 +209,7 @@ export function computeDailyProductionReconciliation(params: {
   // 2. Daily POS/QR sales
   const dayOrders = orders.filter((o) => toLocalDateIso(o.created_at) === dateIso);
   for (const o of dayOrders) {
-    for (const item of o.items || []) {
+    for (const item of (o.items || []).flatMap((i) => explodeSoldLine(i, productById))) {
       const qty = Number(item.qty) || 0;
       if (qty <= 0) continue;
       const bucket = ensureBucket(item.product_id, item.name_ar, 'وحدة', item.emoji || '🍰');
@@ -219,7 +220,7 @@ export function computeDailyProductionReconciliation(params: {
   // 3. Subtract returned items from daily credit notes
   const dayCredits = creditNotes.filter((cn) => toLocalDateIso(cn.created_at) === dateIso);
   for (const cn of dayCredits) {
-    for (const item of cn.items || []) {
+    for (const item of (cn.items || []).flatMap((i) => explodeSoldLine(i, productById))) {
       const qty = Number(item.qty) || 0;
       if (qty <= 0) continue;
       const bucket = ensureBucket(item.product_id, item.name_ar, 'وحدة', item.emoji || '🍰');

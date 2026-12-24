@@ -12,6 +12,7 @@ import {
   getDefaultQRDesign,
 } from '../contracts/types';
 import type {
+  AttendanceRecord,
   AuditLog,
   Branch,
   Category,
@@ -93,6 +94,7 @@ export class NuzumPOSDatabase extends Dexie {
   staff_payroll_entries!: Table<StaffPayrollEntry, string>;
   tray_custodies!: Table<TrayCustody, string>;
   daily_closings!: Table<DailyClosing, string>;
+  staff_attendance!: Table<AttendanceRecord, string>;
   feedbacks!: Table<Feedback, string>;
   audit_logs!: Table<AuditLog, string>;
   held_orders!: Table<HeldOrder, string>;
@@ -401,6 +403,11 @@ export class NuzumPOSDatabase extends Dexie {
     // Version 10: add end-of-day closings (one row per branch and business day). Other stores carry over.
     this.version(10).stores({
       daily_closings: 'id, tenant_id, branch_id, business_date, [tenant_id+branch_id]',
+    });
+
+    // Version 11: staff attendance (one row per clock-in or approved day off)
+    this.version(11).stores({
+      staff_attendance: 'id, tenant_id, branch_id, work_date, [tenant_id+work_date]',
     });
   }
 }

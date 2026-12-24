@@ -14,6 +14,7 @@ import type {
 } from '../contracts/types';
 import { toLocalDateIso } from './formatters';
 import { formatMoney, roundMoney } from './mathEngine';
+import { explodeSoldLine } from './productBoxes';
 import { addDaysToIsoDate } from './workshopOps';
 
 export const SMART_PO_DRAFT_STORAGE_KEY = 'halawa_smart_po_draft_v1';
@@ -150,7 +151,7 @@ export function computeDailyProductionForecast(params: {
     const isSameWeekday = getArabicWeekdayName(ordDate).dayIndex === targetDayIdx;
     if (isSameWeekday) sameWeekdayActiveDates.add(ordDate);
 
-    for (const item of ord.items || []) {
+    for (const item of (ord.items || []).flatMap((i) => explodeSoldLine(i, productById))) {
       const qty = Number(item.qty) || 0;
       if (qty <= 0) continue;
       const bucket = ensure(item.product_id, item.name_ar, item.emoji || '🍰', 'وحدة');
@@ -176,7 +177,7 @@ export function computeDailyProductionForecast(params: {
   for (const po of preOrders) {
     if (po.status === 'delivered' || po.status === 'cancelled') continue;
     if (po.delivery_date !== targetDateIso) continue;
-    for (const item of po.items || []) {
+    for (const item of (po.items || []).flatMap((i) => explodeSoldLine(i, productById))) {
       const qty = Number(item.qty) || 0;
       if (qty <= 0) continue;
       const bucket = ensure(item.product_id, item.name_ar, '🎂', item.unit || 'كجم');

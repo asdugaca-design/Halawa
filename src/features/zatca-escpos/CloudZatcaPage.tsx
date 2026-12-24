@@ -64,6 +64,7 @@ import { useFinanceStore } from '../../stores/financeStore';
 import { useOpsStore } from '../../stores/opsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { useUiStore } from '../../stores/uiStore';
+import { AutoDailyModal } from './AutoDailyModal';
 
 type PageTab = 'sync' | 'zatca' | 'escpos' | 'whatsapp';
 
@@ -120,6 +121,7 @@ export function CloudZatcaPage() {
   const [retryingFailed, setRetryingFailed] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
+  const [autoDailyOpen, setAutoDailyOpen] = useState(false);
 
   useEffect(() => {
     if ((tab === 'sync' || tab === 'zatca') && !hasCloudZatca && hasEscPos) {
@@ -1429,6 +1431,10 @@ export function CloudZatcaPage() {
               onChange={(e) => void handleImportOwnerBackupFile(e)}
               className="hidden"
             />
+            <button type="button" onClick={() => setAutoDailyOpen(true)} className="btn btn-secondary btn-sm">
+              ⏰ تشغيل تلقائي
+            </button>
+            <AutoDailyModal open={autoDailyOpen} onClose={() => setAutoDailyOpen(false)} tenant={activeTenant} />
             <button
               type="button"
               disabled={backupBusy}

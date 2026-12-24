@@ -1,6 +1,7 @@
 import { ZATCA_GENESIS_PIH } from '../contracts/constants';
 import { dailyClosingId } from './dailyClose';
 import type {
+  AttendanceRecord,
   Category,
   Coupon,
   CreditNote,
@@ -64,6 +65,7 @@ export interface TenantBackupBundle {
   staff_payroll_entries?: StaffPayrollEntry[];
   tray_custodies?: TrayCustody[];
   daily_closings?: DailyClosing[];
+  staff_attendance?: AttendanceRecord[];
   feedbacks: Feedback[];
 }
 
@@ -96,7 +98,15 @@ export function dismissBackupReminderToday(tenantId: string): void {
   }
 }
 
-export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
+export function markBackupSaved(tenantId: string): void {
+  try {
+    localStorage.setItem(`${BACKUP_TS_PREFIX}${tenantId}`, String(Date.now()));
+  } catch {
+    // Ignore
+  }
+}
+
+export async function buildTenantBackupBundle(tenant: Tenant): Promise<TenantBackupBundle> {
   const tid = tenant.id;
   const {
     freshTenant,
@@ -125,6 +135,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     staff_payroll_entries,
     tray_custodies,
     daily_closings,
+    staff_attendance,
     feedbacks,
   } = await db.transaction(
     'r',
@@ -155,6 +166,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
       db.staff_payroll_entries,
       db.tray_custodies,
       db.daily_closings,
+      db.staff_attendance,
       db.feedbacks,
     ],
     async () => {
@@ -185,6 +197,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         payrollEntries,
         trays,
         closings,
+        attendance,
         fbs,
       ] = await Promise.all([
         db.tenants.get(tid),
@@ -213,6 +226,7 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         db.staff_payroll_entries.where('tenant_id').equals(tid).toArray(),
         db.tray_custodies.where('tenant_id').equals(tid).toArray(),
         db.daily_closings.where('tenant_id').equals(tid).toArray(),
+        db.staff_attendance.where('tenant_id').equals(tid).toArray(),
         db.feedbacks.where('tenant_id').equals(tid).toArray(),
       ]);
       return {
@@ -242,12 +256,13 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
         staff_payroll_entries: payrollEntries,
         tray_custodies: trays,
         daily_closings: closings,
+        staff_attendance: attendance,
         feedbacks: fbs,
       };
     }
   );
 
-  const bundle: TenantBackupBundle = {
+  return {
     type: 'nuzum_single_tenant_backup_v2',
     exportedAt: new Date().toISOString(),
     tenant: freshTenant,
@@ -276,26 +291,25 @@ export async function exportTenantBackupJson(tenant: Tenant): Promise<void> {
     staff_payroll_entries,
     tray_custodies,
     daily_closings,
+    staff_attendance,
     feedbacks,
   };
+}
 
+export async function exportTenantBackupJson(tenant: Tenant, fileName?: string): Promise<void> {
+  const bundle = await buildTenantBackupBundle(tenant);
   const blob = new Blob([JSON.stringify(bundle, null, 2)], {
     type: 'application/json;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${tenant.slug}-pos-backup-${toLocalDateIso()}.json`;
+  a.download = fileName || `${tenant.slug}-pos-backup-${toLocalDateIso()}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-
-  try {
-    localStorage.setItem(`${BACKUP_TS_PREFIX}${tid}`, String(Date.now()));
-  } catch {
-    // Ignore
-  }
+  markBackupSaved(tenant.id);
 }
 
 export function parseTenantBackupJson(rawText: string): {
@@ -532,6 +546,14 @@ export async function restoreTenantBackupBundle(
     id: mapId(p.id),
     tenant_id: tid,
     category_id: mapId(p.category_id),
+    ...(p.box_config
+      ? {
+          box_config: {
+            components: (p.box_config.components || []).map((c) => ({ ...c, product_id: mapId(c.product_id) })),
+            packaging: (p.box_config.packaging || []).map((k) => ({ ...k, material_id: mapId(k.material_id) })),
+          },
+        }
+      : {}),
   }));
   const rawMaterials: RawMaterial[] = (bundle.raw_materials || []).map((m) => ({
     ...m,
@@ -758,6 +780,13 @@ export async function restoreTenantBackupBundle(
     const branchId = mapBranch(dc.branch_id);
     return { ...dc, id: dailyClosingId(branchId, dc.business_date), tenant_id: tid, branch_id: branchId };
   });
+  const attendance: AttendanceRecord[] = (bundle.staff_attendance || []).map((ar) => ({
+    ...ar,
+    id: mapId(ar.id),
+    tenant_id: tid,
+    branch_id: mapBranch(ar.branch_id),
+    staff_id: ar.staff_id ? mapId(ar.staff_id) : null,
+  }));
   const feedbacks: Feedback[] = (bundle.feedbacks || []).map((fb) => ({
     ...fb,
     id: mapId(fb.id),
@@ -812,6 +841,7 @@ export async function restoreTenantBackupBundle(
       db.staff_payroll_entries,
       db.tray_custodies,
       db.daily_closings,
+      db.staff_attendance,
       db.feedbacks,
       db.sync_outbox,
     ],
@@ -846,6 +876,7 @@ export async function restoreTenantBackupBundle(
       await db.staff_payroll_entries.where('tenant_id').equals(tid).delete();
       await db.tray_custodies.where('tenant_id').equals(tid).delete();
       await db.daily_closings.where('tenant_id').equals(tid).delete();
+      await db.staff_attendance.where('tenant_id').equals(tid).delete();
       await db.feedbacks.where('tenant_id').equals(tid).delete();
       await db.sync_outbox.where('tenant_id').equals(tid).delete();
 
@@ -874,6 +905,7 @@ export async function restoreTenantBackupBundle(
       if (staffPayrollEntries.length) await db.staff_payroll_entries.bulkPut(staffPayrollEntries);
       if (trayCustodies.length) await db.tray_custodies.bulkPut(trayCustodies);
       if (dailyClosings.length) await db.daily_closings.bulkPut(dailyClosings);
+      if (attendance.length) await db.staff_attendance.bulkPut(attendance);
       if (feedbacks.length) await db.feedbacks.bulkPut(feedbacks);
 
       const freshTenant = await db.tenants.get(tid);

@@ -172,11 +172,14 @@ CREATE TABLE IF NOT EXISTS public.products (
   modifiers jsonb NOT NULL DEFAULT '[]'::jsonb,
   removals jsonb NOT NULL DEFAULT '[]'::jsonb,
   available boolean NOT NULL DEFAULT true,
+  box_config jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 -- Idempotent column upgrade for pre-existing databases (wholesale pricing)
 ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS wholesale_price numeric(12, 3) CHECK (wholesale_price IS NULL OR wholesale_price >= 0);
+-- Assorted boxes: {components:[{product_id,qty}], packaging:[{material_id,qty}]}
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS box_config jsonb;
 CREATE INDEX IF NOT EXISTS products_tenant_id_idx ON public.products (tenant_id);
 CREATE INDEX IF NOT EXISTS products_category_id_idx ON public.products (category_id);
 CREATE INDEX IF NOT EXISTS products_tenant_barcode_idx ON public.products (tenant_id, barcode) WHERE barcode <> '';
@@ -1036,6 +1039,30 @@ CREATE TABLE IF NOT EXISTS public.daily_closings (
 CREATE INDEX IF NOT EXISTS daily_closings_tenant_date_idx
   ON public.daily_closings (tenant_id, business_date DESC);
 
+CREATE TABLE IF NOT EXISTS public.staff_attendance (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  staff_id uuid REFERENCES public.staff_members(id) ON DELETE SET NULL,
+  employee_name text NOT NULL,
+  work_date date NOT NULL,
+  kind text NOT NULL DEFAULT 'work' CHECK (kind IN ('work', 'leave')),
+  check_in timestamptz,
+  check_out timestamptz,
+  note text NOT NULL DEFAULT '',
+  recorded_by text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (kind = 'leave' OR check_in IS NOT NULL),
+  CHECK (check_out IS NULL OR check_out >= check_in)
+);
+CREATE INDEX IF NOT EXISTS staff_attendance_tenant_date_idx
+  ON public.staff_attendance (tenant_id, work_date DESC);
+CREATE INDEX IF NOT EXISTS staff_attendance_branch_id_idx ON public.staff_attendance (branch_id);
+CREATE INDEX IF NOT EXISTS staff_attendance_staff_id_idx
+  ON public.staff_attendance (staff_id) WHERE staff_id IS NOT NULL;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.staff_attendance TO authenticated;
+
 CREATE TABLE IF NOT EXISTS public.feedbacks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
@@ -1379,6 +1406,7 @@ ALTER TABLE public.stock_transfers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.staff_payroll_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tray_custodies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_closings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.staff_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.feedbacks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
@@ -1855,7 +1883,7 @@ DECLARE
     'products', 'raw_materials', 'product_recipes', 'stock_movements',
     'shifts', 'orders', 'credit_notes', 'kds_tickets', 'table_tabs', 'purchases', 'expenses',
     'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
-    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'feedbacks'
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'staff_attendance', 'feedbacks'
   ];
 BEGIN
   FOREACH fk_tbl IN ARRAY fk_tables LOOP
@@ -1948,7 +1976,7 @@ DECLARE
     'stock_movements', 'shifts', 'orders', 'credit_notes', 'qr_pending_orders',
     'kds_tickets', 'waiter_calls', 'table_tabs', 'coupons', 'customers', 'customer_payments', 'suppliers',
     'purchases', 'expenses', 'waste_logs', 'production_batches', 'pre_orders', 'quotations', 'delivery_routes',
-    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'feedbacks'
+    'stocktakes', 'stock_transfers', 'staff_payroll_entries', 'tray_custodies', 'daily_closings', 'staff_attendance', 'feedbacks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP
@@ -1979,6 +2007,8 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
       WHEN tbl = 'staff_payroll_entries' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageExpenses'')) OR (SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
+      WHEN tbl = 'staff_attendance' THEN
+        '(SELECT private.has_user_permission(tenant_id, ''canSell'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageExpenses''))'
       WHEN tbl IN ('shifts', 'daily_closings') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl = 'orders' THEN
@@ -2012,7 +2042,7 @@ BEGIN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageShift''))'
       WHEN tbl IN ('stocktakes', 'stock_transfers') THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageCatalog'')) OR (SELECT private.has_user_permission(tenant_id, ''canManagePurchases''))'
-      WHEN tbl = 'staff_payroll_entries' THEN
+      WHEN tbl IN ('staff_payroll_entries', 'staff_attendance') THEN
         '(SELECT private.get_user_role_for_tenant(tenant_id)) IN (''owner'', ''manager'')'
       WHEN tbl = 'table_tabs' THEN
         '(SELECT private.has_user_permission(tenant_id, ''canManageShift'')) OR (SELECT private.has_user_permission(tenant_id, ''canManageCatalog''))'
