@@ -245,19 +245,26 @@ export function computeDailyClose(data: DailyCloseData, branchId: string, date: 
   const duplicates = [...new Set(orders.map((o) => o.invoice_number))].filter((n) => (seen.get(n) || 0) > 1);
   if (duplicates.length > 0) add('duplicate', 'fix', 'أرقام فواتير مكررة', { refs: duplicates });
   const allDay = data.orders.filter((o) => dayKey(o.created_at) === date || orders.includes(o));
-  const numbers = allDay
-    .map((o) => /^INV-(\d+)$/.exec(o.invoice_number)?.[1])
-    .filter((n): n is string => Boolean(n))
-    .map(Number)
-    .sort((a, b) => a - b);
+  // Each device counts in its own series (INV-1001, INV-2-1001), so gaps are looked for per series
+  const series = new Map<string, number[]>();
+  for (const o of allDay) {
+    const m = /^(INV-(?:[A-Z0-9]+-)?)(\d+)$/.exec(o.invoice_number);
+    if (!m) continue;
+    const numbers = series.get(m[1]);
+    if (numbers) numbers.push(Number(m[2]));
+    else series.set(m[1], [Number(m[2])]);
+  }
   const missing: string[] = [];
-  for (let i = 1; i < numbers.length && missing.length < 20; i++) {
-    for (let n = numbers[i - 1] + 1; n < numbers[i] && missing.length < 20; n++) {
-      if (!seen.has(`INV-${n}`)) missing.push(`INV-${n}`);
+  for (const [start, numbers] of series) {
+    numbers.sort((a, b) => a - b);
+    for (let i = 1; i < numbers.length && missing.length < 20; i++) {
+      for (let n = numbers[i - 1] + 1; n < numbers[i] && missing.length < 20; n++) {
+        if (!seen.has(`${start}${n}`)) missing.push(`${start}${n}`);
+      }
     }
   }
   if (missing.length > 0) add('missing', 'fix', 'أرقام فواتير ناقصة من التسلسل', { refs: missing });
-  else if (numbers.length > 1 && duplicates.length === 0) add('sequence', 'ok', 'تسلسل أرقام الفواتير كامل');
+  else if (allDay.length > 1 && series.size > 0 && duplicates.length === 0) add('sequence', 'ok', 'تسلسل أرقام الفواتير كامل');
 
   const creditOrders = orders.filter((o) => getOrderCreditPortion(o, dec) > 0);
   const creditNoCustomer = creditOrders.filter((o) => !o.customer_id && !o.customer_phone);

@@ -35,6 +35,7 @@ import {
 } from '../../services/whatsappAutomation';
 import { getTauriBridge, isTauriDesktop } from '../../services/tauriBridge';
 import { hasSubscriptionFeature } from '../../services/entitlements';
+import { advanceDeviceChain, getDeviceChain, getSeriesCode } from '../../services/invoiceSeries';
 import { formatDateTime } from '../../services/formatters';
 import {
   getZatcaReadiness,
@@ -604,12 +605,14 @@ export function CloudZatcaPage() {
       ];
 
       const sortedOldest = fullLedger.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      let curIcv = baseTenant.zatca_config?.icv ?? 0;
-      let curPih = baseTenant.zatca_config?.last_pih || ZATCA_GENESIS_PIH;
+      const deviceChain = getDeviceChain(baseTenant);
+      const isMainDevice = deviceChain.code === '';
+      let curIcv = deviceChain.icv;
+      let curPih = deviceChain.pih;
 
       // Align curIcv/curPih ONLY with fully-chained documents matching the skip condition below
       const initialIcvSnapshot = baseTenant.zatca_config?.icv ?? 0;
-      const stampedDocs = sortedOldest.filter((d) => (d.icv ?? 0) > 0 && d.hash && d.pih);
+      const stampedDocs = sortedOldest.filter((d) => (d.icv ?? 0) > 0 && d.hash && d.pih && (getSeriesCode(d.docNumber) ?? '') === deviceChain.code);
       if (stampedDocs.length > 0) {
         const lastStamped = stampedDocs.reduce((max, d) =>
           (d.icv ?? 0) > (max.icv ?? 0) ? d : max
@@ -622,10 +625,16 @@ export function CloudZatcaPage() {
 
       const ordersToUpdate: Order[] = [];
       const notesToUpdate: CreditNote[] = [];
+      let otherDevices = 0;
 
       for (const entry of sortedOldest) {
         // Never renumber or re-hash an already-chained document (preserves ICV/PIH integrity)
         if ((entry.icv ?? 0) > 0 && entry.hash && entry.pih) continue;
+        // Another device's documents belong to that device's chain
+        if ((getSeriesCode(entry.docNumber) ?? '') !== deviceChain.code) {
+          otherDevices += 1;
+          continue;
+        }
 
         curIcv += 1;
         const nextUuid = entry.uuid || generateUuidV4();
@@ -698,6 +707,10 @@ export function CloudZatcaPage() {
       }
 
       const stampedCount = ordersToUpdate.length + notesToUpdate.length;
+      if (stampedCount === 0 && otherDevices > 0) {
+        showToast(`ℹ️ يوجد ${otherDevices} مستند صدر من جهاز آخر — افتح هذه الشاشة من ذلك الجهاز لتجهيزه.`, 'amber');
+        return;
+      }
       if (stampedCount === 0) {
         showToast('✓ جميع الفواتير والإشعارات مجهزة بالفعل بسلسلة ZATCA XML', 'forest');
         return;
@@ -707,8 +720,7 @@ export function CloudZatcaPage() {
         ...baseTenant,
         zatca_config: {
           ...baseTenant.zatca_config,
-          icv: curIcv,
-          last_pih: curPih,
+          ...(isMainDevice ? { icv: curIcv, last_pih: curPih } : {}),
         },
         updated_at: new Date().toISOString(),
       };
@@ -725,7 +737,10 @@ export function CloudZatcaPage() {
         [db.orders, db.credit_notes, db.tenants, db.sync_outbox],
         async () => {
           const latestTenant = await db.tenants.get(tid);
-          if ((latestTenant?.zatca_config?.icv ?? 0) !== initialIcvSnapshot) {
+          if (
+            (latestTenant?.zatca_config?.icv ?? 0) !== initialIcvSnapshot ||
+            getDeviceChain(baseTenant).icv !== deviceChain.icv
+          ) {
             abortedConcurrentSale = true;
             return;
           }
@@ -735,8 +750,7 @@ export function CloudZatcaPage() {
             ...(latestTenant || nextTenant),
             zatca_config: {
               ...(latestTenant?.zatca_config || nextTenant.zatca_config),
-              icv: curIcv,
-              last_pih: curPih,
+              ...(isMainDevice ? { icv: curIcv, last_pih: curPih } : {}),
             },
             updated_at: nowIso,
           };
@@ -795,6 +809,7 @@ export function CloudZatcaPage() {
         return;
       }
 
+      advanceDeviceChain(baseTenant, curIcv, curPih);
       if (useAuthStore.getState().activeTenant?.id === tid) {
         useAuthStore.setState({ activeTenant: nextTenant });
       }
@@ -1771,7 +1786,7 @@ export function CloudZatcaPage() {
                   id="zatca-icv-inp"
                   type="number"
                   readOnly
-                  value={activeTenant.zatca_config?.icv ?? 0}
+                  value={getDeviceChain(activeTenant).icv}
                   className="w-full h-10 px-3 bg-gray-100 border border-gray-200 rounded-xl text-xs font-mono font-extrabold text-forest"
                 />
               </div>
@@ -1876,7 +1891,7 @@ export function CloudZatcaPage() {
                 type="text"
                 readOnly
                 dir="ltr"
-                value={activeTenant.zatca_config?.last_pih || ZATCA_GENESIS_PIH}
+                value={getDeviceChain(activeTenant).pih}
                 className="w-full h-9 px-3 bg-gray-100 border border-gray-200 rounded-xl text-[10px] font-mono text-gray-600"
               />
             </div>

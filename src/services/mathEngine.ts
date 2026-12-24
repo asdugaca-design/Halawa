@@ -1106,6 +1106,24 @@ export function verifyZatcaHashChain(
   docs: Array<{ number: string; zatca_icv: number | null; zatca_pih: string | null; zatca_hash: string | null }>,
   genesisPih = ZATCA_GENESIS_PIH
 ): { valid: boolean; count: number; brokenAtIcv?: number; brokenDocNumber?: string } {
+  // Each device keeps its own chain, marked by the middle part of its numbers (INV-2-1001)
+  const chains = new Map<string, typeof docs>();
+  for (const d of docs) {
+    const code = /^(?:INV|CN)-([A-Z0-9]+)-\d+$/.exec(d.number)?.[1] ?? '';
+    const chain = chains.get(code);
+    if (chain) chain.push(d);
+    else chains.set(code, [d]);
+  }
+  if (chains.size > 1) {
+    let count = 0;
+    for (const chain of chains.values()) {
+      const res = verifyZatcaHashChain(chain, genesisPih);
+      if (!res.valid) return res;
+      count += res.count;
+    }
+    return { valid: true, count };
+  }
+
   const stamped = docs
     .filter((d) => d.zatca_icv !== null && d.zatca_pih && d.zatca_hash)
     .sort((a, b) => (a.zatca_icv ?? 0) - (b.zatca_icv ?? 0));

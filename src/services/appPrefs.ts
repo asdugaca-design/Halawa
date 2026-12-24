@@ -27,7 +27,7 @@ export const FEATURE_SWITCHES = [
   { key: 'transfers', group: 'workshop', icon: '🔁', name: 'التحويل بين الفروع', hint: 'نقل خامات من فرع إلى فرع.' },
   { key: 'boxes', group: 'workshop', icon: '🎁', name: 'العلب المشكّلة', hint: 'علبة بسعر واحد تخصم من محتوياتها.' },
 
-  { key: 'bookings', group: 'extras', icon: '🎂', name: 'حجوزات المناسبات', hint: 'طلبات بموعد تسليم وعربون.' },
+  { key: 'bookings', group: 'extras', icon: '🎂', name: 'حجوزات المناسبات', hint: 'طلبات بموعد تسليم، تُدفع عند الاستلام.' },
   { key: 'quotations', group: 'extras', icon: '📄', name: 'عروض الأسعار', hint: 'عرض سعر يتحول إلى فاتورة.' },
   { key: 'delivery', group: 'extras', icon: '🚚', name: 'التوزيع والمناديب', hint: 'خطوط توزيع على المحلات.' },
   { key: 'trays', group: 'extras', icon: '🍽️', name: 'عُهدة الصواني', hint: 'صواني خرجت مع العملاء ولم ترجع.' },

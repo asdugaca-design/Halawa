@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ZATCA_GENESIS_PIH, type CurrencyCode } from '../contracts/constants';
+import { type CurrencyCode } from '../contracts/constants';
 import type {
   Branch,
   CashMovement,
@@ -23,6 +23,7 @@ import type {
 import { db, deleteWithOutbox, shouldSkipOutboxForTenant, writeWithOutbox } from '../db/dexie';
 import { generateUuidV4 } from '../services/crypto';
 import { buildSequentialNumber, normalizePhoneKey } from '../services/formatters';
+import { nextDocStamp } from '../services/invoiceSeries';
 import {
   buildCreditNoteItemsFromDraft,
   buildZatcaUbl21Xml,
@@ -671,11 +672,12 @@ export const useOpsStore = create<OpsState>((set, get) => ({
 
       const calc = computeReturnTotalsForOrder(order, sanitizedDraft, dec, allNotes);
       const freshTenant = freshTenantRow || tenant;
-      const creditNoteNumber = buildSequentialNumber(
-        'CN-',
-        allNotes.map((n) => n.credit_note_number),
-        1001
-      );
+      const deviceOrders = await db.orders.where('tenant_id').equals(tenant.id).toArray();
+      const stamp = await nextDocStamp(freshTenant, 'CN-', [
+        ...allNotes.map((n) => ({ number: n.credit_note_number, icv: n.zatca_icv, hash: n.zatca_hash })),
+        ...deviceOrders.map((o) => ({ number: o.invoice_number, icv: o.zatca_icv, hash: o.zatca_hash })),
+      ]);
+      const creditNoteNumber = stamp.number;
 
       const cnId = generateUuidV4();
       const clientEventId = generateUuidV4();
@@ -683,8 +685,8 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       const branchId = orderBranchId;
       const cleanReason = reason.trim() || 'طلب العميل / إلغاء';
 
-    const nextIcv = (freshTenant.zatca_config?.icv ?? 0) + 1;
-    const prevPih = freshTenant.zatca_config?.last_pih || ZATCA_GENESIS_PIH;
+    const nextIcv = stamp.icv;
+    const prevPih = stamp.pih;
     const zatcaUuid = generateUuidV4();
     const xml = buildZatcaUbl21Xml({
       docNumber: creditNoteNumber,
@@ -829,8 +831,7 @@ export const useOpsStore = create<OpsState>((set, get) => ({
       ...freshTenant,
       zatca_config: {
         ...freshTenant.zatca_config,
-        icv: nextIcv,
-        last_pih: hashBase64,
+        ...(stamp.isMain ? { icv: nextIcv, last_pih: hashBase64 } : {}),
       },
       updated_at: createdAt,
     };
@@ -870,6 +871,8 @@ export const useOpsStore = create<OpsState>((set, get) => ({
           }
         }
       );
+
+      stamp.commit(hashBase64);
 
       set((state) => ({ creditNotes: [creditNote, ...state.creditNotes] }));
       if (updatedMaterials.length > 0) {

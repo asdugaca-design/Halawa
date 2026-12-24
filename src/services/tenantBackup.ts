@@ -34,6 +34,7 @@ import type {
 import { db } from '../db/dexie';
 import { generateUuidV4 } from './crypto';
 import { toLocalDateIso } from './formatters';
+import { resetDeviceChain } from './invoiceSeries';
 import { calculateTaxBreakdown, getCurrencyInfo, roundMoney } from './mathEngine';
 
 export interface TenantBackupBundle {
@@ -975,6 +976,7 @@ export async function clearTenantTransactions(tenantId: string): Promise<void> {
       }
     }
   );
+  resetDeviceChain(tenantId);
 }
 
 export async function resetTenantDemoDataset(params: {

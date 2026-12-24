@@ -863,7 +863,7 @@ export function KdsInventoryPage() {
               onClick={() => switchTab('inventory')}
               className={`segmented-item ${tab === 'inventory' ? 'is-active' : ''}`}
             >
-              📦 مخزون المواد الخام ({lowMaterials.length})
+              📦 مخزون المواد الخام{lowMaterials.length > 0 ? ` (${lowMaterials.length} ناقصة)` : ''}
             </button>
             )}
             {tabOn('batches') && (

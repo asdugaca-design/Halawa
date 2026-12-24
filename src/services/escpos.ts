@@ -1467,6 +1467,13 @@ export async function sendRawEscPosBytes(
     if (err instanceof Error && err.name === 'AbortError') {
       return { ok: false, error: 'انتهت مهلة الاتصال بوكيل الطابعة الحرارية (8 ثوانٍ).' };
     }
+    // The browser says only "Failed to fetch" when the printer program does not answer
+    if (cfg.driver === 'proxy' && err instanceof TypeError) {
+      return {
+        ok: false,
+        error: 'لم نصل إلى الطابعة. تأكد أن الطابعة وبرنامج الطباعة على الكمبيوتر يعملان، وأن العنوان صحيح.',
+      };
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'تعذر الإرسال للطابعة الحرارية',

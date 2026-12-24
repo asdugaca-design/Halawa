@@ -30,6 +30,7 @@ import {
   normalizeLoginPhoneDigits,
   phoneDigitsToAuthEmail,
 } from '../services/phoneAuth';
+import { ensureInvoiceSeries } from '../services/invoiceSeries';
 import { getSupabaseClient, isSupabaseConfigured } from '../services/supabaseClient';
 import { applyBrandTheme } from '../services/theme';
 
@@ -460,6 +461,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                     // Best effort flush before pull
                   }
                   await pullTenantCloudData(sbClient, tenantId);
+                  void ensureInvoiceSeries(tenantId);
                   await get().reloadPlanMatrixAndTenants();
                 } else {
                   // Authoritative empty result with no error: staff account was revoked/deactivated in cloud
@@ -849,6 +851,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               }
               try {
                 await pullTenantCloudData(sbClient, tenant.id);
+                void ensureInvoiceSeries(tenant.id);
                 await get().reloadPlanMatrixAndTenants();
               } catch {
                 const existingSlug = await db.tenants.where('slug').equals(tenant.slug).first();
@@ -1315,6 +1318,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await db.open();
     try {
       await pullTenantCloudData(sbClient, resObj.tenant_id);
+      await ensureInvoiceSeries(resObj.tenant_id);
       const localOwner = await db.staff_members.get(resObj.staff_id);
       if (localOwner && !localOwner.pin_hash) {
         await db.staff_members.put({ ...localOwner, pin_hash: ownerPinHash });

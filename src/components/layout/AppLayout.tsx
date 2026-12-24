@@ -410,6 +410,11 @@ export function AppLayout() {
   const { simple } = useViewLevel();
   const staffId = activeStaff?.id;
   const path = location.pathname;
+  const pathSection = getSectionKeyFromPathname(path);
+  const canLearn =
+    hasTour(path) &&
+    (!pathSection ||
+      (canStaffAccessSection(pathSection, isSuperAdmin, activeStaff) && isSectionOn(activeTenant, pathSection)));
   const learnScreen = () => {
     startTour(path)
       .then((shown) => {
@@ -1106,7 +1111,7 @@ export function AppLayout() {
                           </span>
                         </button>
                       )}
-                      {!simple && hasTour(path) && (
+                      {!simple && canLearn && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1220,7 +1225,7 @@ export function AppLayout() {
         {activeTenant && (
           <AutoDailyRunner tenant={activeTenant} showOwnerCard={canMutateTenantSettings && !posLocked} />
         )}
-        {simple && hasTour(path) && (
+        {simple && canLearn && (
           <div className="flex justify-end mb-3 print:hidden">
             <button type="button" data-tour="learn" onClick={learnScreen} className="btn btn-secondary btn-sm">
               <span aria-hidden="true">💡</span>

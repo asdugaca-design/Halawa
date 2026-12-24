@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { ZATCA_GENESIS_PIH } from '../contracts/constants';
 import type {
   Branch,
   Coupon,
@@ -25,6 +24,7 @@ import { db, shouldSkipOutboxForTenant } from '../db/dexie';
 import { resolveCustomerProductPrice } from '../services/b2bDistribution';
 import { generateUuidV4 } from '../services/crypto';
 import { isFeatureOn } from '../services/appPrefs';
+import { nextDocStamp } from '../services/invoiceSeries';
 import { withBoxContentsNote } from '../services/productBoxes';
 import {
   addDaysIso,
@@ -33,7 +33,6 @@ import {
 import {
   buildCustomizedOrderItem,
   buildNextPagerNumber,
-  buildSequentialNumber,
   normalizePhoneKey,
   toLocalDateIso,
 } from '../services/formatters';
@@ -1154,11 +1153,12 @@ export const usePosStore = create<PosState>((set, get) => ({
       const freshTenant = freshTenantRow || tenant;
       tenantOrders.sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-      const invoiceNumber = buildSequentialNumber(
+      const stamp = await nextDocStamp(
+        freshTenant,
         'INV-',
-        tenantOrders.map((o) => o.invoice_number),
-        1001
+        tenantOrders.map((o) => ({ number: o.invoice_number, icv: o.zatca_icv, hash: o.zatca_hash }))
       );
+      const invoiceNumber = stamp.number;
       const qrAssignedPager =
         qrOrderToUpdate?.pager_number && qrOrderToUpdate.pager_number.toUpperCase() !== 'QR'
           ? qrOrderToUpdate.pager_number
@@ -1171,8 +1171,8 @@ export const usePosStore = create<PosState>((set, get) => ({
       const source: OrderSource = state.activeQrSourceId ? 'QR' : 'POS';
 
       // Pre-compute ZATCA Phase 2 UBL 2.1 XML & SHA-256 BEFORE opening Dexie transaction
-      const nextIcv = (freshTenant.zatca_config?.icv ?? 0) + 1;
-      const prevPih = freshTenant.zatca_config?.last_pih || ZATCA_GENESIS_PIH;
+      const nextIcv = stamp.icv;
+      const prevPih = stamp.pih;
       const zatcaUuid = generateUuidV4();
       const xml = buildZatcaUbl21Xml({
         docNumber: invoiceNumber,
@@ -1380,8 +1380,7 @@ export const usePosStore = create<PosState>((set, get) => ({
         ...freshTenant,
         zatca_config: {
           ...freshTenant.zatca_config,
-          icv: nextIcv,
-          last_pih: hashBase64,
+          ...(stamp.isMain ? { icv: nextIcv, last_pih: hashBase64 } : {}),
         },
         updated_at: createdAt,
       };
@@ -1450,6 +1449,8 @@ export const usePosStore = create<PosState>((set, get) => ({
           }
         }
       );
+
+      stamp.commit(hashBase64);
 
       // Instant in-memory store updates for immediate UI response
       useOpsStore.setState((prev) => ({
