@@ -1,6 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Modal } from '../../components/ui';
 
+/** Turns the camera off. The library throws at once, outside its promise, when it is not running */
+async function releaseCamera(scanner: { stop: () => Promise<void>; clear: () => void }): Promise<void> {
+  try {
+    await scanner.stop();
+    scanner.clear();
+  } catch {
+    // Already off
+  }
+}
+
 interface BarcodeCameraScannerModalProps {
   open: boolean;
   onClose: () => void;
@@ -19,7 +29,6 @@ export function BarcodeCameraScannerModal({
 }: BarcodeCameraScannerModalProps) {
   const scannerDomId = useId().replace(/:/g, '_');
   const containerId = `halawa_cam_scan_${scannerDomId}`;
-  const scannerRef = useRef<{ stop?: () => Promise<void>; clear?: () => void } | null>(null);
   const lastCodeRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
   const [status, setStatus] = useState<'starting' | 'active' | 'error'>('starting');
   const [errorMsg, setErrorMsg] = useState('');
@@ -30,6 +39,7 @@ export function BarcodeCameraScannerModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    let turnOff: (() => void) | null = null;
     setStatus('starting');
     setErrorMsg('');
     setLastScanned('');
@@ -42,7 +52,6 @@ export function BarcodeCameraScannerModal({
         const { Html5Qrcode } = await import('html5-qrcode');
         if (cancelled) return;
         const scanner = new Html5Qrcode(containerId, { verbose: false });
-        scannerRef.current = scanner;
 
         await scanner.start(
           { facingMode: 'environment' },
@@ -70,9 +79,10 @@ export function BarcodeCameraScannerModal({
           }
         );
 
-        if (!cancelled) {
-          setStatus('active');
-        }
+        turnOff = () => void releaseCamera(scanner);
+        // Closed while the camera was still opening
+        if (cancelled) turnOff();
+        else setStatus('active');
       } catch (err) {
         if (!cancelled) {
           setStatus('error');
@@ -89,20 +99,7 @@ export function BarcodeCameraScannerModal({
     return () => {
       cancelled = true;
       window.clearTimeout(t);
-      const inst = scannerRef.current;
-      scannerRef.current = null;
-      if (inst?.stop) {
-        void inst
-          .stop()
-          .catch(() => undefined)
-          .finally(() => {
-            try {
-              inst.clear?.();
-            } catch {
-              // Ignore clear errors
-            }
-          });
-      }
+      turnOff?.();
     };
   }, [open, containerId, continuousMode, onDetected, onClose]);
 

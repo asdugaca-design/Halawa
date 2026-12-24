@@ -48,6 +48,7 @@ import {
   syncHostOpsToLan,
 } from '../../services/localLanBridge';
 import { isFeatureOn, isSectionOn } from '../../services/appPrefs';
+import { useAppUpdate } from '../../services/appUpdate';
 import { isSweetsOrBakeryBusiness } from '../../services/sweetsMode';
 import { hasTour, markTourSeen, startTour, stopTour, wasTourSeen } from '../../services/tours';
 import { useViewLevel } from '../../stores/viewLevel';
@@ -408,6 +409,7 @@ export function AppLayout() {
   }, [activeTenant, commandOpen, setPosLocked]);
 
   const { simple } = useViewLevel();
+  const updateReady = useAppUpdate();
   const staffId = activeStaff?.id;
   const path = location.pathname;
   const pathSection = getSectionKeyFromPathname(path);
@@ -602,6 +604,17 @@ export function AppLayout() {
                 🚪 خروج
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {updateReady && (
+        <div role="status" className="bg-forest text-white">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span>🔄 وصل تحديث جديد للنظام. سلتك الحالية لن تضيع.</span>
+            <button type="button" onClick={() => window.location.reload()} className="btn btn-secondary btn-sm">
+              تحديث الآن
+            </button>
           </div>
         </div>
       )}

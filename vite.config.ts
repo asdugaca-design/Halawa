@@ -68,6 +68,10 @@ export default defineConfig({
       ],
       maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       cleanupOutdatedCaches: true,
+      // Without these a new version waits until every open tab is closed, so reloading a cashier screen kept the old one.
+      // A screen still running the old files reloads itself on the first missing one (see main.tsx); its cart is kept.
+      skipWaiting: true,
+      clientsClaim: true,
       navigateFallback: '/index.html',
       navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
       runtimeCaching: [

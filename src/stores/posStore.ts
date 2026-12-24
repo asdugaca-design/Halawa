@@ -61,6 +61,7 @@ interface ClearedCartSnapshot {
   cart: OrderItem[];
   orderType: OrderType;
   channel?: string;
+  useFreeItem?: boolean;
   tableNumber: string;
   guestsCount: number;
   customerName: string;
@@ -86,6 +87,15 @@ function getDraftStorageKey(tenantId: string, branchId?: string | null): string 
   return branchId
     ? `nuzum_pos_cart_draft_${tenantId}_${branchId}`
     : `nuzum_pos_cart_draft_${tenantId}`;
+}
+
+/**
+ * An app collects the money itself, so its orders default to the non-cash method.
+ * Every way of replacing the order goes through here, or the next cash sale would be recorded as card.
+ */
+function switchChannel(s: Pick<PosState, 'channel' | 'paymentMethod'>, channel = ''): Pick<PosState, 'channel' | 'paymentMethod'> {
+  if (isAppChannel(channel)) return { channel, paymentMethod: s.paymentMethod === 'cash' ? 'card' : s.paymentMethod };
+  return { channel, paymentMethod: isAppChannel(s.channel) && s.paymentMethod === 'card' ? 'cash' : s.paymentMethod };
 }
 
 interface PosState {
@@ -390,7 +400,7 @@ export const usePosStore = create<PosState>((set, get) => ({
 
     set({
       cart: [],
-      channel: '',
+      ...switchChannel(state),
       useFreeItem: false,
       tableNumber: state.tableNumber.includes('-') ? '1' : state.tableNumber,
       guestsCount: 1,
@@ -518,7 +528,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: snap.cart.map((i) => ({ ...i })),
       orderType: snap.orderType,
-      channel: snap.channel || '',
+      ...switchChannel(get(), snap.channel),
       tableNumber: snap.tableNumber,
       guestsCount: snap.guestsCount ?? 1,
       customerName: snap.customerName,
@@ -552,6 +562,7 @@ export const usePosStore = create<PosState>((set, get) => ({
           cart: s.cart,
           orderType: s.orderType,
           channel: s.channel,
+          useFreeItem: s.useFreeItem,
           tableNumber: s.tableNumber,
           guestsCount: s.guestsCount,
           customerName: s.customerName,
@@ -583,7 +594,8 @@ export const usePosStore = create<PosState>((set, get) => ({
         set({
           cart: parsed.cart,
           orderType: parsed.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
-          channel: parsed.channel || '',
+          ...switchChannel(get(), parsed.channel),
+          useFreeItem: parsed.useFreeItem === true,
           tableNumber: parsed.tableNumber || '1',
           guestsCount: Math.max(1, Math.min(99, Math.floor(Number(parsed.guestsCount) || 1))),
           customerName: parsed.customerName || '',
@@ -627,7 +639,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: held.items.map((i) => ({ ...i })),
       orderType: held.order_type,
-      channel: held.channel || '',
+      ...switchChannel(get(), held.channel),
       useFreeItem: false,
       tableNumber: held.table_number || '1',
       guestsCount: 1,
@@ -700,6 +712,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: (order.items || []).map((i) => ({ ...i })),
       orderType: order.order_type,
+      ...switchChannel(get()),
+      useFreeItem: false,
       tableNumber: order.table_number || '1',
       guestsCount: 1,
       customerName: order.customer_name || '',
@@ -755,6 +769,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     set({
       cart: enrichedCart,
       orderType: isTakeaway ? 'takeaway' : 'dine_in',
+      ...switchChannel(get()),
+      useFreeItem: false,
       tableNumber: isTakeaway ? '1' : qrOrder.table_number || '1',
       customerName: qrOrder.customer_name || '',
       customerPhone: qrOrder.customer_phone || '',
@@ -776,16 +792,9 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   setOrderType: (orderType) => set({ orderType }),
-  // An app collects the money itself, so its orders default to the non-cash method
   setChannel: (channel) =>
     set((s) => ({
-      channel,
-      paymentMethod:
-        isAppChannel(channel) && s.paymentMethod === 'cash'
-          ? 'card'
-          : isAppChannel(s.channel) && !isAppChannel(channel) && s.paymentMethod === 'card'
-          ? 'cash'
-          : s.paymentMethod,
+      ...switchChannel(s, channel),
       ...(isAppChannel(channel) ? { cashReceived: 0 } : {}),
     })),
   setUseFreeItem: (useFreeItem) => set({ useFreeItem }),

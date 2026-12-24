@@ -290,7 +290,7 @@ export function getAppPrefs(tenant: PrefsTenant): AppPrefs {
     ...(raw?.cost_limit ? { cost_limit: raw.cost_limit } : {}),
     ...(raw?.half_price ? { half_price: raw.half_price } : {}),
     ...(Array.isArray(raw?.delivery_apps) ? { delivery_apps: raw.delivery_apps } : {}),
-    ...(raw?.stamps ? { stamps: raw.stamps } : {}),
+    ...(raw?.stamps ? { stamps: { ...DEFAULT_STAMPS, ...raw.stamps } } : {}),
     ...(raw?.preps ? { preps: raw.preps } : {}),
   };
 }

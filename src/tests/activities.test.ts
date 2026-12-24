@@ -21,6 +21,7 @@ import { computeShiftMetrics } from '../services/mathEngine';
 import { prepCost, prepShortages } from '../services/prep';
 import { isSweetsOrBakeryBusiness } from '../services/sweetsMode';
 import { computeStamps } from '../services/stamps';
+import { usePosStore } from '../stores/posStore';
 
 const shop = (app_prefs?: Record<string, unknown>) =>
   ({ id: 't', vat_mode: 'exclusive', vat_rate: 15, currency_code: 'SAR', menu_design: { disableTables: true }, zatca_config: app_prefs ? { app_prefs } : {} }) as unknown as Tenant;
@@ -201,6 +202,37 @@ describe('order channels and app commission', () => {
     const fees = withCardFees([], { tenant: t, orders: [o], customerPayments: [] });
     expect(fees).toHaveLength(1);
     expect(fees[0].amount).toBe(20);
+  });
+});
+
+describe('payment follows the order type', () => {
+  const at = () => [usePosStore.getState().channel, usePosStore.getState().paymentMethod];
+  const item = { product_id: 'x', cart_key: 'x', qty: 1, unit_price: 5 } as OrderItem;
+
+  it('never leaves the next cash sale marked as card after an app order is set aside', () => {
+    const pos = usePosStore.getState();
+    pos.resetSessionState();
+    usePosStore.setState({ cart: [item] });
+    pos.setChannel('app:x');
+    expect(at()).toEqual(['app:x', 'card']);
+    pos.clearCart();
+    expect(at()).toEqual(['', 'cash']);
+    pos.undoClearCart();
+    expect(at()).toEqual(['app:x', 'card']);
+    pos.loadOrderForReorder({ id: 'o', order_type: 'takeaway', items: [item] } as unknown as Order);
+    expect(at()).toEqual(['', 'cash']);
+    pos.loadHeldOrder({ id: 'h', tenant_id: 't', order_type: 'takeaway', channel: 'app:x', items: [item] } as never);
+    expect(at()).toEqual(['app:x', 'card']);
+  });
+
+  it('leaves a card sale alone when no app is involved', () => {
+    const pos = usePosStore.getState();
+    pos.resetSessionState();
+    pos.setPaymentMethod('card');
+    pos.setChannel('takeaway');
+    pos.clearCart();
+    expect(at()).toEqual(['', 'card']);
+    pos.resetSessionState();
   });
 });
 

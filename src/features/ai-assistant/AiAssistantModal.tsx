@@ -118,7 +118,9 @@ export function AiAssistantModal({
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [listening, setListening] = useState(false);
-  const voiceSupported = Boolean(getSpeechRecognitionCtor());
+  // The site's own headers may forbid the microphone; a button that always fails is worse than none
+  const micAllowed = (document as { featurePolicy?: { allowsFeature: (name: string) => boolean } }).featurePolicy?.allowsFeature('microphone') !== false;
+  const voiceSupported = micAllowed && Boolean(getSpeechRecognitionCtor());
 
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
